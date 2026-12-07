@@ -1,0 +1,135 @@
+# CRM de Cobranza
+
+Aplicación web para gestionar la cobranza judicial y extrajudicial: carga de cartera desde Excel,
+asignación automática, registro de gestiones y estados procesales, alertas, acuerdos de pago,
+actas transaccionales, documentos, búsqueda por cédula o nombre y exportación a Excel.
+
+## Qué hace
+
+| Función | Dónde está |
+|---|---|
+| **Carga de cartera** judicial o extrajudicial desde Excel (o desde el core por API). Detecta nuevos, continúan, reingresos, cambios de tipo y retirados respecto de la carga anterior. | Menú *Cargar Excel* |
+| **Asignación automática** y equilibrada en cada carga. Respeta al responsable anterior, mantiene un solo responsable por socio y los oficiales solo reciben de su agencia. Permite reasignar a mano o en lote. | Automático; *Cartera* para reasignar |
+| **Ficha del socio en una sola pantalla**: datos de contacto, acuerdo vigente (en verde, o en rojo si tiene cuotas vencidas), operaciones, historial completo, acuerdos, documentos y el formulario para registrar la gestión. | Buscador superior |
+| **Gestiones prejudiciales** (llamadas, WhatsApp, visitas…) con resultado, promesa de pago y próxima acción. **Gestiones judiciales** con estado procesal, número de juicio y juzgado. No se pueden borrar. | Ficha del socio |
+| **Acuerdos de pago y actas transaccionales** con tabla de cuotas automática; los pagos se aplican a las cuotas solos. | Ficha del socio, menú *Acuerdos* |
+| **Alertas**: próximas acciones, promesas incumplidas, cuotas vencidas o por vencer, nuevas asignaciones y operaciones sin gestión. | Menú *Alertas* e *Inicio* |
+| **Documentos** (demandas, actas, comprobantes, fotos) por socio u operación. | Ficha del socio |
+| **Exportar a Excel**: cartera, gestiones, acuerdos, cuotas y resultado de cada carga, respetando los filtros. | Botón verde en cada lista |
+| **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
+| **Integración con cualquier core** por Excel estándar o por API REST con llave. | *Integración (API)* y `docs/API.md` |
+| **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |
+
+### Roles
+
+| Rol | Ve | Puede |
+|---|---|---|
+| Administrador | Todo | Todo: usuarios, catálogos, cargas, API |
+| Supervisor | Todo | Cargar cartera, reasignar, ver productividad y bitácora |
+| Jefe de agencia | Cartera de su agencia | Crear y administrar oficiales de crédito de su agencia |
+| Abogado | Su cartera asignada (judicial por defecto) | Registrar gestiones, acuerdos, pagos y documentos |
+| Empresa de cobranza / Gestor / Oficial de crédito | Su cartera asignada (extrajudicial por defecto) | Igual que el abogado |
+
+No hay límite de usuarios por rol.
+
+## Instalación rápida (para probar en una computadora)
+
+Requisito: tener [Python 3.11 o superior](https://www.python.org/downloads/) instalado
+(en Windows, marque "Add Python to PATH" al instalar).
+
+1. Descargue este repositorio (botón verde **Code → Download ZIP** en GitHub) y descomprímalo.
+2. **Windows:** doble clic en `iniciar.bat`. **Linux/Mac:** ejecute `./iniciar.sh`.
+3. La primera vez se instala todo y aparece la **clave del administrador**: anótela.
+4. Abra el navegador en <http://localhost:8000> e ingrese con el usuario `admin`.
+
+Para cargar datos de ejemplo y probar con varios usuarios (clave `demo12345`):
+
+```
+.venv\Scripts\flask --app app demo        (Windows)
+.venv/bin/flask --app app demo            (Linux/Mac)
+```
+
+Si olvida la clave del administrador: `flask --app app crear-admin` genera una nueva.
+
+## Primeros pasos
+
+1. **Usuarios:** cree los abogados, empresas, gestores, supervisores y jefes de agencia
+   (uno por uno o *Crear varios desde Excel*). Los jefes de agencia crean a sus oficiales.
+2. **Cargar Excel:** descargue la plantilla o use directamente el reporte del core
+   (se reconocen nombres de columna habituales como *Identificación*, *Crédito*, *Saldo*, *Oficina*).
+   Elija **Judicial** o **Extrajudicial** y suba el archivo. Cada carga completa debe traer
+   toda la cartera vigente de ese tipo.
+3. Cada usuario entra y ve **su cartera y sus alertas**. Busca al socio, registra la gestión
+   en la misma pantalla y, si corresponde, registra el acuerdo o el acta.
+4. Supervisores y administración exportan a Excel lo que necesiten.
+
+## Publicarlo para todos los usuarios
+
+Para que lo usen abogados y empresas externas, el CRM debe estar en un servidor con dirección web
+propia y HTTPS. Opciones habituales:
+
+- **Servidor de la cooperativa** (Windows o Linux): copie la carpeta, defina las variables del
+  archivo `.env.ejemplo` (sobre todo `SECRET_KEY`) y ejecute `python app.py` como servicio, detrás
+  de IIS o Nginx con certificado HTTPS.
+- **Nube con Docker** (Render, Railway, Azure, AWS, etc.): el `Dockerfile` ya está listo. Monte un
+  volumen en `/app/instance` para no perder la base ni los documentos.
+
+Para muchos usuarios simultáneos se recomienda PostgreSQL:
+`DATABASE_URL=postgresql://usuario:clave@servidor/crm` (instale además `psycopg[binary]`).
+
+**Respaldos:** copie a diario la carpeta `instance/` (contiene la base `crm.db` y los documentos),
+o use el respaldo propio de PostgreSQL.
+
+## Cómo está organizado el código
+
+```
+app.py              Punto de entrada (arranca el servidor)
+config.py           Configuración (base de datos, zona horaria, moneda, días de alertas…)
+crm/
+  models.py         Tablas: usuarios, socios, operaciones, gestiones, acuerdos, cuotas, pagos, documentos…
+  importer.py       Lectura del Excel, comparación con la carga anterior y asignación automática
+  servicios.py      Reglas de negocio: registrar gestión, crear acuerdo con cuotas, aplicar pagos
+  alertas.py        Cálculo de alertas
+  views.py          Pantallas principales (inicio, búsqueda, ficha, cartera, cargas, gestiones, acuerdos)
+  admin.py          Usuarios, catálogos, llaves de API, bitácora
+  api.py            API para el core financiero
+  auth.py           Ingreso y permisos por rol
+  exportar.py       Generación de archivos Excel
+  seed.py           Listas iniciales (tipos de gestión, estados procesales…) y datos de demostración
+  templates/        Pantallas en HTML (lo que ve el usuario)
+  static/           Estilos y librerías (Bootstrap, iconos), sin depender de internet
+tests/              Pruebas automáticas
+docs/API.md         Guía de integración para el equipo de sistemas
+```
+
+Tecnologías: Python 3, Flask, SQLAlchemy (SQLite o PostgreSQL), Bootstrap 5 y openpyxl. Son
+herramientas gratuitas, muy usadas y documentadas, así que cualquier programador puede mantenerlo.
+
+## Cómo hacer ajustes
+
+Muchos cambios **no requieren programar**:
+- Tipos de gestión, resultados, estados procesales y tipos de documento: menú *Listas y catálogos*.
+- Días para alertas, zona horaria, moneda, nombre de la institución: archivo `.env`.
+- Quién recibe cartera y cuánta: editar el usuario (*Recibe cartera* y *Peso*).
+
+Cambios típicos en el código:
+- **Agregar un campo** (p. ej. "Score" en la operación): en `crm/models.py` agregue la columna,
+  en `crm/importer.py` agréguelo a `COLUMNAS` para leerlo del Excel, muéstrelo en
+  `crm/templates/socios/ficha.html` y ejecute `flask --app app actualizar-db`.
+- **Aceptar otro nombre de columna del core**: agréguelo a la lista correspondiente en
+  `COLUMNAS` (`crm/importer.py`).
+- **Cambiar la regla de asignación**: clase `Repartidor` en `crm/importer.py`.
+- **Nueva alerta**: función `calcular_alertas` en `crm/alertas.py`.
+
+Después de cualquier cambio en el código, ejecute las pruebas: `pytest -q`.
+
+## Supuestos de esta primera versión
+
+- País Ecuador: cédula de 10 dígitos (se recuperan ceros iniciales que Excel borra), dólares y
+  hora de Guayaquil. Se cambia en `.env`.
+- Una carga = un tipo de cartera. Una operación que aparece en la carga del otro tipo cambia de
+  cartera (p. ej. pasa a judicial) y se reasigna.
+- Cada empresa de cobranza es un usuario. Si una empresa necesita varios usuarios propios, se
+  puede agregar el concepto de "empresa" con sus gestores.
+- Las gestiones no se editan ni se borran (trazabilidad). Un acuerdo nuevo anula el vigente de la
+  misma operación.

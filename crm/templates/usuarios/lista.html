@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Usuarios{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-people"></i> {{ 'Oficiales de mi agencia' if current_user.rol == 'jefe_agencia' else 'Usuarios' }} <small class="text-muted fs-6">{{ usuarios|length }}</small></h1>
+  <div class="d-flex gap-2">
+    <a class="btn btn-primary" href="{{ url_for('admin.usuario') }}"><i class="bi bi-person-plus"></i> Nuevo usuario</a>
+    <button class="btn btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#importar"><i class="bi bi-file-earmark-excel"></i> Crear varios desde Excel</button>
+  </div>
+</div>
+<div class="collapse mb-3" id="importar"><div class="card card-body">
+  <form method="post" action="{{ url_for('admin.importar_usuarios') }}" enctype="multipart/form-data" class="row g-2 align-items-end">{{ csrf() }}
+    <div class="col-md-6"><label class="form-label">Archivo .xlsx con columnas: Usuario, Nombre, Rol, Agencia, Email, Teléfono, Clave (opcional)</label><input type="file" name="archivo" accept=".xlsx" class="form-control" required></div>
+    <div class="col-md-auto"><button class="btn btn-primary">Crear usuarios</button> <a href="{{ url_for('admin.plantilla_usuarios') }}" class="btn btn-link">Descargar plantilla</a></div>
+    <div class="col-12 small text-muted">Se descarga un Excel con las claves temporales generadas para entregar a cada persona.</div>
+  </form></div></div>
+{% if current_user.rol == 'admin' %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% for k, v in roles.items() %}<a href="{{ url_for('admin.usuarios', rol=k) }}" class="badge text-decoration-none {{ 'bg-primary' if a.get('rol') == k else 'bg-light text-dark border' }} fs-6 fw-normal">{{ v }}: {{ conteo_roles.get(k, 0) }}</a>{% endfor %}
+  <a href="{{ url_for('admin.usuarios') }}" class="badge bg-light text-dark border fs-6 fw-normal">Todos</a>
+</div>
+{% endif %}
+<form class="d-flex gap-2 mb-3"><input type="hidden" name="rol" value="{{ a.get('rol', '') }}">
+  <input name="q" class="form-control form-control-sm w-auto" placeholder="Buscar nombre, usuario, agencia" value="{{ a.get('q', '') }}">
+  <select name="estado" class="form-select form-select-sm w-auto" onchange="this.form.submit()"><option value="">Activos</option><option value="inactivos" {{ 'selected' if a.get('estado') == 'inactivos' }}>Inactivos</option><option value="todos" {{ 'selected' if a.get('estado') == 'todos' }}>Todos</option></select>
+  <button class="btn btn-sm btn-primary">Buscar</button></form>
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Agencia</th><th>Recibe cartera</th><th class="text-end">Operaciones</th><th>Último ingreso</th><th></th></tr></thead>
+  <tbody>{% for u in usuarios %}
+    <tr class="{{ 'text-muted' if not u.activo }}"><td>{{ u.nombre }}{% if not u.activo %} <span class="badge bg-secondary">Inactivo</span>{% endif %}</td><td>{{ u.usuario }}</td><td>{{ u.rol_nombre }}</td><td>{{ u.agencia or '' }}</td>
+      <td class="small">{{ {'ninguna': '—', 'judicial': 'Judicial', 'extrajudicial': 'Extrajudicial', 'ambas': 'Ambas'}.get(u.recibe_cartera) }}{% if u.recibe_cartera != 'ninguna' and u.peso_asignacion != 1 %} (peso {{ u.peso_asignacion }}){% endif %}</td>
+      <td class="text-end">{{ cartera.get(u.id, 0) }}</td><td class="small">{{ u.ultimo_ingreso|fecha if u.ultimo_ingreso else 'Nunca' }}</td>
+      <td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin.usuario', user_id=u.id) }}">Editar</a></td></tr>
+  {% endfor %}</tbody></table></div></div>
+{% endblock %}

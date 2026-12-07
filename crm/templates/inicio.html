@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-3">Hola, {{ current_user.nombre.split(' ')[0] if current_user.nombre else '' }} 👋</h1>
+<div class="row g-3 mb-4">
+  {% set kpis = [
+    ('Operaciones activas', resumen.operaciones, url_for('main.cartera'), 'folder2-open'),
+    ('Saldo en cobranza', resumen.saldo|dinero, url_for('main.cartera'), 'cash-stack'),
+    ('Judicial / Extrajudicial', resumen.judicial ~ ' / ' ~ resumen.extrajudicial, url_for('main.cartera'), 'bank'),
+    ('Gestiones hoy', resumen.gestiones_hoy, url_for('main.gestiones', desde=hoy().strftime('%d/%m/%Y')), 'telephone'),
+    ('Acuerdos vigentes', resumen.acuerdos, url_for('main.acuerdos'), 'file-earmark-check'),
+  ] %}
+  {% for etiqueta, valor, enlace, icono in kpis %}
+  <div class="col-6 col-lg"><a href="{{ enlace }}" class="text-decoration-none"><div class="card kpi h-100"><div class="card-body">
+    <div class="etiqueta"><i class="bi bi-{{ icono }}"></i> {{ etiqueta }}</div><div class="valor">{{ valor }}</div>
+  </div></div></a></div>
+  {% endfor %}
+</div>
+{% if resumen.sin_asignar %}
+<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> Hay <strong>{{ resumen.sin_asignar }}</strong> operaciones activas sin responsable.
+  <a href="{{ url_for('main.cartera', asignado='ninguno') }}">Revisarlas</a> (normalmente falta crear usuarios que reciban ese tipo de cartera).</div>
+{% endif %}
+<div class="row g-3">
+  <div class="col-lg-{{ 5 if productividad else 12 }}">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-bell"></i> Lo urgente</span><a href="{{ url_for('alertas.lista') }}" class="small">Ver todas</a></div>
+      {% include "_alertas_lista.html" %}
+    </div>
+  </div>
+  {% if productividad %}
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-bar-chart"></i> Productividad por responsable (últimos 7 días)</div>
+      <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+        <thead><tr><th>Responsable</th><th class="text-end">Operaciones</th><th class="text-end">Saldo</th><th class="text-end">Gestiones</th><th class="text-end">Sin gestión</th><th class="text-end">Acuerdos</th></tr></thead>
+        <tbody>
+        {% for p in productividad %}
+          <tr><td><a href="{{ url_for('main.cartera', asignado=p.usuario.id) }}">{{ p.usuario.nombre }}</a><div class="small text-muted">{{ p.usuario.rol_nombre }}{% if p.usuario.agencia %} · {{ p.usuario.agencia }}{% endif %}</div></td>
+            <td class="text-end">{{ p.operaciones }}</td><td class="text-end">{{ p.saldo|dinero }}</td>
+            <td class="text-end"><a href="{{ url_for('main.gestiones', usuario=p.usuario.id) }}">{{ p.gestiones }}</a></td>
+            <td class="text-end">{% if p.sin_gestion %}<span class="text-danger fw-semibold">{{ p.sin_gestion }}</span>{% else %}0{% endif %}</td>
+            <td class="text-end">{{ p.acuerdos }}</td></tr>
+        {% else %}
+          <tr><td colspan="6" class="text-center text-muted py-3">Aún no hay usuarios que reciban cartera.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

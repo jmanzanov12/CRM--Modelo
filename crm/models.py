@@ -1,0 +1,410 @@
+"""Modelo de datos del CRM (tablas de la base de datos).
+
+Cada clase es una tabla. Para agregar un campo nuevo:
+1. Agréguelo aquí como `db.Column(...)`.
+2. Ejecute `flask --app app actualizar-db` (agrega columnas nuevas sin borrar datos).
+3. Muéstrelo en la plantilla HTML que corresponda (carpeta crm/templates).
+"""
+import hashlib
+import secrets
+from flask_login import UserMixin
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from .utils import ahora, hoy
+
+db = SQLAlchemy()
+
+# --------------------------------------------------------------------------
+# Roles
+# --------------------------------------------------------------------------
+ROLES = {
+    "admin": "Administrador",
+    "supervisor": "Supervisor",
+    "jefe_agencia": "Jefe de agencia",
+    "abogado": "Abogado",
+    "empresa": "Empresa de cobranza",
+    "gestor": "Gestor de cobranza",
+    "oficial": "Oficial de crédito",
+}
+# Roles que ven toda la cartera.
+ROLES_VEN_TODO = {"admin", "supervisor"}
+# Roles que pueden recibir cartera asignada y su tipo por defecto.
+CARTERA_POR_DEFECTO = {
+    "abogado": "judicial",
+    "empresa": "extrajudicial",
+    "gestor": "extrajudicial",
+    "oficial": "extrajudicial",
+}
+TIPOS_CARTERA = {"judicial": "Judicial", "extrajudicial": "Extrajudicial"}
+RECIBE_CARTERA = {"ninguna": "No recibe", "judicial": "Judicial", "extrajudicial": "Extrajudicial", "ambas": "Ambas"}
+
+
+class User(UserMixin, db.Model):
+    __tablename__ = "usuarios"
+    id = db.Column(db.Integer, primary_key=True)
+    usuario = db.Column(db.String(60), unique=True, nullable=False, index=True)
+    nombre = db.Column(db.String(150), nullable=False)
+    email = db.Column(db.String(150))
+    telefono = db.Column(db.String(40))
+    password_hash = db.Column(db.String(255), nullable=False)
+    rol = db.Column(db.String(20), nullable=False, default="gestor")
+    agencia = db.Column(db.String(100))
+    # Qué tipo de cartera recibe en la asignación automática.
+    recibe_cartera = db.Column(db.String(15), default="ninguna")
+    # Peso para repartir: 2 recibe el doble que 1. 0 no recibe nuevas.
+    peso_asignacion = db.Column(db.Integer, default=1)
+    activo = db.Column(db.Boolean, default=True)
+    debe_cambiar_clave = db.Column(db.Boolean, default=True)
+    creado = db.Column(db.DateTime, default=ahora)
+    ultimo_ingreso = db.Column(db.DateTime)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+    @property
+    def rol_nombre(self):
+        return ROLES.get(self.rol, self.rol)
+
+    @property
+    def ve_todo(self):
+        return self.rol in ROLES_VEN_TODO
+
+    def tiene_rol(self, *roles):
+        return self.rol in roles
+
+    def is_active(self):  # Flask-Login: usuarios inactivos no pueden entrar
+        return bool(self.activo)
+
+    def __repr__(self):
+        return f"<User {self.usuario}>"
+
+
+# --------------------------------------------------------------------------
+# Cartera
+# --------------------------------------------------------------------------
+class Socio(db.Model):
+    __tablename__ = "socios"
+    id = db.Column(db.Integer, primary_key=True)
+    cedula = db.Column(db.String(20), unique=True, nullable=False, index=True)
+    nombre = db.Column(db.String(200), nullable=False, index=True)
+    telefono = db.Column(db.String(60))
+    celular = db.Column(db.String(60))
+    email = db.Column(db.String(150))
+    direccion = db.Column(db.String(300))
+    direccion_trabajo = db.Column(db.String(300))
+    agencia = db.Column(db.String(100))
+    creado = db.Column(db.DateTime, default=ahora)
+    actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
+
+    operaciones = db.relationship("Operacion", back_populates="socio", lazy="dynamic")
+
+    @property
+    def acuerdo_vigente(self):
+        return (
+            Acuerdo.query.filter_by(socio_id=self.id, estado="vigente")
+            .order_by(Acuerdo.fecha.desc())
+            .first()
+        )
+
+
+class Operacion(db.Model):
+    """Un crédito en cobranza. Se identifica por su número de operación del core."""
+
+    __tablename__ = "operaciones"
+    id = db.Column(db.Integer, primary_key=True)
+    numero = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    tipo_cartera = db.Column(db.String(15), nullable=False, default="extrajudicial", index=True)
+    producto = db.Column(db.String(100))
+    agencia = db.Column(db.String(100), index=True)
+    monto_original = db.Column(db.Numeric(14, 2), default=0)
+    saldo_capital = db.Column(db.Numeric(14, 2), default=0)
+    saldo_vencido = db.Column(db.Numeric(14, 2), default=0)
+    saldo_total = db.Column(db.Numeric(14, 2), default=0)
+    dias_mora = db.Column(db.Integer, default=0)
+    cuotas_vencidas = db.Column(db.Integer)
+    fecha_concesion = db.Column(db.Date)
+    fecha_vencimiento = db.Column(db.Date)
+    garante = db.Column(db.String(200))
+    cedula_garante = db.Column(db.String(20))
+    # Datos judiciales
+    numero_juicio = db.Column(db.String(60))
+    juzgado = db.Column(db.String(150))
+    estado_procesal = db.Column(db.String(100))
+    fecha_estado_procesal = db.Column(db.Date)
+    # Control de cartera
+    estado = db.Column(db.String(15), default="activa", index=True)  # activa | retirada
+    asignado_a_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
+    fecha_asignacion = db.Column(db.DateTime)
+    ultima_carga_id = db.Column(db.Integer, db.ForeignKey("cargas.id"))
+    fecha_retiro = db.Column(db.DateTime)
+    ultima_gestion = db.Column(db.DateTime, index=True)
+    creado = db.Column(db.DateTime, default=ahora)
+
+    socio = db.relationship("Socio", back_populates="operaciones")
+    asignado_a = db.relationship("User")
+
+    @property
+    def tipo_nombre(self):
+        return TIPOS_CARTERA.get(self.tipo_cartera, self.tipo_cartera)
+
+
+class Carga(db.Model):
+    """Cada vez que se sube un Excel de cartera (o llega por API)."""
+
+    __tablename__ = "cargas"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, default=ahora)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    origen = db.Column(db.String(20), default="excel")  # excel | api
+    archivo = db.Column(db.String(255))
+    tipo_cartera = db.Column(db.String(15))
+    total_filas = db.Column(db.Integer, default=0)
+    nuevos = db.Column(db.Integer, default=0)
+    continuan = db.Column(db.Integer, default=0)
+    reingresos = db.Column(db.Integer, default=0)
+    cambios_tipo = db.Column(db.Integer, default=0)
+    retirados = db.Column(db.Integer, default=0)
+    errores = db.Column(db.Integer, default=0)
+    sin_asignar = db.Column(db.Integer, default=0)
+
+    usuario = db.relationship("User")
+    detalles = db.relationship("CargaDetalle", back_populates="carga", lazy="dynamic")
+
+
+class CargaDetalle(db.Model):
+    __tablename__ = "cargas_detalle"
+    id = db.Column(db.Integer, primary_key=True)
+    carga_id = db.Column(db.Integer, db.ForeignKey("cargas.id"), index=True)
+    fila = db.Column(db.Integer)
+    numero_operacion = db.Column(db.String(50))
+    cedula = db.Column(db.String(20))
+    nombre = db.Column(db.String(200))
+    resultado = db.Column(db.String(20))  # nuevo | continua | reingreso | cambio_tipo | retirado | error
+    asignado_a_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    mensaje = db.Column(db.String(300))
+
+    carga = db.relationship("Carga", back_populates="detalles")
+    asignado_a = db.relationship("User")
+
+
+class HistorialAsignacion(db.Model):
+    __tablename__ = "historial_asignacion"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)
+    fecha = db.Column(db.DateTime, default=ahora)
+    anterior_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    nuevo_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    motivo = db.Column(db.String(200))
+    realizado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+
+    operacion = db.relationship("Operacion")
+    anterior = db.relationship("User", foreign_keys=[anterior_id])
+    nuevo = db.relationship("User", foreign_keys=[nuevo_id])
+    realizado_por = db.relationship("User", foreign_keys=[realizado_por_id])
+
+
+# --------------------------------------------------------------------------
+# Gestiones, acuerdos, pagos, documentos
+# --------------------------------------------------------------------------
+class Gestion(db.Model):
+    """Registro de una gestión. No se edita ni se borra: queda como historial."""
+
+    __tablename__ = "gestiones"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False, index=True)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    categoria = db.Column(db.String(15), default="prejudicial")  # prejudicial | judicial
+    tipo = db.Column(db.String(80), nullable=False)
+    resultado = db.Column(db.String(100))
+    estado_procesal = db.Column(db.String(100))
+    contacto = db.Column(db.String(150))  # teléfono/dirección/persona contactada
+    observacion = db.Column(db.Text)
+    monto_promesa = db.Column(db.Numeric(14, 2))
+    fecha_promesa = db.Column(db.Date)
+    fecha_proxima_accion = db.Column(db.Date, index=True)
+    proxima_accion = db.Column(db.String(200))
+
+    operacion = db.relationship("Operacion")
+    socio = db.relationship("Socio")
+    usuario = db.relationship("User")
+
+
+class Acuerdo(db.Model):
+    """Acuerdo de pago o acta transaccional."""
+
+    __tablename__ = "acuerdos"
+    id = db.Column(db.Integer, primary_key=True)
+    tipo = db.Column(db.String(20), default="acuerdo")  # acuerdo | acta
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    fecha = db.Column(db.Date, default=hoy)
+    monto_total = db.Column(db.Numeric(14, 2), nullable=False)
+    cuota_inicial = db.Column(db.Numeric(14, 2), default=0)
+    numero_cuotas = db.Column(db.Integer, default=1)
+    frecuencia_dias = db.Column(db.Integer, default=30)
+    fecha_primera_cuota = db.Column(db.Date)
+    estado = db.Column(db.String(15), default="vigente", index=True)  # vigente | cumplido | incumplido | anulado
+    observacion = db.Column(db.Text)
+    creado = db.Column(db.DateTime, default=ahora)
+
+    operacion = db.relationship("Operacion")
+    socio = db.relationship("Socio")
+    usuario = db.relationship("User")
+    cuotas = db.relationship(
+        "CuotaAcuerdo", back_populates="acuerdo", order_by="CuotaAcuerdo.numero", cascade="all, delete-orphan"
+    )
+
+    @property
+    def tipo_nombre(self):
+        return "Acta transaccional" if self.tipo == "acta" else "Acuerdo de pago"
+
+    @property
+    def total_pagado(self):
+        return sum((c.monto_pagado or 0) for c in self.cuotas)
+
+    @property
+    def saldo(self):
+        return (self.monto_total or 0) - self.total_pagado
+
+    @property
+    def cuotas_vencidas(self):
+        h = hoy()
+        return [c for c in self.cuotas if not c.pagada and c.fecha_vencimiento < h]
+
+    @property
+    def proxima_cuota(self):
+        for c in self.cuotas:
+            if not c.pagada:
+                return c
+        return None
+
+
+class CuotaAcuerdo(db.Model):
+    __tablename__ = "cuotas_acuerdo"
+    id = db.Column(db.Integer, primary_key=True)
+    acuerdo_id = db.Column(db.Integer, db.ForeignKey("acuerdos.id"), index=True)
+    numero = db.Column(db.Integer)  # 0 = cuota inicial
+    fecha_vencimiento = db.Column(db.Date, index=True)
+    monto = db.Column(db.Numeric(14, 2))
+    monto_pagado = db.Column(db.Numeric(14, 2), default=0)
+    fecha_pago = db.Column(db.Date)
+
+    acuerdo = db.relationship("Acuerdo", back_populates="cuotas")
+
+    @property
+    def pagada(self):
+        return (self.monto_pagado or 0) >= (self.monto or 0)
+
+
+class Pago(db.Model):
+    """Pagos registrados a mano o informados por el core financiero."""
+
+    __tablename__ = "pagos"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), index=True)
+    acuerdo_id = db.Column(db.Integer, db.ForeignKey("acuerdos.id"))
+    fecha = db.Column(db.Date, default=hoy)
+    monto = db.Column(db.Numeric(14, 2), nullable=False)
+    origen = db.Column(db.String(20), default="manual")  # manual | core
+    referencia = db.Column(db.String(100))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+
+    operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+
+
+class Documento(db.Model):
+    __tablename__ = "documentos"
+    id = db.Column(db.Integer, primary_key=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"))
+    acuerdo_id = db.Column(db.Integer, db.ForeignKey("acuerdos.id"))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    tipo = db.Column(db.String(80))
+    descripcion = db.Column(db.String(300))
+    nombre_original = db.Column(db.String(255))
+    archivo = db.Column(db.String(255))  # nombre interno en la carpeta de documentos
+    tamano = db.Column(db.Integer)
+    fecha = db.Column(db.DateTime, default=ahora)
+
+    operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+
+
+# --------------------------------------------------------------------------
+# Catálogos editables y seguridad
+# --------------------------------------------------------------------------
+class Catalogo(db.Model):
+    """Listas desplegables editables por el administrador (tipos de gestión, resultados,
+    estados procesales, tipos de documento)."""
+
+    __tablename__ = "catalogos"
+    id = db.Column(db.Integer, primary_key=True)
+    grupo = db.Column(db.String(40), nullable=False, index=True)
+    valor = db.Column(db.String(120), nullable=False)
+    orden = db.Column(db.Integer, default=0)
+    activo = db.Column(db.Boolean, default=True)
+
+    @staticmethod
+    def valores(grupo):
+        return [
+            c.valor
+            for c in Catalogo.query.filter_by(grupo=grupo, activo=True).order_by(Catalogo.orden, Catalogo.valor)
+        ]
+
+
+GRUPOS_CATALOGO = {
+    "gestion_prejudicial": "Tipos de gestión prejudicial",
+    "resultado": "Resultados de gestión",
+    "estado_procesal": "Estados procesales",
+    "tipo_documento": "Tipos de documento",
+}
+
+
+class ApiKey(db.Model):
+    """Llaves para que el core financiero u otros sistemas usen la API."""
+
+    __tablename__ = "api_keys"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(100), nullable=False)
+    prefijo = db.Column(db.String(12))
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    activo = db.Column(db.Boolean, default=True)
+    creado = db.Column(db.DateTime, default=ahora)
+    ultimo_uso = db.Column(db.DateTime)
+
+    @staticmethod
+    def generar(nombre):
+        token = "crm_" + secrets.token_urlsafe(32)
+        key = ApiKey(nombre=nombre, prefijo=token[:10], token_hash=hashlib.sha256(token.encode()).hexdigest())
+        return key, token
+
+    @staticmethod
+    def buscar(token):
+        if not token:
+            return None
+        h = hashlib.sha256(token.encode()).hexdigest()
+        return ApiKey.query.filter_by(token_hash=h, activo=True).first()
+
+
+class Auditoria(db.Model):
+    """Bitácora de acciones importantes (cargas, reasignaciones, usuarios, acuerdos)."""
+
+    __tablename__ = "auditoria"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    accion = db.Column(db.String(60))
+    detalle = db.Column(db.String(500))
+
+    usuario = db.relationship("User")

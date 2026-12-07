@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Integración{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-plug"></i> Integración con el core financiero</h1>
+<p class="text-muted">Hay dos formas de conectar el CRM con cualquier core: <strong>(1)</strong> subir el reporte del core en Excel (Cargar Excel), o <strong>(2)</strong> que el core envíe y consulte datos automáticamente por la API. Para la API, cree una llave y entréguela al equipo de sistemas.</p>
+{% if token_nuevo %}
+<div class="alert alert-warning"><strong>Copie esta llave ahora; no se volverá a mostrar:</strong><br><code class="fs-6 user-select-all">{{ token_nuevo }}</code></div>
+{% endif %}
+<div class="row g-3">
+  <div class="col-lg-5"><div class="card"><div class="card-header">Llaves de API</div><div class="card-body">
+    <form method="post" class="d-flex gap-2 mb-3">{{ csrf() }}<input type="hidden" name="accion" value="crear"><input name="nombre" class="form-control" placeholder="Nombre (ej.: Core Financial)" required><button class="btn btn-primary text-nowrap">Crear llave</button></form>
+    <ul class="list-group">{% for k in llaves %}
+      <li class="list-group-item d-flex justify-content-between align-items-center {{ 'text-muted' if not k.activo }}"><div>{{ k.nombre }} <code>{{ k.prefijo }}…</code><div class="small text-muted">Creada {{ k.creado|fecha }} · último uso {{ k.ultimo_uso|fecha if k.ultimo_uso else 'nunca' }}</div></div>
+        {% if k.activo %}<form method="post">{{ csrf() }}<input type="hidden" name="accion" value="revocar"><input type="hidden" name="id" value="{{ k.id }}"><button class="btn btn-sm btn-outline-danger" data-confirmar="¿Revocar esta llave? El sistema que la use dejará de conectarse.">Revocar</button></form>{% else %}<span class="badge bg-secondary">Revocada</span>{% endif %}</li>
+    {% else %}<li class="list-group-item text-muted">Aún no hay llaves.</li>{% endfor %}</ul>
+  </div></div></div>
+  <div class="col-lg-7"><div class="card"><div class="card-header">Guía rápida para el equipo de sistemas</div><div class="card-body small">
+    <p>Todas las llamadas llevan la cabecera <code>X-API-Key: &lt;llave&gt;</code> y usan JSON. Dirección base: <code>{{ request.host_url }}api/v1</code></p>
+    <table class="table table-sm"><tbody>
+      <tr><td><code>GET /estado</code></td><td>Prueba de conexión.</td></tr>
+      <tr><td><code>POST /cartera</code></td><td>Envía la cartera diaria. Misma lógica de asignación que el Excel.</td></tr>
+      <tr><td><code>POST /pagos</code></td><td>Informa pagos; se aplican a las cuotas del acuerdo vigente.</td></tr>
+      <tr><td><code>GET /socios/{cedula}</code></td><td>Ficha completa: operaciones, acuerdo vigente, gestiones.</td></tr>
+      <tr><td><code>GET /gestiones?desde=AAAA-MM-DD&amp;hasta=AAAA-MM-DD</code></td><td>Gestiones de un periodo.</td></tr>
+      <tr><td><code>GET /acuerdos?estado=vigente</code></td><td>Acuerdos y cuotas.</td></tr>
+    </tbody></table>
+    <p class="mb-1">Ejemplo de envío de cartera:</p>
+<pre class="bg-light p-2 rounded">curl -X POST {{ request.host_url }}api/v1/cartera \
+  -H "X-API-Key: crm_xxx" -H "Content-Type: application/json" \
+  -d '{"tipo_cartera": "extrajudicial", "completa": true,
+       "operaciones": [{"cedula": "0401234567", "nombre": "PEREZ JUAN",
+         "numero_operacion": "OP-1", "saldo_total": 1500.25,
+         "dias_mora": 45, "agencia": "Matriz"}]}'</pre>
+    <p class="mb-0">Detalle completo en el archivo <code>docs/API.md</code> del código fuente.</p>
+  </div></div></div>
+</div>
+{% endblock %}

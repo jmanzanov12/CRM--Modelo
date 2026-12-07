@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros.html" import paginacion, badge_estado_acuerdo %}
+{% block titulo %}Acuerdos{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-file-earmark-check"></i> Acuerdos y actas <small class="text-muted fs-6">{{ pagina.total }}</small></h1>
+  <div><a class="btn btn-success" href="{{ url_for('main.exportar_acuerdos', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar acuerdos</a>
+    <a class="btn btn-outline-success" href="{{ url_for('main.exportar_cuotas', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar cuotas</a></div>
+</div>
+<form class="d-flex gap-2 mb-3">
+  <select name="estado" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
+    {% for k, v in [('vigente', 'Vigentes'), ('cumplido', 'Cumplidos'), ('incumplido', 'Incumplidos'), ('anulado', 'Anulados'), ('', 'Todos')] %}<option value="{{ k }}" {{ 'selected' if a.get('estado', 'vigente') == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="tipo" class="form-select form-select-sm w-auto" onchange="this.form.submit()"><option value="">Acuerdos y actas</option><option value="acuerdo" {{ 'selected' if a.get('tipo') == 'acuerdo' }}>Solo acuerdos de pago</option><option value="acta" {{ 'selected' if a.get('tipo') == 'acta' }}>Solo actas transaccionales</option></select>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Socio</th><th>Tipo</th><th class="text-end">Total</th><th class="text-end">Pagado</th><th class="text-end">Saldo</th><th>Próxima cuota</th><th>Estado</th><th>Registró</th></tr></thead>
+  <tbody>{% for ac in pagina.items %}{% set prox = ac.proxima_cuota %}{% set venc = ac.cuotas_vencidas %}
+    <tr><td class="small">{{ ac.fecha|fecha }}</td>
+      <td><a href="{{ url_for('main.ficha', socio_id=ac.socio_id) }}#acuerdos">{{ ac.socio.nombre }}</a><div class="small text-muted">{{ ac.socio.cedula }} · Op. {{ ac.operacion.numero }}</div></td>
+      <td class="small">{{ ac.tipo_nombre }}</td><td class="text-end">{{ ac.monto_total|dinero }}</td><td class="text-end">{{ ac.total_pagado|dinero }}</td><td class="text-end fw-semibold">{{ ac.saldo|dinero }}</td>
+      <td class="small">{% if prox %}{{ prox.fecha_vencimiento|fecha }} · {{ prox.monto|dinero }}{% endif %}{% if venc and ac.estado == 'vigente' %} <span class="badge bg-danger">{{ venc|length }} vencida(s)</span>{% endif %}</td>
+      <td>{{ badge_estado_acuerdo(ac.estado) }}</td><td class="small">{{ ac.usuario.nombre }}</td></tr>
+  {% else %}<tr><td colspan="9" class="text-center text-muted py-4">No hay acuerdos con este filtro.</td></tr>{% endfor %}</tbody></table></div></div>
+{{ paginacion(pagina, 'main.acuerdos') }}
+{% endblock %}

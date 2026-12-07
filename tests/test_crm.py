@@ -1,0 +1,276 @@
+"""Pruebas automáticas de punta a punta. Ejecutar con:  pytest -q"""
+from datetime import timedelta
+from io import BytesIO
+
+import pytest
+from openpyxl import Workbook, load_workbook
+
+from config import TestConfig
+from crm import create_app
+from crm.models import Acuerdo, ApiKey, Gestion, Operacion, User, db
+from crm.seed import cargar_catalogos
+from crm.utils import hoy
+
+
+class Cfg(TestConfig):
+    pass
+
+
+@pytest.fixture
+def app(tmp_path):
+    Cfg.UPLOAD_FOLDER = str(tmp_path / "docs")
+    app = create_app(Cfg)
+    with app.app_context():
+        cargar_catalogos()
+        for login, rol, recibe, agencia in [
+            ("admin", "admin", "ninguna", None), ("sup", "supervisor", "ninguna", None),
+            ("ab1", "abogado", "judicial", None), ("ab2", "abogado", "judicial", None),
+            ("g1", "gestor", "extrajudicial", "Matriz"), ("g2", "gestor", "extrajudicial", "Norte"),
+            ("jefe", "jefe_agencia", "ninguna", "Norte"),
+        ]:
+            u = User(usuario=login, nombre=login.upper(), rol=rol, recibe_cartera=recibe, agencia=agencia,
+                     debe_cambiar_clave=False)
+            u.set_password("clave12345")
+            db.session.add(u)
+        db.session.commit()
+    yield app
+
+
+def login(client, usuario):
+    client.get("/salir")
+    r = client.post("/ingresar", data={"usuario": usuario, "clave": "clave12345"})
+    assert r.status_code == 302
+
+
+def excel(filas, encabezado=("Cédula", "Nombre", "Número de operación", "Agencia", "Saldo total", "Días mora")):
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["REPORTE DEL CORE"])  # fila de título que el lector debe saltar
+    ws.append(list(encabezado))
+    for f in filas:
+        ws.append(list(f))
+    b = BytesIO()
+    wb.save(b)
+    b.seek(0)
+    return b
+
+
+def subir(client, filas, tipo="extrajudicial", modo="completa", **kw):
+    return client.post("/cargas", data={"tipo_cartera": tipo, "modo": modo,
+                                        "archivo": (excel(filas, **kw), "cartera.xlsx")},
+                       content_type="multipart/form-data", follow_redirects=True)
+
+
+def test_carga_y_asignacion_automatica(app):
+    c = app.test_client()
+    login(c, "admin")
+    r = subir(c, [
+        ("401234567", "PEREZ JUAN", "OP1", "Matriz", "1.500,50", 40),  # cédula sin 0 inicial
+        ("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 10),
+        ("0402222222", "LOPEZ ANA", "OP3", "Matriz", 300, 5),  # mismo socio -> mismo responsable
+        ("", "SIN CEDULA", "OP4", "", 1, 1),  # error
+    ])
+    assert r.status_code == 200 and "Carga aplicada" in r.get_data(as_text=True)
+    with app.app_context():
+        op1 = Operacion.query.filter_by(numero="OP1").one()
+        assert op1.socio.cedula == "0401234567"
+        assert float(op1.saldo_total) == 1500.50
+        assert op1.asignado_a.usuario == "g1"  # misma agencia
+        assert Operacion.query.filter_by(numero="OP2").one().asignado_a.usuario == "g2"
+        assert Operacion.query.filter_by(numero="OP3").one().asignado_a.usuario == "g2"  # sigue al socio
+        assert Operacion.query.count() == 3
+
+    # Segunda carga: OP1 continúa, OP2 sale, OP5 entra
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1400, 70),
+              ("0403333333", "MORA LUIS", "OP5", "", 50, 3),
+              ("0402222222", "LOPEZ ANA", "OP3", "Matriz", 300, 5)])
+    with app.app_context():
+        assert Operacion.query.filter_by(numero="OP2").one().estado == "retirada"
+        op1 = Operacion.query.filter_by(numero="OP1").one()
+        assert op1.dias_mora == 70 and op1.asignado_a.usuario == "g1"
+        assert Operacion.query.filter_by(numero="OP5").one().asignado_a is not None
+
+    # Pasa a judicial: OP1 se asigna a un abogado; no se retira de la extrajudicial
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1400, 200)], tipo="judicial")
+    with app.app_context():
+        op1 = Operacion.query.filter_by(numero="OP1").one()
+        assert op1.tipo_cartera == "judicial" and op1.asignado_a.rol == "abogado" and op1.estado == "activa"
+
+    # Reingreso de OP2 vuelve a su responsable anterior
+    subir(c, [("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 10)], modo="parcial")
+    with app.app_context():
+        op2 = Operacion.query.filter_by(numero="OP2").one()
+        assert op2.estado == "activa" and op2.asignado_a.usuario == "g2"
+        assert Operacion.query.filter_by(numero="OP5").one().estado == "activa"  # parcial no retira
+
+
+def test_reparto_equilibrado(app):
+    c = app.test_client()
+    login(c, "admin")
+    filas = [(f"04000000{i:02d}", f"SOCIO {i}", f"J{i}", "", 100, 200) for i in range(10)]
+    subir(c, filas, tipo="judicial")
+    with app.app_context():
+        conteo = {u: Operacion.query.join(User, Operacion.asignado_a_id == User.id)
+                  .filter(User.usuario == u).count() for u in ("ab1", "ab2")}
+        assert conteo == {"ab1": 5, "ab2": 5}
+
+
+def test_ficha_gestion_acuerdo_pago_y_alertas(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1200, 40)])
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OP1").one()
+        op_id, socio_id = op.id, op.socio_id
+    login(c, "g1")
+    # Búsqueda por cédula lleva directo a la ficha
+    r = c.get("/buscar?q=0401234567")
+    assert r.status_code == 302 and f"/socio/{socio_id}" in r.headers["Location"]
+    r = c.get("/buscar?q=perez")
+    assert r.status_code == 302
+    # Gestión con promesa vencida -> alerta
+    ayer = (hoy() - timedelta(days=1)).isoformat()
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+                                   "resultado": "Promesa de pago", "monto_promesa": "100", "fecha_promesa": ayer,
+                                   "observacion": "Pagará mañana"})
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Pagará mañana" in html and "Promesa de pago incumplida" in html and "Sin acuerdo de pago vigente" in html
+    # Acuerdo: 200 de entrada + 4 cuotas
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "monto_total": "1000",
+                                   "cuota_inicial": "200", "numero_cuotas": "4", "frecuencia_dias": "30"})
+    with app.app_context():
+        a = Acuerdo.query.one()
+        assert a.estado == "vigente" and len(a.cuotas) == 5 and sum(x.monto for x in a.cuotas) == 1000
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Acuerdo de pago vigente" in html
+    # Pago manual cubre entrada + 1 cuota
+    c.post("/pago/nuevo", data={"operacion_id": op_id, "monto": "400"})
+    with app.app_context():
+        a = Acuerdo.query.one()
+        assert float(a.total_pagado) == 400 and sum(1 for x in a.cuotas if x.pagada) == 2
+    # Documento
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "operacion_id": op_id, "tipo": "Otro",
+                                         "archivo": (BytesIO(b"%PDF-1.4 prueba"), "acta.pdf")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "acta.pdf" in r.get_data(as_text=True)
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "archivo": (BytesIO(b"x"), "virus.exe")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "no permitido" in r.get_data(as_text=True)
+    # Gestión judicial actualiza el estado procesal
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "estado_procesal": "Citado",
+                                   "numero_juicio": "04333-2026-00001"})
+    with app.app_context():
+        op = db.session.get(Operacion, op_id)
+        assert op.estado_procesal == "Citado" and op.numero_juicio == "04333-2026-00001"
+        assert Gestion.query.count() == 3  # 2 + registro automático del acuerdo
+
+
+def test_permisos(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1200, 40),
+              ("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 10)])
+    with app.app_context():
+        s1 = Operacion.query.filter_by(numero="OP1").one().socio_id
+        s2 = Operacion.query.filter_by(numero="OP2").one().socio_id
+    login(c, "g1")
+    assert c.get(f"/socio/{s1}").status_code == 200
+    assert c.get(f"/socio/{s2}").status_code == 403  # no es suyo
+    assert c.get("/cargas").status_code == 403
+    assert c.get("/admin/usuarios").status_code == 403
+    assert "LOPEZ" not in c.get("/cartera").get_data(as_text=True)
+    login(c, "jefe")  # agencia Norte
+    assert c.get(f"/socio/{s2}").status_code == 200
+    assert c.get(f"/socio/{s1}").status_code == 403
+    # El jefe solo crea oficiales de su agencia
+    c.post("/admin/usuarios/nuevo", data={"usuario": "of1", "nombre": "Oficial 1", "rol": "admin",
+                                          "clave": "clave12345"})
+    with app.app_context():
+        of = User.query.filter_by(usuario="of1").one()
+        assert of.rol == "oficial" and of.agencia == "Norte"
+    login(c, "sup")
+    assert c.get(f"/socio/{s1}").status_code == 200 and c.get(f"/socio/{s2}").status_code == 200
+
+
+def test_exportaciones(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1200, 40)])
+    for url in ("/cartera/exportar", "/gestiones/exportar", "/acuerdos/exportar?estado=",
+                "/acuerdos/cuotas/exportar", "/cargas/1/exportar", "/cargas/plantilla"):
+        r = c.get(url)
+        assert r.status_code == 200, url
+        wb = load_workbook(BytesIO(r.data))
+        assert wb.active.max_row >= 1
+    ws = load_workbook(BytesIO(c.get("/cartera/exportar").data)).active
+    assert ws["A2"].value == "0401234567"
+
+
+def test_plantilla_se_puede_cargar(app):
+    c = app.test_client()
+    login(c, "admin")
+    r = c.post("/cargas", data={"tipo_cartera": "extrajudicial", "modo": "completa",
+                                "archivo": (BytesIO(c.get("/cargas/plantilla").data), "plantilla.xlsx")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "Carga aplicada" in r.get_data(as_text=True)
+
+
+def test_todas_las_pantallas_cargan(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1200, 40)])
+    for url in ("/", "/alertas", "/cartera", "/cartera?sin_gestion=1&orden=gestion", "/gestiones", "/acuerdos",
+                "/cargas", "/cargas/1", "/admin/usuarios", "/admin/usuarios/nuevo", "/admin/usuarios/1",
+                "/admin/catalogos", "/admin/integracion", "/admin/bitacora", "/mi-clave", "/buscar?q=xyz"):
+        assert c.get(url).status_code == 200, url
+    for usuario in ("g1", "ab1", "jefe", "sup"):
+        login(c, usuario)
+        for url in ("/", "/alertas", "/cartera", "/gestiones", "/acuerdos"):
+            assert c.get(url).status_code == 200, (usuario, url)
+
+
+def test_api(app):
+    with app.app_context():
+        key, token = ApiKey.generar("core")
+        db.session.add(key)
+        db.session.commit()
+    c = app.test_client()
+    h = {"X-API-Key": token}
+    assert c.get("/api/v1/estado").status_code == 401
+    assert c.get("/api/v1/estado", headers=h).json["ok"]
+    r = c.post("/api/v1/cartera", headers=h, json={"tipo_cartera": "extrajudicial", "operaciones": [
+        {"cedula": "0401234567", "nombre": "PEREZ JUAN", "numero_operacion": "OP1", "saldo_total": 500,
+         "agencia": "Matriz"},
+        {"cedula": "0401234567", "nombre": "PEREZ JUAN", "numero_operacion": "OP1"}]})
+    assert r.json["nuevos"] == 1 and len(r.json["errores"]) == 1
+    with app.app_context():
+        op = Operacion.query.one()
+        from crm.servicios import crear_acuerdo
+
+        crear_acuerdo(op, User.query.filter_by(usuario="g1").one(), "acta", 300, 0, 3, 30, hoy(), None)
+        db.session.commit()
+    r = c.post("/api/v1/pagos", headers=h, json={"pagos": [
+        {"numero_operacion": "OP1", "monto": 300, "referencia": "T1"},
+        {"numero_operacion": "OP1", "monto": 300, "referencia": "T1"},
+        {"numero_operacion": "NOEXISTE", "monto": 1}]})
+    assert r.json["aplicados"] == 1 and len(r.json["errores"]) == 2
+    s = c.get("/api/v1/socios/0401234567", headers=h).json
+    assert s["acuerdos"][0]["estado"] == "cumplido" and s["operaciones"][0]["responsable"] == "g1"
+    assert c.get("/api/v1/gestiones", headers=h).status_code == 200
+    assert c.get("/api/v1/acuerdos?estado=cumplido", headers=h).json["acuerdos"]
+
+
+def test_desactivar_usuario_redistribuye(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1200, 40)])
+    with app.app_context():
+        g1 = User.query.filter_by(usuario="g1").one()
+        assert Operacion.query.one().asignado_a_id == g1.id
+        gid = g1.id
+    c.post(f"/admin/usuarios/{gid}", data={"usuario": "g1", "nombre": "G1", "rol": "gestor", "activo": "0",
+                                           "recibe_cartera": "extrajudicial", "redistribuir": "1"})
+    with app.app_context():
+        assert Operacion.query.one().asignado_a.usuario == "g2"
+    c.get("/salir")
+    assert c.post("/ingresar", data={"usuario": "g1", "clave": "clave12345"}).status_code == 200  # no entra

@@ -1,0 +1,575 @@
+"""Pantallas principales: inicio, búsqueda, ficha del socio, cartera, cargas, gestiones y acuerdos."""
+import os
+import uuid
+from datetime import datetime, time, timedelta
+
+from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_from_directory,
+                   url_for)
+from flask_login import current_user, login_required
+from sqlalchemy import func, or_
+from sqlalchemy.orm import contains_eager, joinedload
+from werkzeug.utils import secure_filename
+
+from . import exportar
+from .alertas import alertas_de_socio, contar_alertas
+from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
+                   puede_ver_socio, rol_requerido)
+from .importer import RESULTADOS, CargaError, asignar, leer_excel, procesar_carga
+from .models import (TIPOS_CARTERA, Acuerdo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
+                     HistorialAsignacion, Operacion, Pago, Socio, User, db)
+from .servicios import aplicar_pago, crear_acuerdo, registrar_gestion
+from .utils import a_decimal, a_fecha, auditar, hoy, limpiar_cedula
+
+bp = Blueprint("main", __name__)
+
+
+def _fecha_param(nombre, defecto=None):
+    try:
+        return a_fecha(request.values.get(nombre)) or defecto
+    except ValueError:
+        return defecto
+
+
+def _ops_visibles():
+    return operaciones_visibles(current_user)
+
+
+def _usuarios_asignables():
+    return User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre).all()
+
+
+# --------------------------------------------------------------------------
+# Inicio
+# --------------------------------------------------------------------------
+@bp.route("/")
+@login_required
+def inicio():
+    h = hoy()
+    activas = _ops_visibles().filter(Operacion.estado == "activa")
+    ids_visibles = activas.with_entities(Operacion.id)
+    resumen = {
+        "operaciones": activas.count(),
+        "saldo": activas.with_entities(func.coalesce(func.sum(Operacion.saldo_total), 0)).scalar(),
+        "judicial": activas.filter(Operacion.tipo_cartera == "judicial").count(),
+        "extrajudicial": activas.filter(Operacion.tipo_cartera == "extrajudicial").count(),
+        "gestiones_hoy": Gestion.query.filter(Gestion.operacion_id.in_(ids_visibles), Gestion.fecha >= h).count(),
+        "acuerdos": Acuerdo.query.filter(Acuerdo.estado == "vigente", Acuerdo.operacion_id.in_(ids_visibles)).count(),
+        "sin_asignar": Operacion.query.filter_by(estado="activa", asignado_a_id=None).count()
+        if current_user.ve_todo else 0,
+    }
+    productividad = []
+    if current_user.rol in ("admin", "supervisor", "jefe_agencia"):
+        desde = h - timedelta(days=7)
+        q = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna")
+        if current_user.rol == "jefe_agencia":
+            q = q.filter(func.lower(User.agencia) == (current_user.agencia or "").lower())
+        for u in q.order_by(User.nombre):
+            asignadas = Operacion.query.filter_by(estado="activa", asignado_a_id=u.id)
+            productividad.append({
+                "usuario": u,
+                "operaciones": asignadas.count(),
+                "saldo": asignadas.with_entities(func.coalesce(func.sum(Operacion.saldo_total), 0)).scalar(),
+                "gestiones": Gestion.query.filter(Gestion.usuario_id == u.id, Gestion.fecha >= desde).count(),
+                "sin_gestion": asignadas.filter(or_(Operacion.ultima_gestion.is_(None),
+                                                    Operacion.ultima_gestion < desde)).count(),
+                "acuerdos": Acuerdo.query.join(Operacion, Acuerdo.operacion_id == Operacion.id)
+                .filter(Acuerdo.estado == "vigente", Operacion.asignado_a_id == u.id).count(),
+            })
+    contar_alertas(current_user)
+    return render_template("inicio.html", resumen=resumen, productividad=productividad,
+                           alertas=g._alertas[:8])
+
+
+# --------------------------------------------------------------------------
+# Búsqueda y ficha del socio
+# --------------------------------------------------------------------------
+@bp.route("/buscar")
+@login_required
+def buscar():
+    q = (request.args.get("q") or "").strip()
+    resultados = []
+    if len(q) >= 3:
+        patron = f"%{q}%"
+        cedula = limpiar_cedula(q)
+        condiciones = [Socio.nombre.ilike(patron), Operacion.numero.ilike(patron),
+                       Operacion.numero_juicio.ilike(patron), Operacion.garante.ilike(patron)]
+        if cedula:
+            condiciones += [Socio.cedula.like(f"%{cedula}%"), Operacion.cedula_garante == cedula]
+        ops = _ops_visibles().join(Socio).filter(or_(*condiciones))
+        socios = {}
+        for op in ops.order_by(Socio.nombre).limit(300):
+            socios.setdefault(op.socio_id, {"socio": op.socio, "operaciones": []})["operaciones"].append(op)
+        resultados = list(socios.values())
+        if len(resultados) == 1:
+            return redirect(url_for("main.ficha", socio_id=resultados[0]["socio"].id))
+    elif q:
+        flash("Escriba al menos 3 caracteres para buscar.", "info")
+    return render_template("socios/buscar.html", q=q, resultados=resultados)
+
+
+@bp.route("/socio/<int:socio_id>")
+@login_required
+def ficha(socio_id):
+    socio = db.get_or_404(Socio, socio_id)
+    if not puede_ver_socio(current_user, socio):
+        abort(403)
+    if current_user.ve_todo:
+        operaciones = socio.operaciones.order_by(Operacion.estado, Operacion.numero).all()
+    else:
+        operaciones = operaciones_visibles(current_user, socio.operaciones).order_by(Operacion.estado).all()
+    ids = [o.id for o in operaciones]
+    gestiones = Gestion.query.filter(Gestion.socio_id == socio.id).order_by(Gestion.fecha.desc(), Gestion.id.desc())
+    if not current_user.ve_todo:
+        gestiones = gestiones.filter(Gestion.operacion_id.in_(ids))
+    acuerdos = Acuerdo.query.filter(Acuerdo.socio_id == socio.id, Acuerdo.operacion_id.in_(ids)) \
+        .order_by(Acuerdo.estado != "vigente", Acuerdo.fecha.desc()).all()
+    pagos = Pago.query.filter(Pago.operacion_id.in_(ids)).order_by(Pago.fecha.desc()).all()
+    documentos = Documento.query.filter(Documento.socio_id == socio.id).order_by(Documento.fecha.desc())
+    if not current_user.ve_todo:
+        documentos = documentos.filter(or_(Documento.operacion_id.in_(ids), Documento.operacion_id.is_(None)))
+    historial_asig = HistorialAsignacion.query.filter(HistorialAsignacion.operacion_id.in_(ids)) \
+        .order_by(HistorialAsignacion.fecha.desc()).all()
+
+    # Línea de tiempo única: gestiones + pagos, de lo más reciente a lo más antiguo.
+    linea = [{"tipo": "gestion", "fecha": g.fecha, "obj": g} for g in gestiones]
+    linea += [{"tipo": "pago", "fecha": datetime.combine(p.fecha, time()), "obj": p} for p in pagos]
+    linea.sort(key=lambda x: x["fecha"], reverse=True)
+
+    return render_template(
+        "socios/ficha.html", socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
+        acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
+        documentos=documentos.all(), historial_asig=historial_asig,
+        alertas=alertas_de_socio(current_user, socio.id),
+        tipos_prejudicial=Catalogo.valores("gestion_prejudicial"), resultados=Catalogo.valores("resultado"),
+        estados_procesales=Catalogo.valores("estado_procesal"), tipos_documento=Catalogo.valores("tipo_documento"),
+        usuarios_asignables=_usuarios_asignables() if puede_reasignar(current_user) else [],
+        puede_reasignar=puede_reasignar(current_user),
+        ultima_gestion=gestiones.first(),
+    )
+
+
+def _operacion_permitida(op_id):
+    op = db.get_or_404(Operacion, op_id)
+    if not puede_ver_operacion(current_user, op):
+        abort(403)
+    return op
+
+
+@bp.route("/gestion/nueva", methods=["POST"])
+@login_required
+def nueva_gestion():
+    op = _operacion_permitida(request.form.get("operacion_id", type=int))
+    categoria = request.form.get("categoria", "prejudicial")
+    tipo = request.form.get("tipo") or ("Actuación procesal" if categoria == "judicial" else "")
+    observacion = (request.form.get("observacion") or "").strip()
+    try:
+        if not tipo:
+            raise ValueError("Seleccione el tipo de gestión.")
+        if categoria == "judicial" and not request.form.get("estado_procesal"):
+            raise ValueError("Seleccione el estado procesal.")
+        if not observacion and not request.form.get("resultado") and categoria != "judicial":
+            raise ValueError("Indique el resultado o una observación.")
+        registrar_gestion(
+            op, current_user, categoria=categoria, tipo=tipo,
+            resultado=request.form.get("resultado") or None,
+            estado_procesal=request.form.get("estado_procesal") or None if categoria == "judicial" else None,
+            contacto=(request.form.get("contacto") or "").strip() or None,
+            observacion=observacion,
+            monto_promesa=a_decimal(request.form.get("monto_promesa")),
+            fecha_promesa=a_fecha(request.form.get("fecha_promesa")),
+            fecha_proxima_accion=a_fecha(request.form.get("fecha_proxima_accion")),
+            proxima_accion=(request.form.get("proxima_accion") or "").strip() or None,
+        )
+        if categoria == "judicial":
+            if request.form.get("numero_juicio"):
+                op.numero_juicio = request.form["numero_juicio"].strip()
+            if request.form.get("juzgado"):
+                op.juzgado = request.form["juzgado"].strip()
+        db.session.commit()
+        flash("Gestión registrada.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("main.ficha", socio_id=op.socio_id) + "#historial")
+
+
+@bp.route("/acuerdo/nuevo", methods=["POST"])
+@login_required
+def nuevo_acuerdo():
+    op = _operacion_permitida(request.form.get("operacion_id", type=int))
+    try:
+        acuerdo = crear_acuerdo(
+            op, current_user, tipo=request.form.get("tipo", "acuerdo"),
+            monto_total=request.form.get("monto_total"), cuota_inicial=request.form.get("cuota_inicial"),
+            numero_cuotas=request.form.get("numero_cuotas", 1), frecuencia_dias=request.form.get("frecuencia_dias", 30),
+            fecha=a_fecha(request.form.get("fecha")), fecha_primera_cuota=a_fecha(request.form.get("fecha_primera_cuota")),
+            observacion=request.form.get("observacion", ""),
+        )
+        archivo = request.files.get("archivo")
+        if archivo and archivo.filename:
+            _guardar_documento(archivo, op.socio_id, op.id, acuerdo.tipo_nombre, f"{acuerdo.tipo_nombre} firmado",
+                               acuerdo_id=acuerdo.id)
+        db.session.commit()
+        flash(f"{acuerdo.tipo_nombre} registrado con {len(acuerdo.cuotas)} cuota(s).", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("main.ficha", socio_id=op.socio_id) + "#acuerdos")
+
+
+@bp.route("/acuerdo/<int:acuerdo_id>/estado", methods=["POST"])
+@login_required
+def estado_acuerdo(acuerdo_id):
+    acuerdo = db.get_or_404(Acuerdo, acuerdo_id)
+    _operacion_permitida(acuerdo.operacion_id)
+    nuevo = request.form.get("estado")
+    if nuevo not in ("vigente", "cumplido", "incumplido", "anulado"):
+        abort(400)
+    motivo = (request.form.get("motivo") or "").strip()
+    acuerdo.estado = nuevo
+    if motivo:
+        acuerdo.observacion = ((acuerdo.observacion or "") + f"\n{hoy():%d/%m/%Y} {current_user.nombre}: {motivo}").strip()
+    auditar("acuerdo_estado", f"Acuerdo #{acuerdo.id} -> {nuevo}. {motivo}")
+    db.session.commit()
+    flash(f"El acuerdo quedó como {nuevo}.", "success")
+    return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
+
+
+@bp.route("/pago/nuevo", methods=["POST"])
+@login_required
+def nuevo_pago():
+    op = _operacion_permitida(request.form.get("operacion_id", type=int))
+    try:
+        aplicar_pago(op, request.form.get("monto"), a_fecha(request.form.get("fecha")),
+                     (request.form.get("referencia") or "").strip() or None, "manual", current_user)
+        db.session.commit()
+        flash("Pago registrado y aplicado a las cuotas del acuerdo.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("main.ficha", socio_id=op.socio_id) + "#acuerdos")
+
+
+@bp.route("/operacion/<int:op_id>/reasignar", methods=["POST"])
+@rol_requerido("admin", "supervisor")
+def reasignar(op_id):
+    op = db.get_or_404(Operacion, op_id)
+    nuevo = db.get_or_404(User, request.form.get("usuario_id", type=int))
+    motivo = (request.form.get("motivo") or "Reasignación manual").strip()
+    asignar(op, nuevo.id, motivo, current_user)
+    auditar("reasignacion", f"Operación {op.numero} -> {nuevo.usuario}. {motivo}")
+    db.session.commit()
+    flash(f"Operación {op.numero} asignada a {nuevo.nombre}.", "success")
+    return redirect(request.referrer or url_for("main.ficha", socio_id=op.socio_id))
+
+
+@bp.route("/cartera/reasignar", methods=["POST"])
+@rol_requerido("admin", "supervisor")
+def reasignar_lote():
+    nuevo = db.get_or_404(User, request.form.get("usuario_id", type=int))
+    ids = request.form.getlist("ids", type=int)
+    for op in Operacion.query.filter(Operacion.id.in_(ids)):
+        asignar(op, nuevo.id, "Reasignación en lote", current_user)
+    auditar("reasignacion_lote", f"{len(ids)} operaciones -> {nuevo.usuario}")
+    db.session.commit()
+    flash(f"{len(ids)} operación(es) asignadas a {nuevo.nombre}.", "success")
+    return redirect(request.referrer or url_for("main.cartera"))
+
+
+# --------------------------------------------------------------------------
+# Documentos
+# --------------------------------------------------------------------------
+def _guardar_documento(archivo, socio_id, operacion_id, tipo, descripcion, acuerdo_id=None):
+    nombre = secure_filename(archivo.filename) or "archivo"
+    ext = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
+    if ext not in current_app.config["ALLOWED_EXTENSIONS"]:
+        raise ValueError(f"Tipo de archivo no permitido (.{ext}). Use PDF, imágenes, Word o Excel.")
+    carpeta = os.path.join(current_app.config["UPLOAD_FOLDER"], str(socio_id))
+    os.makedirs(carpeta, exist_ok=True)
+    interno = f"{uuid.uuid4().hex}.{ext}"
+    ruta = os.path.join(carpeta, interno)
+    archivo.save(ruta)
+    doc = Documento(socio_id=socio_id, operacion_id=operacion_id, acuerdo_id=acuerdo_id, usuario_id=current_user.id,
+                    tipo=tipo, descripcion=descripcion, nombre_original=archivo.filename, archivo=interno,
+                    tamano=os.path.getsize(ruta))
+    db.session.add(doc)
+    return doc
+
+
+@bp.route("/documento/nuevo", methods=["POST"])
+@login_required
+def nuevo_documento():
+    socio = db.get_or_404(Socio, request.form.get("socio_id", type=int))
+    if not puede_ver_socio(current_user, socio):
+        abort(403)
+    op_id = request.form.get("operacion_id", type=int)
+    if op_id:
+        _operacion_permitida(op_id)
+    archivos = [a for a in request.files.getlist("archivo") if a and a.filename]
+    try:
+        if not archivos:
+            raise ValueError("Seleccione al menos un archivo.")
+        for archivo in archivos:
+            _guardar_documento(archivo, socio.id, op_id, request.form.get("tipo"), request.form.get("descripcion"))
+        db.session.commit()
+        flash(f"{len(archivos)} documento(s) cargado(s).", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("main.ficha", socio_id=socio.id) + "#documentos")
+
+
+@bp.route("/documento/<int:doc_id>")
+@login_required
+def ver_documento(doc_id):
+    doc = db.get_or_404(Documento, doc_id)
+    if doc.operacion_id:
+        _operacion_permitida(doc.operacion_id)
+    elif not puede_ver_socio(current_user, db.session.get(Socio, doc.socio_id)):
+        abort(403)
+    carpeta = os.path.join(current_app.config["UPLOAD_FOLDER"], str(doc.socio_id))
+    return send_from_directory(carpeta, doc.archivo, download_name=doc.nombre_original,
+                               as_attachment=request.args.get("descargar") == "1")
+
+
+# --------------------------------------------------------------------------
+# Cartera
+# --------------------------------------------------------------------------
+def _filtrar_cartera():
+    q = _ops_visibles().join(Socio)
+    f = request.args
+    estado = f.get("estado", "activa")
+    if estado:
+        q = q.filter(Operacion.estado == estado)
+    if f.get("tipo"):
+        q = q.filter(Operacion.tipo_cartera == f["tipo"])
+    if f.get("asignado") == "ninguno":
+        q = q.filter(Operacion.asignado_a_id.is_(None))
+    elif f.get("asignado", type=int):
+        q = q.filter(Operacion.asignado_a_id == f.get("asignado", type=int))
+    if f.get("agencia"):
+        q = q.filter(Operacion.agencia == f["agencia"])
+    if f.get("mora_min", type=int) is not None:
+        q = q.filter(Operacion.dias_mora >= f.get("mora_min", type=int))
+    if f.get("mora_max", type=int) is not None:
+        q = q.filter(Operacion.dias_mora <= f.get("mora_max", type=int))
+    if f.get("estado_procesal"):
+        q = q.filter(Operacion.estado_procesal == f["estado_procesal"])
+    if f.get("sin_gestion"):
+        limite = hoy() - timedelta(days=current_app.config["DIAS_SIN_GESTION"])
+        q = q.filter(or_(Operacion.ultima_gestion.is_(None), Operacion.ultima_gestion < limite))
+    if f.get("q"):
+        patron = f"%{f['q'].strip()}%"
+        q = q.filter(or_(Socio.cedula.like(patron), Socio.nombre.ilike(patron), Operacion.numero.ilike(patron)))
+    orden = {
+        "mora": Operacion.dias_mora.desc(), "saldo": Operacion.saldo_total.desc(), "nombre": Socio.nombre,
+        "gestion": Operacion.ultima_gestion.asc().nullsfirst(),
+    }.get(f.get("orden"), Operacion.dias_mora.desc())
+    return q.order_by(orden, Operacion.id)
+
+
+@bp.route("/cartera")
+@login_required
+def cartera():
+    q = _filtrar_cartera()
+    pagina = (q).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
+    agencias = [a for (a,) in db.session.query(Operacion.agencia).distinct().order_by(Operacion.agencia) if a]
+    totales = q.with_entities(func.count(Operacion.id), func.coalesce(func.sum(Operacion.saldo_total), 0)).first()
+    return render_template(
+        "cartera/lista.html", pagina=pagina, agencias=agencias, totales=totales,
+        usuarios=_usuarios_asignables() if current_user.rol in ("admin", "supervisor", "jefe_agencia") else [],
+        estados_procesales=Catalogo.valores("estado_procesal"), puede_reasignar=puede_reasignar(current_user),
+    )
+
+
+@bp.route("/cartera/exportar")
+@login_required
+def exportar_cartera():
+    filas = []
+    con_acuerdo = {sid for (sid,) in db.session.query(Acuerdo.socio_id).filter(Acuerdo.estado == "vigente")}
+    consulta = _filtrar_cartera().options(contains_eager(Operacion.socio), joinedload(Operacion.asignado_a))
+    for op in consulta.limit(100000):
+        s = op.socio
+        filas.append([
+            s.cedula, s.nombre, op.numero, op.tipo_nombre, op.producto, op.agencia, op.monto_original,
+            op.saldo_capital, op.saldo_vencido, op.saldo_total, op.dias_mora, op.estado, op.numero_juicio,
+            op.juzgado, op.estado_procesal, op.asignado_a.nombre if op.asignado_a else "",
+            op.asignado_a.rol_nombre if op.asignado_a else "", op.fecha_asignacion, op.ultima_gestion,
+            "Sí" if s.id in con_acuerdo else "No", s.celular, s.telefono, s.email, s.direccion,
+        ])
+    return exportar.excel("cartera", "Cartera", [
+        "Cédula", "Nombre", "Operación", "Tipo cartera", "Producto", "Agencia", "Monto original", "Saldo capital",
+        "Saldo vencido", "Saldo total", "Días mora", "Estado", "N° juicio", "Juzgado", "Estado procesal",
+        "Responsable", "Rol responsable", "Fecha asignación", "Última gestión", "Acuerdo vigente", "Celular",
+        "Teléfono", "Email", "Dirección",
+    ], filas)
+
+
+# --------------------------------------------------------------------------
+# Cargas de cartera
+# --------------------------------------------------------------------------
+@bp.route("/cargas", methods=["GET", "POST"])
+@login_required
+def cargas():
+    if not puede_cargar_cartera(current_user):
+        abort(403)
+    if request.method == "POST":
+        archivo = request.files.get("archivo")
+        tipo = request.form.get("tipo_cartera")
+        retirar = request.form.get("modo", "completa") == "completa"
+        try:
+            if not archivo or not archivo.filename:
+                raise CargaError("Seleccione el archivo Excel.")
+            if not archivo.filename.lower().endswith((".xlsx", ".xlsm")):
+                raise CargaError("El archivo debe ser Excel (.xlsx). Si es .xls, ábralo y guárdelo como .xlsx.")
+            if tipo not in TIPOS_CARTERA:
+                raise CargaError("Seleccione el tipo de cartera.")
+            filas = leer_excel(archivo)
+            carga = procesar_carga(filas, tipo, current_user, "excel", archivo.filename, retirar=retirar)
+            flash("Carga aplicada correctamente.", "success")
+            return redirect(url_for("main.detalle_carga", carga_id=carga.id))
+        except CargaError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    historial = Carga.query.order_by(Carga.fecha.desc()).limit(50).all()
+    receptores = {t: User.query.filter(User.activo.is_(True), User.recibe_cartera.in_([t, "ambas"]),
+                                       User.peso_asignacion > 0).count() for t in TIPOS_CARTERA}
+    return render_template("cartera/cargas.html", historial=historial, receptores=receptores)
+
+
+@bp.route("/cargas/plantilla")
+@login_required
+def plantilla():
+    return exportar.plantilla_cartera()
+
+
+@bp.route("/cargas/<int:carga_id>")
+@login_required
+def detalle_carga(carga_id):
+    if not puede_cargar_cartera(current_user):
+        abort(403)
+    carga = db.get_or_404(Carga, carga_id)
+    resultado = request.args.get("resultado")
+    q = carga.detalles
+    if resultado:
+        q = q.filter(CargaDetalle.resultado == resultado)
+    pagina = (q.order_by(CargaDetalle.resultado, CargaDetalle.fila)).paginate(per_page=100, error_out=False)
+    por_usuario = (
+        db.session.query(User.nombre, func.count(CargaDetalle.id))
+        .join(User, CargaDetalle.asignado_a_id == User.id)
+        .filter(CargaDetalle.carga_id == carga.id, CargaDetalle.resultado.in_(["nuevo", "reingreso", "cambio_tipo"]))
+        .group_by(User.nombre).order_by(User.nombre).all()
+    )
+    return render_template("cartera/detalle_carga.html", carga=carga, pagina=pagina, resultado=resultado,
+                           RESULTADOS=RESULTADOS, por_usuario=por_usuario)
+
+
+@bp.route("/cargas/<int:carga_id>/exportar")
+@login_required
+def exportar_carga(carga_id):
+    if not puede_cargar_cartera(current_user):
+        abort(403)
+    carga = db.get_or_404(Carga, carga_id)
+    filas = [[d.fila, d.numero_operacion, d.cedula, d.nombre, RESULTADOS.get(d.resultado, d.resultado),
+              d.asignado_a.nombre if d.asignado_a else "", d.mensaje]
+             for d in carga.detalles.order_by(CargaDetalle.resultado, CargaDetalle.fila)]
+    return exportar.excel(f"carga_{carga.id}", "Resultado carga",
+                          ["Fila", "Operación", "Cédula", "Nombre", "Resultado", "Asignado a", "Mensaje"], filas)
+
+
+# --------------------------------------------------------------------------
+# Gestiones (seguimiento diario) y acuerdos
+# --------------------------------------------------------------------------
+def _filtrar_gestiones():
+    h = hoy()
+    desde = _fecha_param("desde", h - timedelta(days=7))
+    hasta = _fecha_param("hasta", h)
+    ids = _ops_visibles().with_entities(Operacion.id)
+    q = Gestion.query.filter(Gestion.operacion_id.in_(ids), Gestion.fecha >= desde,
+                             Gestion.fecha < hasta + timedelta(days=1))
+    f = request.args
+    if f.get("usuario", type=int):
+        q = q.filter(Gestion.usuario_id == f.get("usuario", type=int))
+    if f.get("categoria"):
+        q = q.filter(Gestion.categoria == f["categoria"])
+    if f.get("tipo"):
+        q = q.filter(Gestion.tipo == f["tipo"])
+    if f.get("resultado"):
+        q = q.filter(Gestion.resultado == f["resultado"])
+    return q.order_by(Gestion.fecha.desc()), desde, hasta
+
+
+@bp.route("/gestiones")
+@login_required
+def gestiones():
+    q, desde, hasta = _filtrar_gestiones()
+    pagina = (q).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
+    usuarios = User.query.filter(User.activo.is_(True)).order_by(User.nombre).all() \
+        if current_user.rol in ("admin", "supervisor", "jefe_agencia") else []
+    return render_template("gestiones/lista.html", pagina=pagina, desde=desde, hasta=hasta, usuarios=usuarios,
+                           tipos=Catalogo.valores("gestion_prejudicial") + ["Actuación procesal"],
+                           resultados=Catalogo.valores("resultado"))
+
+
+@bp.route("/gestiones/exportar")
+@login_required
+def exportar_gestiones():
+    q, _, _ = _filtrar_gestiones()
+    filas = [[g.fecha, g.socio.cedula, g.socio.nombre, g.operacion.numero if g.operacion else "",
+              g.operacion.tipo_nombre if g.operacion else "", g.categoria.capitalize(), g.tipo, g.resultado,
+              g.estado_procesal, g.contacto, g.observacion, g.monto_promesa, g.fecha_promesa,
+              g.fecha_proxima_accion, g.proxima_accion, g.usuario.nombre, g.usuario.rol_nombre]
+             for g in q.options(joinedload(Gestion.socio), joinedload(Gestion.operacion), joinedload(Gestion.usuario))
+             .limit(200000)]
+    return exportar.excel("gestiones", "Gestiones", [
+        "Fecha", "Cédula", "Socio", "Operación", "Tipo cartera", "Categoría", "Tipo gestión", "Resultado",
+        "Estado procesal", "Contacto", "Observación", "Monto promesa", "Fecha promesa", "Próxima acción (fecha)",
+        "Próxima acción", "Registrado por", "Rol",
+    ], filas)
+
+
+def _filtrar_acuerdos():
+    ids = _ops_visibles().with_entities(Operacion.id)
+    q = Acuerdo.query.filter(Acuerdo.operacion_id.in_(ids))
+    estado = request.args.get("estado", "vigente")
+    if estado:
+        q = q.filter(Acuerdo.estado == estado)
+    if request.args.get("tipo"):
+        q = q.filter(Acuerdo.tipo == request.args["tipo"])
+    return q.order_by(Acuerdo.fecha.desc())
+
+
+@bp.route("/acuerdos")
+@login_required
+def acuerdos():
+    pagina = (_filtrar_acuerdos()).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
+    return render_template("acuerdos/lista.html", pagina=pagina)
+
+
+@bp.route("/acuerdos/exportar")
+@login_required
+def exportar_acuerdos():
+    filas = []
+    for a in _filtrar_acuerdos().limit(100000):
+        prox = a.proxima_cuota
+        filas.append([a.fecha, a.tipo_nombre, a.socio.cedula, a.socio.nombre, a.operacion.numero, a.monto_total,
+                      a.cuota_inicial, a.numero_cuotas, a.total_pagado, a.saldo, len(a.cuotas_vencidas),
+                      prox.fecha_vencimiento if prox else None, prox.monto if prox else None, a.estado,
+                      a.usuario.nombre, a.observacion])
+    return exportar.excel("acuerdos", "Acuerdos", [
+        "Fecha", "Tipo", "Cédula", "Socio", "Operación", "Monto total", "Cuota inicial", "N° cuotas", "Pagado",
+        "Saldo", "Cuotas vencidas", "Próxima cuota", "Valor próxima cuota", "Estado", "Registrado por", "Observación",
+    ], filas)
+
+
+@bp.route("/acuerdos/cuotas/exportar")
+@login_required
+def exportar_cuotas():
+    ids = _filtrar_acuerdos().with_entities(Acuerdo.id)
+    cuotas = CuotaAcuerdo.query.filter(CuotaAcuerdo.acuerdo_id.in_(ids)).order_by(CuotaAcuerdo.fecha_vencimiento)
+    filas = [[c.acuerdo.socio.cedula, c.acuerdo.socio.nombre, c.acuerdo.operacion.numero, c.acuerdo.tipo_nombre,
+              c.numero, c.fecha_vencimiento, c.monto, c.monto_pagado, c.fecha_pago,
+              "Pagada" if c.pagada else ("Vencida" if c.fecha_vencimiento < hoy() else "Pendiente")]
+             for c in cuotas.limit(200000)]
+    return exportar.excel("cuotas", "Cuotas", ["Cédula", "Socio", "Operación", "Tipo", "Cuota", "Vence", "Valor",
+                                                "Pagado", "Fecha pago", "Estado"], filas)

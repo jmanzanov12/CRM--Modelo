@@ -1,0 +1,155 @@
+"""Arranque de la aplicación (patrón 'application factory' de Flask)."""
+import os
+import secrets
+
+import click
+from flask import Flask, abort, render_template, request, session, url_for
+from flask_login import LoginManager, current_user
+
+from config import Config
+
+from .models import ROLES, TIPOS_CARTERA, User, db
+from .utils import dinero, fecha_txt, hoy
+
+login_manager = LoginManager()
+login_manager.login_view = "auth.login"
+login_manager.login_message = "Ingrese con su usuario y clave."
+login_manager.login_message_category = "warning"
+
+
+@login_manager.user_loader
+def cargar_usuario(user_id):
+    return db.session.get(User, int(user_id))
+
+
+def create_app(config_class=Config):
+    app = Flask(__name__, instance_relative_config=False)
+    app.config.from_object(config_class)
+    os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+    if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite:///"):
+        os.makedirs(os.path.dirname(app.config["SQLALCHEMY_DATABASE_URI"][10:]), exist_ok=True)
+
+    db.init_app(app)
+    login_manager.init_app(app)
+
+    from .alertas import bp as alertas_bp
+    from .api import bp as api_bp
+    from .auth import bp as auth_bp
+    from .views import bp as main_bp
+    from .admin import bp as admin_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+    app.register_blueprint(alertas_bp)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(api_bp)
+
+    # Filtros para las plantillas HTML
+    app.jinja_env.filters["dinero"] = dinero
+    app.jinja_env.filters["fecha"] = fecha_txt
+    app.jinja_env.globals.update(ROLES=ROLES, TIPOS_CARTERA=TIPOS_CARTERA, hoy=hoy, csrf_token=_csrf_token,
+                                url_pagina=_url_pagina)
+
+    @app.context_processor
+    def contexto():
+        datos = {"institucion": app.config["NOMBRE_INSTITUCION"]}
+        if current_user.is_authenticated:
+            from .alertas import contar_alertas
+
+            datos["total_alertas"] = contar_alertas(current_user)
+        return datos
+
+    @app.before_request
+    def proteger():
+        session.permanent = True
+        # Protección CSRF para formularios (la API usa llave propia).
+        if request.method == "POST" and not request.path.startswith("/api/") and not app.config.get("TESTING"):
+            token = request.form.get("_csrf") or request.headers.get("X-CSRF-Token")
+            if not token or token != session.get("_csrf"):
+                abort(400, "La sesión expiró. Vuelva a cargar la página e intente de nuevo.")
+
+    @app.after_request
+    def cabeceras(resp):
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return resp
+
+    @app.errorhandler(403)
+    def prohibido(_):
+        return render_template("error.html", titulo="Sin permiso",
+                               mensaje="No tiene permiso para ver esta información."), 403
+
+    @app.errorhandler(404)
+    def no_encontrado(_):
+        return render_template("error.html", titulo="No encontrado",
+                               mensaje="La página o el registro no existe."), 404
+
+    @app.errorhandler(400)
+    def solicitud_invalida(e):
+        return render_template("error.html", titulo="Solicitud no válida", mensaje=getattr(e, "description", "")), 400
+
+    @app.errorhandler(413)
+    def muy_grande(_):
+        return render_template("error.html", titulo="Archivo muy grande",
+                               mensaje="El archivo supera el tamaño máximo permitido."), 413
+
+    registrar_comandos(app)
+    with app.app_context():
+        db.create_all()
+    return app
+
+
+def _url_pagina(numero):
+    """URL de la página actual conservando los filtros, cambiando solo el número de página."""
+    args = request.args.to_dict()
+    args["page"] = numero
+    return url_for(request.endpoint, **(request.view_args or {}), **args)
+
+
+def _csrf_token():
+    if "_csrf" not in session:
+        session["_csrf"] = secrets.token_urlsafe(32)
+    return session["_csrf"]
+
+
+def registrar_comandos(app):
+    from .seed import cargar_catalogos, cargar_demo
+
+    @app.cli.command("crear-admin")
+    @click.option("--usuario", default="admin")
+    @click.option("--clave", default=None, help="Si no se indica, se genera una al azar.")
+    def crear_admin(usuario, clave):
+        """Crea (o restablece) el usuario administrador."""
+        cargar_catalogos()
+        clave = clave or secrets.token_urlsafe(9)
+        u = User.query.filter_by(usuario=usuario).first() or User(usuario=usuario, nombre="Administrador")
+        u.rol, u.activo, u.debe_cambiar_clave = "admin", True, True
+        u.set_password(clave)
+        db.session.add(u)
+        db.session.commit()
+        click.echo(f"Administrador listo. Usuario: {usuario}  Clave: {clave}")
+
+    @app.cli.command("demo")
+    def demo():
+        """Carga usuarios y cartera de ejemplo para probar el sistema."""
+        cargar_catalogos()
+        click.echo(cargar_demo())
+
+    @app.cli.command("actualizar-db")
+    def actualizar_db():
+        """Agrega a la base las tablas y columnas nuevas definidas en models.py (no borra datos)."""
+        from sqlalchemy import inspect, text
+
+        db.create_all()
+        insp = inspect(db.engine)
+        agregadas = []
+        for tabla in db.metadata.sorted_tables:
+            existentes = {c["name"] for c in insp.get_columns(tabla.name)}
+            for col in tabla.columns:
+                if col.name not in existentes:
+                    tipo = col.type.compile(db.engine.dialect)
+                    with db.engine.begin() as con:
+                        con.execute(text(f'ALTER TABLE {tabla.name} ADD COLUMN "{col.name}" {tipo}'))
+                    agregadas.append(f"{tabla.name}.{col.name}")
+        cargar_catalogos()
+        click.echo("Columnas agregadas: " + (", ".join(agregadas) if agregadas else "ninguna"))

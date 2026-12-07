@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titulo %}Alertas{% endblock %}
+{% block contenido %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h4 mb-0"><i class="bi bi-bell"></i> Alertas</h1>
+  {% if total_sin %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('main.cartera', sin_gestion=1) }}">Ver las {{ total_sin }} operaciones sin gestión hace más de {{ dias_sin }} días</a>{% endif %}
+</div>
+<div class="row g-2 mb-3 small">
+  <div class="col-auto"><span class="text-danger"><i class="bi bi-circle-fill"></i></span> Urgente (vencido)</div>
+  <div class="col-auto"><span class="text-warning"><i class="bi bi-circle-fill"></i></span> Para hoy</div>
+  <div class="col-auto"><span class="text-info"><i class="bi bi-circle-fill"></i></span> Próximo / nuevo</div>
+  <div class="col-auto"><span class="text-secondary"><i class="bi bi-circle-fill"></i></span> Sin gestión reciente</div>
+</div>
+<div class="card">{% include "_alertas_lista.html" %}</div>
+{% endblock %}

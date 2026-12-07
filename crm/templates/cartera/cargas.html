@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Cargar cartera{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-3"><i class="bi bi-cloud-upload"></i> Cargar cartera desde Excel</h1>
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card"><div class="card-body">
+      <form method="post" enctype="multipart/form-data" id="formCarga">{{ csrf() }}
+        <div class="mb-3"><label class="form-label">1. Tipo de cartera</label>
+          <div class="d-flex gap-2">{% for k, v in TIPOS_CARTERA.items() %}
+            <input type="radio" class="btn-check" name="tipo_cartera" id="t{{ k }}" value="{{ k }}" required>
+            <label class="btn btn-outline-primary flex-fill" for="t{{ k }}">{{ v }}<div class="small opacity-75">{{ receptores[k] }} usuario(s) la reciben</div></label>{% endfor %}</div></div>
+        <div class="mb-3"><label class="form-label">2. Archivo Excel (.xlsx)</label><input type="file" name="archivo" accept=".xlsx,.xlsm" class="form-control" required>
+          <div class="form-text"><a href="{{ url_for('main.plantilla') }}"><i class="bi bi-download"></i> Descargar plantilla</a> · también acepta el reporte del core con nombres de columna habituales.</div></div>
+        <div class="mb-3"><label class="form-label">3. Modo</label>
+          <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="completa" id="mc" checked><label class="form-check-label" for="mc"><strong>Carga completa</strong> (recomendada): el archivo trae toda la cartera vigente. Lo que no venga se marca como <em>retirado</em>.</label></div>
+          <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="parcial" id="mp"><label class="form-check-label" for="mp"><strong>Carga parcial</strong>: solo agrega o actualiza; no retira nada.</label></div></div>
+        <button class="btn btn-primary btn-lg w-100" data-confirmar="¿Aplicar esta carga de cartera?"><i class="bi bi-upload"></i> Cargar y asignar</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">¿Qué hace el sistema con cada carga?</div><div class="card-body small">
+      <ul class="mb-2">
+        <li><span class="badge bg-success">Nuevo</span> Operación que no existía: se asigna automáticamente, repartiendo de forma equilibrada entre los usuarios que reciben ese tipo de cartera. Los oficiales de crédito solo reciben operaciones de su agencia. Si el socio ya tiene otra operación con un responsable, va al mismo.</li>
+        <li><span class="badge bg-primary">Continúa</span> Ya estaba: conserva su responsable y se actualizan saldos y mora.</li>
+        <li><span class="badge bg-info text-dark">Reingreso</span> Había salido y vuelve: regresa a su responsable anterior si sigue activo.</li>
+        <li><span class="badge bg-warning text-dark">Cambio de tipo</span> Pasa de extrajudicial a judicial (o al revés): se asigna a un abogado (o gestor).</li>
+        <li><span class="badge bg-secondary">Retirado</span> Ya no viene (pagó, castigo, etc.): sale de la cartera activa, pero su historial se conserva.</li>
+      </ul>
+      <p class="mb-0">Para forzar un responsable, use la columna <code>Asignar a</code> con el usuario del CRM. El peso de cada usuario (en Usuarios) define cuánto recibe.</p>
+    </div></div>
+  </div>
+</div>
+<div class="card mt-3"><div class="card-header">Historial de cargas</div><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Archivo</th><th>Por</th><th class="text-end">Filas</th><th class="text-end">Nuevos</th><th class="text-end">Continúan</th><th class="text-end">Reingresos</th><th class="text-end">Cambio tipo</th><th class="text-end">Retirados</th><th class="text-end">Errores</th></tr></thead>
+  <tbody>{% for c in historial %}
+    <tr><td><a href="{{ url_for('main.detalle_carga', carga_id=c.id) }}">{{ c.id }}</a></td><td>{{ c.fecha|fecha }}</td><td>{{ TIPOS_CARTERA.get(c.tipo_cartera) }}</td><td class="small">{{ c.archivo }}{% if c.origen == 'api' %} <span class="badge bg-dark">API</span>{% endif %}</td>
+      <td class="small">{{ c.usuario.nombre if c.usuario else 'Sistema' }}</td><td class="text-end">{{ c.total_filas }}</td><td class="text-end">{{ c.nuevos }}</td><td class="text-end">{{ c.continuan }}</td><td class="text-end">{{ c.reingresos }}</td><td class="text-end">{{ c.cambios_tipo }}</td><td class="text-end">{{ c.retirados }}</td><td class="text-end {{ 'text-danger fw-bold' if c.errores }}">{{ c.errores }}</td></tr>
+  {% else %}<tr><td colspan="12" class="text-center text-muted py-3">Aún no hay cargas.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

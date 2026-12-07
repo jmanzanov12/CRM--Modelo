@@ -1,0 +1,321 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, badge_estado_acuerdo, badge_tipo, mora %}
+{% block titulo %}{{ socio.nombre }}{% endblock %}
+{% block contenido %}
+{% set activas = operaciones|selectattr('estado', 'equalto', 'activa')|list %}
+
+{# ---------- Cabecera del socio ---------- #}
+<div class="card mb-3 ficha-cabecera">
+  <div class="card-body d-flex flex-wrap gap-3 align-items-start justify-content-between">
+    <div>
+      <h2>{{ socio.nombre }}</h2>
+      <div class="text-muted">C.I. <strong class="text-body">{{ socio.cedula }}</strong>{% if socio.agencia %} · Agencia {{ socio.agencia }}{% endif %}</div>
+      <div class="mt-2 d-flex flex-wrap gap-3 small">
+        {% if socio.celular %}{% set cel = socio.celular|replace(' ', '')|replace('-', '') %}
+          <span><i class="bi bi-phone"></i> <a href="tel:{{ cel }}">{{ socio.celular }}</a>
+          <a class="text-success ms-1" target="_blank" title="Abrir WhatsApp" href="https://wa.me/{{ '593' ~ cel[1:] if cel.startswith('0') else cel }}"><i class="bi bi-whatsapp"></i></a></span>{% endif %}
+        {% if socio.telefono %}<span><i class="bi bi-telephone"></i> <a href="tel:{{ socio.telefono }}">{{ socio.telefono }}</a></span>{% endif %}
+        {% if socio.email %}<span><i class="bi bi-envelope"></i> <a href="mailto:{{ socio.email }}">{{ socio.email }}</a></span>{% endif %}
+        {% if socio.direccion %}<span><i class="bi bi-geo-alt"></i> {{ socio.direccion }}</span>{% endif %}
+        {% if socio.direccion_trabajo %}<span><i class="bi bi-building"></i> {{ socio.direccion_trabajo }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 no-imprimir">
+      <a href="#form-gestion" class="btn btn-primary"><i class="bi bi-plus-circle"></i> Registrar gestión</a>
+      <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo"><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
+      <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
+      <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
+      <button class="btn btn-outline-secondary" onclick="window.print()" title="Imprimir ficha"><i class="bi bi-printer"></i></button>
+    </div>
+  </div>
+</div>
+
+{# ---------- Estado del acuerdo (lo primero que debe ver el usuario) ---------- #}
+{% if acuerdo_vigente %}
+  {% set a = acuerdo_vigente %}{% set venc = a.cuotas_vencidas %}{% set prox = a.proxima_cuota %}
+  <div class="alert {{ 'alert-danger border-danger' if venc else 'alert-success border-success' }} banner-acuerdo d-flex flex-wrap gap-4 align-items-center">
+    <div><i class="bi bi-file-earmark-check fs-3"></i></div>
+    <div><div class="small text-uppercase fw-semibold">{{ a.tipo_nombre }} vigente</div>
+      <div>Desde {{ a.fecha|fecha }} · Op. {{ a.operacion.numero }} · por {{ a.usuario.nombre }}</div></div>
+    <div><div class="small">Total</div><strong>{{ a.monto_total|dinero }}</strong></div>
+    <div><div class="small">Pagado</div><strong>{{ a.total_pagado|dinero }}</strong></div>
+    <div><div class="small">Saldo</div><strong>{{ a.saldo|dinero }}</strong></div>
+    {% if prox %}<div><div class="small">Próxima cuota</div><strong>{{ (prox.monto - (prox.monto_pagado or 0))|dinero }}</strong> el {{ prox.fecha_vencimiento|fecha }}</div>{% endif %}
+    {% if venc %}<div class="fw-bold"><i class="bi bi-exclamation-octagon"></i> {{ venc|length }} cuota(s) vencida(s)</div>{% endif %}
+  </div>
+{% else %}
+  <div class="alert alert-light border banner-acuerdo border-secondary"><i class="bi bi-info-circle"></i> <strong>Sin acuerdo de pago vigente.</strong>
+  {% if ultima_gestion %} Última gestión: {{ ultima_gestion.fecha|fecha }} · {{ ultima_gestion.tipo }}{% if ultima_gestion.resultado %} · {{ ultima_gestion.resultado }}{% endif %} ({{ ultima_gestion.usuario.nombre }}).{% else %} Aún no tiene gestiones registradas.{% endif %}</div>
+{% endif %}
+{% if alertas %}
+<div class="mb-3 d-flex flex-wrap gap-2">
+  {% for al in alertas %}<span class="badge text-bg-{{ al.nivel }} fs-6 fw-normal"><i class="bi bi-bell"></i> {{ al.titulo }} · {{ al.fecha|fecha }}{% if al.detalle %} · {{ al.detalle }}{% endif %}</span>{% endfor %}
+</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    {# ---------- Operaciones ---------- #}
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-folder2-open"></i> Operaciones ({{ activas|length }} activa{{ 's' if activas|length != 1 }})</div>
+      <div class="table-responsive"><table class="table tabla-compacta mb-0">
+        <thead><tr><th>Operación</th><th>Cartera</th><th class="text-end">Saldo total</th><th>Mora</th><th>Situación judicial</th><th>Responsable</th></tr></thead>
+        <tbody>
+        {% for op in operaciones %}
+          <tr class="{{ 'text-muted' if op.estado != 'activa' }}">
+            <td><strong>{{ op.numero }}</strong><div class="small text-muted">{{ op.producto or '' }}{% if op.agencia %} · {{ op.agencia }}{% endif %}</div>
+              {% if op.estado != 'activa' %}<span class="badge bg-secondary">Retirada {{ op.fecha_retiro|fecha }}</span>{% endif %}</td>
+            <td>{{ badge_tipo(op.tipo_cartera) }}</td>
+            <td class="text-end">{{ op.saldo_total|dinero }}<div class="small text-muted">Capital {{ op.saldo_capital|dinero }}</div></td>
+            <td>{{ mora(op.dias_mora) }}</td>
+            <td class="small">{% if op.numero_juicio or op.estado_procesal %}
+              <div><strong>{{ op.estado_procesal or 'Sin estado' }}</strong>{% if op.fecha_estado_procesal %} ({{ op.fecha_estado_procesal|fecha }}){% endif %}</div>
+              <div class="text-muted">{{ op.numero_juicio or '' }} {{ op.juzgado or '' }}</div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td class="small">{{ op.asignado_a.nombre if op.asignado_a else 'Sin asignar' }}
+              {% if op.asignado_a %}<div class="text-muted">{{ op.asignado_a.rol_nombre }} · desde {{ op.fecha_asignacion|fecha }}</div>{% endif %}
+              {% if puede_reasignar and op.estado == 'activa' %}
+              <form method="post" action="{{ url_for('main.reasignar', op_id=op.id) }}" class="d-flex gap-1 mt-1 no-imprimir">{{ csrf() }}
+                <select name="usuario_id" class="form-select form-select-sm" required>
+                  <option value="">Reasignar a…</option>
+                  {% for u in usuarios_asignables %}<option value="{{ u.id }}">{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}
+                </select><button class="btn btn-sm btn-outline-primary">OK</button></form>
+              {% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+
+    {# ---------- Historial ---------- #}
+    <div class="card mb-3" id="historial">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-clock-history"></i> Historial de gestión ({{ linea|length }})</span></div>
+      <div class="card-body">
+        {% if not linea %}<p class="text-muted mb-0">No hay gestiones registradas todavía.</p>{% endif %}
+        <ul class="linea-tiempo">
+        {% for item in linea %}{% set o = item.obj %}
+          {% if item.tipo == 'pago' %}
+          <li><span class="icono bg-success"><i class="bi bi-cash"></i></span>
+            <div class="d-flex justify-content-between"><strong class="text-success">Pago {{ o.monto|dinero }}</strong><small class="text-muted">{{ o.fecha|fecha }}</small></div>
+            <div class="small text-muted">Op. {{ o.operacion.numero }} · {{ 'Informado por el core' if o.origen == 'core' else 'Registrado por ' ~ (o.usuario.nombre if o.usuario else '') }}{% if o.referencia %} · Ref. {{ o.referencia }}{% endif %}</div></li>
+          {% else %}
+          {% set color = 'danger' if o.categoria == 'judicial' else ('success' if o.resultado and ('Promesa' in o.resultado or 'Pagó' in o.resultado or 'acuerdo' in o.resultado) else 'primary') %}
+          <li><span class="icono bg-{{ color }}"><i class="bi bi-{{ 'bank' if o.categoria == 'judicial' else ('telephone' if 'Llamada' in o.tipo else ('whatsapp' if 'WhatsApp' in o.tipo else ('house' if 'Visita' in o.tipo else 'chat-dots'))) }}"></i></span>
+            <div class="d-flex justify-content-between flex-wrap"><strong>{{ o.tipo }}{% if o.estado_procesal %}: {{ o.estado_procesal }}{% endif %}{% if o.resultado %} <span class="fw-normal">· {{ o.resultado }}</span>{% endif %}</strong>
+              <small class="text-muted">{{ o.fecha|fecha }}</small></div>
+            <div class="small text-muted">{{ o.usuario.nombre }} ({{ o.usuario.rol_nombre }}){% if o.operacion %} · Op. {{ o.operacion.numero }}{% endif %}{% if o.contacto %} · {{ o.contacto }}{% endif %}</div>
+            {% if o.observacion %}<div class="mt-1" style="white-space: pre-line">{{ o.observacion }}</div>{% endif %}
+            {% if o.monto_promesa or o.fecha_promesa %}<div class="small mt-1"><span class="badge bg-success-subtle text-success-emphasis">Promesa: {{ o.monto_promesa|dinero }} para el {{ o.fecha_promesa|fecha }}</span></div>{% endif %}
+            {% if o.fecha_proxima_accion %}<div class="small mt-1"><span class="badge bg-warning-subtle text-warning-emphasis">Próxima acción {{ o.fecha_proxima_accion|fecha }}{% if o.proxima_accion %}: {{ o.proxima_accion }}{% endif %}</span></div>{% endif %}
+          </li>
+          {% endif %}
+        {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    {# ---------- Acuerdos y actas ---------- #}
+    <div class="card mb-3" id="acuerdos">
+      <div class="card-header"><i class="bi bi-file-earmark-check"></i> Acuerdos de pago y actas transaccionales ({{ acuerdos|length }})</div>
+      <div class="card-body">
+      {% for a in acuerdos %}
+        <div class="border rounded p-2 mb-2">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div><strong>{{ a.tipo_nombre }}</strong> {{ badge_estado_acuerdo(a.estado) }} <span class="small text-muted">{{ a.fecha|fecha }} · Op. {{ a.operacion.numero }} · {{ a.usuario.nombre }}</span></div>
+            <div class="small">Total {{ a.monto_total|dinero }} · Pagado {{ a.total_pagado|dinero }} · <strong>Saldo {{ a.saldo|dinero }}</strong></div>
+            <button class="btn btn-sm btn-outline-secondary no-imprimir" data-bs-toggle="collapse" data-bs-target="#cuotas{{ a.id }}">Cuotas ({{ a.cuotas|length }})</button>
+          </div>
+          {% if a.observacion %}<div class="small text-muted mt-1" style="white-space: pre-line">{{ a.observacion }}</div>{% endif %}
+          <div class="collapse {{ 'show' if a.estado == 'vigente' }}" id="cuotas{{ a.id }}">
+            <table class="table table-sm tabla-compacta mt-2 mb-1">
+              <thead><tr><th>Cuota</th><th>Vence</th><th class="text-end">Valor</th><th class="text-end">Pagado</th><th>Estado</th></tr></thead>
+              <tbody>{% for c in a.cuotas %}
+                <tr><td>{{ 'Entrada' if c.numero == 0 else c.numero }}</td><td>{{ c.fecha_vencimiento|fecha }}</td><td class="text-end">{{ c.monto|dinero }}</td><td class="text-end">{{ c.monto_pagado|dinero }}</td>
+                  <td>{% if c.pagada %}<span class="badge bg-success">Pagada {{ c.fecha_pago|fecha }}</span>{% elif c.fecha_vencimiento < hoy() %}<span class="badge bg-danger">Vencida</span>{% else %}<span class="badge bg-light text-dark border">Pendiente</span>{% endif %}</td></tr>
+              {% endfor %}</tbody>
+            </table>
+            {% if a.estado == 'vigente' %}
+            <form method="post" action="{{ url_for('main.estado_acuerdo', acuerdo_id=a.id) }}" class="d-flex flex-wrap gap-2 no-imprimir">{{ csrf() }}
+              <select name="estado" class="form-select form-select-sm w-auto"><option value="incumplido">Marcar incumplido</option><option value="cumplido">Marcar cumplido</option><option value="anulado">Anular</option></select>
+              <input name="motivo" class="form-control form-control-sm w-auto flex-grow-1" placeholder="Motivo (opcional)">
+              <button class="btn btn-sm btn-outline-danger" data-confirmar="¿Cambiar el estado de este acuerdo?">Cambiar estado</button>
+            </form>
+            {% endif %}
+          </div>
+        </div>
+      {% else %}<p class="text-muted mb-0">No tiene acuerdos registrados.</p>{% endfor %}
+      </div>
+    </div>
+
+    {# ---------- Documentos ---------- #}
+    <div class="card mb-3" id="documentos">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-paperclip"></i> Documentos ({{ documentos|length }})</span>
+        <button class="btn btn-sm btn-outline-secondary no-imprimir" data-bs-toggle="modal" data-bs-target="#modalDocumento">Subir</button></div>
+      <ul class="list-group list-group-flush">
+      {% for d in documentos %}
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <div><i class="bi bi-file-earmark{{ '-pdf' if d.nombre_original.lower().endswith('.pdf') else ('-image' if d.nombre_original.lower().endswith(('.jpg','.jpeg','.png')) else '') }}"></i>
+            <a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank">{{ d.nombre_original }}</a>
+            <span class="badge bg-light text-dark border">{{ d.tipo or 'Documento' }}</span>
+            <div class="small text-muted">{{ d.descripcion or '' }} · {{ d.fecha|fecha }} · {{ d.usuario.nombre if d.usuario else '' }}{% if d.operacion %} · Op. {{ d.operacion.numero }}{% endif %}</div></div>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.ver_documento', doc_id=d.id, descargar=1) }}"><i class="bi bi-download"></i></a>
+        </li>
+      {% else %}<li class="list-group-item text-muted">Sin documentos.</li>{% endfor %}
+      </ul>
+    </div>
+
+    {% if historial_asig %}
+    <div class="card mb-3">
+      <div class="card-header"><a class="text-decoration-none" data-bs-toggle="collapse" href="#asig"><i class="bi bi-arrow-left-right"></i> Historial de asignación ({{ historial_asig|length }})</a></div>
+      <div class="collapse" id="asig"><table class="table table-sm tabla-compacta mb-0"><tbody>
+        {% for h in historial_asig %}<tr><td class="small">{{ h.fecha|fecha }}</td><td class="small">{{ h.anterior.nombre if h.anterior else '—' }} → <strong>{{ h.nuevo.nombre if h.nuevo else '—' }}</strong></td><td class="small text-muted">{{ h.motivo }}{% if h.realizado_por %} ({{ h.realizado_por.nombre }}){% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>
+    </div>
+    {% endif %}
+  </div>
+
+  {# ---------- Panel derecho: registrar gestión ---------- #}
+  <div class="col-lg-4 no-imprimir">
+    <div class="card sticky-panel" id="form-gestion">
+      <div class="card-header bg-primary text-white"><i class="bi bi-plus-circle"></i> Registrar gestión</div>
+      <div class="card-body">
+      {% if not activas %}<p class="text-muted mb-0">Este socio no tiene operaciones activas.</p>{% else %}
+        <form method="post" action="{{ url_for('main.nueva_gestion') }}">{{ csrf() }}
+          <div class="btn-group w-100 mb-3" role="group">
+            {% set judicial_default = activas[0].tipo_cartera == 'judicial' %}
+            <input type="radio" class="btn-check" name="categoria" value="prejudicial" id="catPre" {{ 'checked' if not judicial_default }}>
+            <label class="btn btn-outline-primary" for="catPre"><i class="bi bi-telephone"></i> Prejudicial</label>
+            <input type="radio" class="btn-check" name="categoria" value="judicial" id="catJud" {{ 'checked' if judicial_default }}>
+            <label class="btn btn-outline-danger" for="catJud"><i class="bi bi-bank"></i> Judicial</label>
+          </div>
+          <div class="mb-2"><label class="form-label">Operación</label>
+            <select name="operacion_id" class="form-select" required>
+              {% for op in activas %}<option value="{{ op.id }}">{{ op.numero }} · {{ op.tipo_nombre }} · {{ op.saldo_total|dinero }}</option>{% endfor %}
+            </select></div>
+          <div class="solo-pre">
+            <div class="mb-2"><label class="form-label">Tipo de gestión</label>
+              <select name="tipo" class="form-select"><option value="">Seleccione…</option>
+                {% for t in tipos_prejudicial %}<option>{{ t }}</option>{% endfor %}</select></div>
+          </div>
+          <div class="solo-jud">
+            <div class="mb-2"><label class="form-label">Estado procesal</label>
+              <select name="estado_procesal" class="form-select"><option value="">Seleccione…</option>
+                {% for e in estados_procesales %}<option {{ 'selected' if activas[0].estado_procesal == e }}>{{ e }}</option>{% endfor %}</select></div>
+            <div class="row g-2 mb-2">
+              <div class="col-6"><label class="form-label">N° juicio</label><input name="numero_juicio" class="form-control form-control-sm" placeholder="{{ activas[0].numero_juicio or '' }}"></div>
+              <div class="col-6"><label class="form-label">Juzgado</label><input name="juzgado" class="form-control form-control-sm" placeholder="{{ activas[0].juzgado or '' }}"></div>
+            </div>
+          </div>
+          <div class="mb-2"><label class="form-label">Resultado</label>
+            <select name="resultado" class="form-select" id="resultado"><option value="">Seleccione…</option>
+              {% for r in resultados %}<option>{{ r }}</option>{% endfor %}</select></div>
+          <div class="row g-2 mb-2" id="bloquePromesa" style="display:none">
+            <div class="col-6"><label class="form-label">Monto prometido</label><input name="monto_promesa" type="number" step="0.01" min="0" class="form-control"></div>
+            <div class="col-6"><label class="form-label">Fecha de pago</label><input name="fecha_promesa" type="date" class="form-control"></div>
+          </div>
+          <div class="mb-2 solo-pre"><label class="form-label">Contacto (teléfono, dirección o persona)</label><input name="contacto" class="form-control" placeholder="{{ socio.celular or '' }}"></div>
+          <div class="mb-2"><label class="form-label">Observación / detalle</label><textarea name="observacion" class="form-control" rows="3" placeholder="¿Qué pasó? ¿Qué dijo el socio?"></textarea></div>
+          <div class="row g-2 mb-3">
+            <div class="col-5"><label class="form-label">Próxima acción</label><input name="fecha_proxima_accion" type="date" class="form-control"></div>
+            <div class="col-7"><label class="form-label">&nbsp;</label><input name="proxima_accion" class="form-control" placeholder="Ej.: volver a llamar"></div>
+          </div>
+          <button class="btn btn-primary w-100 btn-lg"><i class="bi bi-check2-circle"></i> Guardar gestión</button>
+          <p class="small text-muted mt-2 mb-0">Las gestiones quedan registradas con fecha, hora y usuario y no se pueden borrar.</p>
+        </form>
+      {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{# ---------- Ventanas (modales) ---------- #}
+<div class="modal fade" id="modalAcuerdo" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.nuevo_acuerdo') }}" enctype="multipart/form-data">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Nuevo acuerdo de pago / acta transaccional</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% if not activas %}<p class="text-muted">No hay operaciones activas.</p>{% else %}
+    <div class="row g-3">
+      <div class="col-md-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select"><option value="acuerdo">Acuerdo de pago</option><option value="acta">Acta transaccional</option></select></div>
+      <div class="col-md-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" id="acOp">
+        {% for op in activas %}<option value="{{ op.id }}" data-saldo="{{ op.saldo_total or 0 }}">{{ op.numero }} · saldo {{ op.saldo_total|dinero }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label">Monto total acordado</label><input name="monto_total" id="acMonto" type="number" step="0.01" min="0.01" class="form-control" required value="{{ activas[0].saldo_total or '' }}"></div>
+      <div class="col-md-4"><label class="form-label">Cuota inicial (entrada)</label><input name="cuota_inicial" id="acEntrada" type="number" step="0.01" min="0" class="form-control" value="0"></div>
+      <div class="col-md-4"><label class="form-label">N° de cuotas</label><input name="numero_cuotas" id="acCuotas" type="number" min="0" max="360" class="form-control" value="6"></div>
+      <div class="col-md-4"><label class="form-label">Fecha del acuerdo</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
+      <div class="col-md-4"><label class="form-label">Primera cuota</label><input name="fecha_primera_cuota" type="date" class="form-control"></div>
+      <div class="col-md-4"><label class="form-label">Frecuencia</label><select name="frecuencia_dias" class="form-select"><option value="30">Mensual</option><option value="15">Quincenal</option><option value="7">Semanal</option></select></div>
+      <div class="col-12"><div class="alert alert-info py-2 mb-0 small" id="acResumen"></div></div>
+      <div class="col-12"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="2"></textarea></div>
+      <div class="col-12"><label class="form-label">Documento firmado (opcional)</label><input type="file" name="archivo" class="form-control"></div>
+    </div>
+    <p class="small text-muted mt-2 mb-0">Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
+    {% endif %}
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Guardar acuerdo</button></div>
+  </form>
+</div></div></div>
+
+<div class="modal fade" id="modalPago" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.nuevo_pago') }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Registrar pago</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% if not activas %}<p class="text-muted">No hay operaciones activas.</p>{% else %}
+    <div class="mb-2"><label class="form-label">Operación</label><select name="operacion_id" class="form-select">{% for op in activas %}<option value="{{ op.id }}">{{ op.numero }}</option>{% endfor %}</select></div>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label">Monto</label><input name="monto" type="number" step="0.01" min="0.01" class="form-control" required></div>
+      <div class="col-6"><label class="form-label">Fecha</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
+    </div>
+    <div class="mt-2"><label class="form-label">Referencia / comprobante</label><input name="referencia" class="form-control"></div>
+    <p class="small text-muted mt-2 mb-0">El pago se aplica automáticamente a las cuotas pendientes del acuerdo vigente. Si el core está integrado, los pagos llegan solos.</p>
+    {% endif %}
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Registrar pago</button></div>
+  </form>
+</div></div></div>
+
+<div class="modal fade" id="modalDocumento" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.nuevo_documento') }}" enctype="multipart/form-data">{{ csrf() }}
+  <input type="hidden" name="socio_id" value="{{ socio.id }}">
+  <div class="modal-header"><h5 class="modal-title">Subir documento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-2"><label class="form-label">Archivo(s)</label><input type="file" name="archivo" class="form-control" multiple required>
+      <div class="form-text">PDF, imágenes, Word o Excel. Puede elegir varios.</div></div>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select">{% for t in tipos_documento %}<option>{{ t }}</option>{% endfor %}</select></div>
+      <div class="col-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select"><option value="">General del socio</option>{% for op in operaciones %}<option value="{{ op.id }}">{{ op.numero }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="mt-2"><label class="form-label">Descripción</label><input name="descripcion" class="form-control"></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Subir</button></div>
+  </form>
+</div></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Muestra campos según gestión prejudicial o judicial
+function actualizarCategoria() {
+  const judicial = document.getElementById('catJud') && document.getElementById('catJud').checked;
+  document.querySelectorAll('.solo-jud').forEach(e => e.style.display = judicial ? '' : 'none');
+  document.querySelectorAll('.solo-pre').forEach(e => e.style.display = judicial ? 'none' : '');
+}
+document.querySelectorAll('input[name=categoria]').forEach(r => r.addEventListener('change', actualizarCategoria));
+actualizarCategoria();
+// Muestra monto/fecha de promesa cuando el resultado es una promesa de pago
+const res = document.getElementById('resultado');
+if (res) res.addEventListener('change', () => {
+  document.getElementById('bloquePromesa').style.display = res.value.toLowerCase().includes('promesa') ? '' : 'none';
+});
+// Resumen del acuerdo mientras se llena
+function resumenAcuerdo() {
+  const m = parseFloat(document.getElementById('acMonto')?.value || 0), e = parseFloat(document.getElementById('acEntrada')?.value || 0),
+        n = parseInt(document.getElementById('acCuotas')?.value || 0);
+  const r = document.getElementById('acResumen'); if (!r) return;
+  if (!m) { r.textContent = 'Ingrese el monto total.'; return; }
+  r.textContent = n > 0 ? `Entrada ${e.toFixed(2)} + ${n} cuota(s) de aprox. ${((m - e) / n).toFixed(2)}` : 'Pago único: la entrada debe ser igual al total.';
+}
+['acMonto', 'acEntrada', 'acCuotas'].forEach(id => document.getElementById(id)?.addEventListener('input', resumenAcuerdo));
+document.getElementById('acOp')?.addEventListener('change', e => {
+  document.getElementById('acMonto').value = e.target.selectedOptions[0].dataset.saldo; resumenAcuerdo(); });
+resumenAcuerdo();
+</script>
+{% endblock %}

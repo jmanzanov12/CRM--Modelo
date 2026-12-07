@@ -1,0 +1,375 @@
+"""Carga de cartera y asignación automática.
+
+Se usa igual desde la pantalla (Excel) y desde la API (core financiero).
+
+Reglas de cada carga (por tipo de cartera: judicial o extrajudicial):
+  * NUEVO       – la operación no existía: se crea y se asigna automáticamente.
+  * CONTINÚA    – ya estaba activa: conserva su responsable y se actualizan saldos.
+  * REINGRESO   – había salido en una carga anterior y vuelve: regresa a su
+                  responsable anterior si sigue activo; si no, se reasigna.
+  * CAMBIO TIPO – estaba en la otra cartera (p. ej. pasa de extrajudicial a
+                  judicial): se reasigna a quien recibe ese tipo de cartera.
+  * RETIRADO    – estaba activa en ese tipo de cartera y ya no viene en el
+                  archivo (pagó, castigo, etc.): se marca como retirada. Su
+                  historial se conserva.
+
+Asignación automática de nuevos:
+  1. Si el Excel trae la columna `asignar_a` (usuario), se respeta.
+  2. Si el socio ya tiene otra operación activa del mismo tipo con un
+     responsable, se asigna al mismo (un solo responsable por socio).
+  3. Se reparte de forma equilibrada entre los usuarios activos que reciben ese
+     tipo de cartera según su peso. Quien tiene agencia (oficiales) solo recibe
+     de su agencia; quien no tiene agencia (abogados, empresas) recibe de todas.
+     Peso 2 recibe el doble que peso 1.
+"""
+from collections import defaultdict
+
+from openpyxl import load_workbook
+from sqlalchemy import func
+
+from .models import Carga, CargaDetalle, HistorialAsignacion, Operacion, Socio, User, db
+from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, limpiar_cedula, limpiar_texto, normalizar
+
+# Columna estándar -> nombres alternativos aceptados en el Excel del core.
+# Para aceptar un encabezado nuevo, basta con agregarlo a la lista.
+COLUMNAS = {
+    "cedula": ["cedula", "identificacion", "ci", "cedula_socio", "documento", "ruc", "nro_identificacion", "cedula_ruc"],
+    "nombre": ["nombre", "nombres", "socio", "nombre_socio", "cliente", "apellidos_y_nombres", "nombres_completos"],
+    "numero_operacion": ["numero_operacion", "operacion", "nro_operacion", "no_operacion", "num_operacion",
+                         "credito", "numero_credito", "nro_credito", "prestamo", "numero_de_operacion"],
+    "tipo_cartera": ["tipo_cartera", "cartera", "tipo"],
+    "producto": ["producto", "tipo_credito", "linea_credito", "linea"],
+    "agencia": ["agencia", "oficina", "sucursal"],
+    "monto_original": ["monto_original", "monto", "monto_concedido", "monto_credito", "valor_credito"],
+    "saldo_capital": ["saldo_capital", "capital", "saldo"],
+    "saldo_vencido": ["saldo_vencido", "vencido", "capital_vencido", "valor_vencido"],
+    "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total"],
+    "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso"],
+    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora"],
+    "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento"],
+    "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
+    "telefono": ["telefono", "telefono_domicilio", "telefono_fijo", "fono"],
+    "celular": ["celular", "movil", "telefono_celular", "whatsapp"],
+    "email": ["email", "correo", "correo_electronico", "mail"],
+    "direccion": ["direccion", "direccion_domicilio", "domicilio"],
+    "direccion_trabajo": ["direccion_trabajo", "direccion_laboral", "lugar_trabajo"],
+    "garante": ["garante", "nombre_garante", "garantes"],
+    "cedula_garante": ["cedula_garante", "identificacion_garante"],
+    "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso"],
+    "juzgado": ["juzgado", "unidad_judicial", "judicatura"],
+    "estado_procesal": ["estado_procesal", "estado_juicio", "etapa_procesal"],
+    "asignar_a": ["asignar_a", "responsable", "asignado_a", "usuario_asignado", "abogado", "gestor"],
+}
+OBLIGATORIAS = ("cedula", "nombre", "numero_operacion")
+CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total")
+CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo")
+CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal")
+
+_ALIAS = {alias: canon for canon, alias_list in COLUMNAS.items() for alias in alias_list}
+
+RESULTADOS = {
+    "nuevo": "Nuevo",
+    "continua": "Continúa",
+    "reingreso": "Reingreso",
+    "cambio_tipo": "Cambio de tipo",
+    "retirado": "Retirado",
+    "error": "Error",
+}
+
+
+CONTADORES = {"nuevo": "nuevos", "continua": "continuan", "reingreso": "reingresos", "cambio_tipo": "cambios_tipo"}
+
+
+class CargaError(Exception):
+    pass
+
+
+def leer_excel(archivo):
+    """Lee la primera hoja del Excel y devuelve una lista de diccionarios con columnas estándar."""
+    try:
+        wb = load_workbook(archivo, read_only=True, data_only=True)
+    except Exception as exc:  # archivo dañado o no es Excel
+        raise CargaError(f"No se pudo leer el archivo. ¿Es un Excel .xlsx válido? ({exc})")
+    ws = wb.worksheets[0]
+    filas = ws.iter_rows(values_only=True)
+    encabezado = None
+    # Busca la fila de encabezados en las primeras 10 filas (a veces hay títulos arriba).
+    for _ in range(10):
+        fila = next(filas, None)
+        if fila is None:
+            break
+        mapeo = {i: _ALIAS.get(normalizar(c)) for i, c in enumerate(fila)}
+        if sum(1 for v in mapeo.values() if v in OBLIGATORIAS) >= 2:
+            encabezado = mapeo
+            break
+    if not encabezado:
+        raise CargaError(
+            "No se encontró la fila de encabezados. El archivo debe tener al menos las columnas "
+            "Cédula, Nombre y Número de operación. Descargue la plantilla para ver el formato."
+        )
+    faltan = [c for c in OBLIGATORIAS if c not in encabezado.values()]
+    if faltan:
+        raise CargaError("Faltan columnas obligatorias: " + ", ".join(faltan))
+
+    resultado = []
+    numero_fila = 1
+    for fila in filas:
+        numero_fila += 1
+        if fila is None or all(v is None or str(v).strip() == "" for v in fila):
+            continue
+        registro = {"_fila": numero_fila}
+        for i, valor in enumerate(fila):
+            canon = encabezado.get(i)
+            if canon and canon not in registro:
+                registro[canon] = valor
+        resultado.append(registro)
+    wb.close()
+    return resultado
+
+
+# --------------------------------------------------------------------------
+# Asignación
+# --------------------------------------------------------------------------
+class Repartidor:
+    """Lleva la cuenta de cuántas operaciones tiene cada usuario y elige al siguiente."""
+
+    def __init__(self, tipo_cartera):
+        self.tipo = tipo_cartera
+        self.elegibles = (
+            User.query.filter(
+                User.activo.is_(True),
+                User.recibe_cartera.in_([tipo_cartera, "ambas"]),
+                User.peso_asignacion > 0,
+            )
+            .order_by(User.id)
+            .all()
+        )
+        self.ids = {u.id for u in self.elegibles}
+        conteo = dict(
+            db.session.query(Operacion.asignado_a_id, func.count(Operacion.id))
+            .filter(Operacion.estado == "activa", Operacion.tipo_cartera == tipo_cartera)
+            .group_by(Operacion.asignado_a_id)
+            .all()
+        )
+        self.carga = defaultdict(int, {k: v for k, v in conteo.items() if k})
+
+    def es_elegible(self, usuario_id):
+        return usuario_id in self.ids
+
+    def elegir(self, agencia=None):
+        if not self.elegibles:
+            return None
+        # Usuarios con agencia (p. ej. oficiales de crédito) solo reciben operaciones de su agencia.
+        # Usuarios sin agencia (abogados, empresas, gestores generales) reciben de cualquier agencia.
+        ag = (agencia or "").strip().lower()
+        candidatos = [u for u in self.elegibles if not u.agencia or (ag and u.agencia.strip().lower() == ag)]
+        if not candidatos:
+            candidatos = self.elegibles
+        elegido = min(candidatos, key=lambda u: (self.carga[u.id] / max(u.peso_asignacion or 1, 1), u.id))
+        return elegido.id
+
+    def sumar(self, usuario_id, delta=1):
+        if usuario_id:
+            self.carga[usuario_id] += delta
+
+
+def asignar(operacion, nuevo_id, motivo, realizado_por=None):
+    if operacion.asignado_a_id == nuevo_id:
+        return
+    db.session.add(
+        HistorialAsignacion(
+            operacion=operacion,
+            anterior_id=operacion.asignado_a_id,
+            nuevo_id=nuevo_id,
+            motivo=motivo,
+            realizado_por_id=realizado_por.id if realizado_por else None,
+        )
+    )
+    operacion.asignado_a_id = nuevo_id
+    operacion.fecha_asignacion = ahora()
+
+
+# --------------------------------------------------------------------------
+# Proceso principal
+# --------------------------------------------------------------------------
+def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=None, retirar=True):
+    """Aplica una carga de cartera. `filas` es una lista de dicts con columnas estándar.
+
+    retirar=False sirve para cargas parciales (solo agrega/actualiza, no retira nada).
+    """
+    if tipo_cartera not in ("judicial", "extrajudicial"):
+        raise CargaError("El tipo de cartera debe ser 'judicial' o 'extrajudicial'.")
+    if not filas:
+        raise CargaError("El archivo no tiene filas con datos.")
+
+    carga = Carga(usuario_id=usuario.id if usuario else None, origen=origen, archivo=archivo,
+                  tipo_cartera=tipo_cartera, total_filas=len(filas))
+    db.session.add(carga)
+    db.session.flush()
+
+    repartidor = Repartidor(tipo_cartera)
+    usuarios_por_login = {u.usuario.lower(): u for u in User.query.filter_by(activo=True)}
+    socios = {s.cedula: s for s in Socio.query.all()}
+    socio_por_id = {s.id: s for s in socios.values()}
+    cedula_por_id = {i: s.cedula for i, s in socio_por_id.items()}
+    operaciones = {o.numero: o for o in Operacion.query.all()}
+    # Responsable actual de cada socio en este tipo de cartera (para no repartir un socio entre varios).
+    responsable_socio = {
+        cedula_por_id.get(o.socio_id): o.asignado_a_id
+        for o in operaciones.values()
+        if o.estado == "activa" and o.tipo_cartera == tipo_cartera and o.asignado_a_id
+    }
+    vistos = set()
+    detalles = []
+    validas = 0
+
+    for i, fila in enumerate(filas, start=1):
+        nro_fila = fila.get("_fila", i)
+        cedula = limpiar_cedula(fila.get("cedula"))
+        nombre = limpiar_texto(fila.get("nombre"))
+        numero = limpiar_texto(fila.get("numero_operacion"))
+        det = CargaDetalle(carga_id=carga.id, fila=nro_fila, numero_operacion=numero, cedula=cedula, nombre=nombre)
+        detalles.append(det)
+        try:
+            if not cedula or not nombre or not numero:
+                raise ValueError("cédula, nombre y número de operación son obligatorios")
+            if numero in vistos:
+                raise ValueError("número de operación repetido en el archivo")
+            datos = _convertir(fila)
+        except ValueError as exc:
+            det.resultado, det.mensaje = "error", str(exc)
+            carga.errores += 1
+            continue
+        vistos.add(numero)
+        validas += 1
+
+        # Socio
+        socio = socios.get(cedula)
+        if socio is None:
+            socio = Socio(cedula=cedula, nombre=nombre)
+            db.session.add(socio)
+            socios[cedula] = socio
+        socio.nombre = nombre
+        for campo in CAMPOS_SOCIO:
+            if datos.get(campo):
+                setattr(socio, campo, datos[campo])
+        if datos.get("agencia"):
+            socio.agencia = datos["agencia"]
+
+        # Operación
+        op = operaciones.get(numero)
+        if op is None:
+            op = Operacion(numero=numero, socio=socio, tipo_cartera=tipo_cartera, estado="activa")
+            db.session.add(op)
+            operaciones[numero] = op
+            resultado = "nuevo"
+        elif op.estado == "retirada":
+            resultado = "reingreso"
+        elif op.tipo_cartera != tipo_cartera:
+            resultado = "cambio_tipo"
+        else:
+            resultado = "continua"
+        if socio.id is None or op.socio_id != socio.id:
+            op.socio = socio
+        anterior_tipo = op.tipo_cartera
+        op.tipo_cartera = tipo_cartera
+        op.estado = "activa"
+        op.fecha_retiro = None
+        op.ultima_carga_id = carga.id
+        for campo, valor in datos.items():
+            if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
+                "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante"
+            ):
+                if valor is not None:
+                    setattr(op, campo, valor)
+
+        # Asignación
+        forzado = datos.get("asignar_a")
+        destino = op.asignado_a_id
+        motivo = None
+        if forzado:
+            u = usuarios_por_login.get(forzado.lower())
+            if u:
+                destino, motivo = u.id, "Asignado en el archivo de carga"
+            else:
+                det.mensaje = f"usuario '{forzado}' no existe o está inactivo; se asignó automáticamente"
+                forzado = None
+        if not forzado:
+            if resultado == "nuevo":
+                destino = _responsable_del_socio(cedula, responsable_socio, repartidor) or repartidor.elegir(op.agencia)
+                motivo = "Asignación automática (nuevo)"
+            elif resultado in ("reingreso", "cambio_tipo") or not repartidor.es_elegible(destino):
+                if not repartidor.es_elegible(destino):
+                    destino = _responsable_del_socio(cedula, responsable_socio, repartidor) or repartidor.elegir(op.agencia)
+                motivo = {
+                    "reingreso": "Reingreso a cartera",
+                    "cambio_tipo": f"Pasa de {anterior_tipo} a {tipo_cartera}",
+                }.get(resultado, "Responsable anterior inactivo o sin cartera de este tipo")
+        if resultado != "continua" or destino != op.asignado_a_id:
+            repartidor.sumar(destino)
+        if destino != op.asignado_a_id:
+            asignar(op, destino, motivo, usuario)
+        if op.asignado_a_id:
+            responsable_socio[cedula] = op.asignado_a_id
+        det.resultado = resultado
+        det.asignado_a_id = op.asignado_a_id
+        if op.asignado_a_id is None:
+            carga.sin_asignar += 1
+            det.mensaje = det.mensaje or "No hay usuarios activos que reciban este tipo de cartera"
+        contador = CONTADORES[resultado]
+        setattr(carga, contador, getattr(carga, contador) + 1)
+
+    if validas == 0:
+        db.session.rollback()
+        raise CargaError("Ninguna fila es válida; no se aplicó ningún cambio. Revise el formato del archivo.")
+
+    # Retiros: activas de este tipo que no vinieron en el archivo.
+    if retirar:
+        for op in list(operaciones.values()):
+            if op.estado == "activa" and op.tipo_cartera == tipo_cartera and op.numero not in vistos:
+                op.estado = "retirada"
+                op.fecha_retiro = ahora()
+                carga.retirados += 1
+                s = socio_por_id.get(op.socio_id)
+                detalles.append(CargaDetalle(
+                    carga_id=carga.id, numero_operacion=op.numero, cedula=s.cedula if s else None,
+                    nombre=s.nombre if s else None,
+                    resultado="retirado", asignado_a_id=op.asignado_a_id, mensaje="No vino en esta carga",
+                ))
+
+    db.session.add_all(detalles)
+    auditar(
+        "carga_cartera",
+        f"Carga #{carga.id} {tipo_cartera} ({origen}): {carga.nuevos} nuevos, {carga.continuan} continúan, "
+        f"{carga.reingresos} reingresos, {carga.cambios_tipo} cambios de tipo, {carga.retirados} retirados, "
+        f"{carga.errores} errores",
+        usuario,
+    )
+    db.session.commit()
+    return carga
+
+
+def _responsable_del_socio(cedula, responsable_socio, repartidor):
+    actual = responsable_socio.get(cedula)
+    return actual if actual and repartidor.es_elegible(actual) else None
+
+
+def _convertir(fila):
+    datos = {}
+    for campo in CAMPOS_OPERACION_DINERO:
+        if campo in fila:
+            datos[campo] = a_decimal(fila.get(campo))
+    for campo in ("dias_mora", "cuotas_vencidas"):
+        if campo in fila:
+            datos[campo] = a_entero(fila.get(campo))
+    for campo in ("fecha_concesion", "fecha_vencimiento"):
+        if campo in fila:
+            datos[campo] = a_fecha(fila.get(campo))
+    for campo in CAMPOS_SOCIO + CAMPOS_OPERACION_TEXTO + ("asignar_a",):
+        if campo in fila:
+            datos[campo] = limpiar_texto(fila.get(campo))
+    if "cedula_garante" in fila and fila.get("cedula_garante"):
+        datos["cedula_garante"] = limpiar_cedula(fila.get("cedula_garante"))
+    if datos.get("saldo_total") is None and datos.get("saldo_capital") is not None:
+        datos["saldo_total"] = datos["saldo_capital"]
+    return datos

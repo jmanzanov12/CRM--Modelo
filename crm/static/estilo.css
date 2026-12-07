@@ -1,0 +1,45 @@
+/* Estilos propios del CRM. Colores principales en :root para cambiarlos fácilmente. */
+:root {
+  --crm-primario: #1f4e79;
+  --crm-primario-claro: #e8f0f8;
+  --crm-fondo: #f4f6f9;
+  --crm-lateral: 236px;
+}
+body { background: var(--crm-fondo); font-size: .95rem; }
+.lateral {
+  position: fixed; top: 0; bottom: 0; left: 0; width: var(--crm-lateral);
+  background: var(--crm-primario); color: #fff; overflow-y: auto; z-index: 1030;
+}
+.lateral .marca { padding: 1.1rem 1.25rem; font-weight: 700; font-size: 1.15rem; border-bottom: 1px solid rgba(255,255,255,.15); }
+.lateral .marca small { display: block; font-weight: 400; font-size: .75rem; opacity: .75; }
+.lateral .nav-link { color: rgba(255,255,255,.85); padding: .6rem 1.25rem; border-left: 3px solid transparent; }
+.lateral .nav-link:hover, .lateral .nav-link.active { color: #fff; background: rgba(255,255,255,.1); border-left-color: #ffc107; }
+.lateral .nav-link i { width: 1.6rem; display: inline-block; }
+.lateral .seccion { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; opacity: .55; padding: 1rem 1.25rem .3rem; }
+.contenido { margin-left: var(--crm-lateral); min-height: 100vh; }
+.barra-superior { background: #fff; border-bottom: 1px solid #dee2e6; padding: .6rem 1.5rem; position: sticky; top: 0; z-index: 1020; }
+.barra-superior .buscador { max-width: 520px; }
+main { padding: 1.5rem; }
+.card { border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.card-header { background: #fff; font-weight: 600; }
+.kpi .valor { font-size: 1.7rem; font-weight: 700; color: var(--crm-primario); }
+.kpi .etiqueta { font-size: .8rem; color: #6c757d; text-transform: uppercase; letter-spacing: .03em; }
+.tabla-compacta td, .tabla-compacta th { padding: .45rem .6rem; vertical-align: middle; }
+.table thead th { font-size: .78rem; text-transform: uppercase; color: #6c757d; background: #f8f9fa; }
+.linea-tiempo { list-style: none; padding-left: 0; margin: 0; }
+.linea-tiempo li { position: relative; padding: .2rem 0 1rem 2.2rem; border-left: 2px solid #dee2e6; margin-left: .8rem; }
+.linea-tiempo li .icono { position: absolute; left: -.95rem; top: 0; width: 1.8rem; height: 1.8rem; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; color: #fff; font-size: .85rem; }
+.banner-acuerdo { border-left: 6px solid; }
+.ficha-cabecera h2 { font-size: 1.4rem; margin: 0; }
+.form-label { font-weight: 500; font-size: .85rem; margin-bottom: .2rem; }
+.sticky-panel { position: sticky; top: 4.5rem; }
+.login-fondo { min-height: 100vh; background: linear-gradient(135deg, #1f4e79 0%, #2e75b6 100%); }
+.badge-rol { font-weight: 500; }
+@media (max-width: 991px) {
+  .lateral { position: static; width: 100%; height: auto; }
+  .contenido { margin-left: 0; }
+  .sticky-panel { position: static; }
+}
+@media print { .lateral, .barra-superior, .no-imprimir { display: none !important; } .contenido { margin: 0; } }
+.table td.text-end { white-space: nowrap; }

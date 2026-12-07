@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}{{ 'Editar' if u else 'Nuevo' }} usuario{% endblock %}
+{% block contenido %}
+{% macro val(campo, defecto='') %}{{ form.get(campo) if form.get(campo) is not none else ((u|attr(campo)) if u and (u|attr(campo)) is not none else defecto) }}{% endmacro %}
+<h1 class="h4 mb-3">{{ 'Editar usuario: ' ~ u.nombre if u else 'Nuevo usuario' }}</h1>
+<form method="post" class="card" style="max-width: 820px;">{{ csrf() }}<div class="card-body"><div class="row g-3">
+  <div class="col-md-6"><label class="form-label">Nombre completo</label><input name="nombre" class="form-control" required value="{{ val('nombre') }}"></div>
+  <div class="col-md-6"><label class="form-label">Usuario (para ingresar)</label><input name="usuario" class="form-control" required value="{{ val('usuario') }}" placeholder="ej.: maria.lopez"></div>
+  <div class="col-md-4"><label class="form-label">Rol</label><select name="rol" class="form-select" id="rol">
+    {% for k, v in roles.items() %}<option value="{{ k }}" {{ 'selected' if val('rol', 'oficial') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-4"><label class="form-label">Agencia</label><input name="agencia" class="form-control" value="{{ current_user.agencia if current_user.rol == 'jefe_agencia' else val('agencia') }}" {{ 'readonly' if current_user.rol == 'jefe_agencia' }}></div>
+  <div class="col-md-4"><label class="form-label">Email</label><input name="email" type="email" class="form-control" value="{{ val('email') }}"></div>
+  <div class="col-md-4"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" value="{{ val('telefono') }}"></div>
+  <div class="col-md-4"><label class="form-label">Recibe cartera en la asignación automática</label><select name="recibe_cartera" class="form-select" id="recibe">
+    {% for k, v in RECIBE_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if val('recibe_cartera') == k }}>{{ v }}</option>{% endfor %}</select>
+    <div class="form-text">Por defecto: abogados judicial; empresas, gestores y oficiales extrajudicial.</div></div>
+  <div class="col-md-4"><label class="form-label">Peso de asignación (0 a 10)</label><input name="peso_asignacion" type="number" min="0" max="10" class="form-control" value="{{ val('peso_asignacion', 1) }}">
+    <div class="form-text">2 recibe el doble que 1. 0 = no recibe nuevas.</div></div>
+  {% if u %}
+  <div class="col-md-4"><label class="form-label">Estado</label><select name="activo" class="form-select" id="activo"><option value="1" {{ 'selected' if u.activo }}>Activo</option><option value="0" {{ 'selected' if not u.activo }}>Inactivo (no puede ingresar)</option></select></div>
+  <div class="col-md-8" id="redis" style="display:none"><div class="form-check mt-4"><input class="form-check-input" type="checkbox" name="redistribuir" value="1" id="red" checked><label class="form-check-label" for="red">Repartir su cartera activa entre los demás usuarios</label></div></div>
+  <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="restablecer" value="1" id="rest"><label class="form-check-label" for="rest">Restablecer clave</label></div></div>
+  {% endif %}
+  <div class="col-md-6"><label class="form-label">Clave {{ 'nueva' if u else 'inicial' }}</label><input name="clave" type="text" class="form-control" minlength="8" placeholder="Déjela vacía para generar una automática">
+    <div class="form-text">El usuario deberá cambiarla en su primer ingreso.</div></div>
+</div></div>
+<div class="card-footer bg-white d-flex gap-2"><button class="btn btn-primary">Guardar</button><a class="btn btn-light" href="{{ url_for('admin.usuarios') }}">Cancelar</a></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+const defecto = {abogado: 'judicial', empresa: 'extrajudicial', gestor: 'extrajudicial', oficial: 'extrajudicial'};
+{% if not u %}const rol = document.getElementById('rol'), rec = document.getElementById('recibe');
+function ajustar() { rec.value = defecto[rol.value] || 'ninguna'; } rol.addEventListener('change', ajustar); ajustar();{% endif %}
+const act = document.getElementById('activo');
+if (act) act.addEventListener('change', () => document.getElementById('redis').style.display = act.value === '0' ? '' : 'none');
+</script>
+{% endblock %}

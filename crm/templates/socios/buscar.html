@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge_tipo, mora %}
+{% block titulo %}Buscar{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-3"><i class="bi bi-search"></i> Resultados para “{{ q }}”</h1>
+{% if q and not resultados %}<div class="alert alert-light border">No se encontraron socios{% if not current_user.ve_todo %} dentro de su cartera asignada{% endif %}.</div>{% endif %}
+{% if resultados %}
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Socio</th><th>Cédula</th><th>Operaciones</th><th>Acuerdo</th><th></th></tr></thead>
+  <tbody>{% for r in resultados %}{% set s = r.socio %}
+    <tr><td><a href="{{ url_for('main.ficha', socio_id=s.id) }}" class="fw-semibold">{{ s.nombre }}</a></td><td>{{ s.cedula }}</td>
+      <td>{% for op in r.operaciones %}<div class="small">{{ op.numero }} {{ badge_tipo(op.tipo_cartera) }} {{ mora(op.dias_mora) }} {% if op.estado != 'activa' %}<span class="badge bg-secondary">Retirada</span>{% endif %}</div>{% endfor %}</td>
+      <td>{% if s.acuerdo_vigente %}<span class="badge bg-success">Vigente</span>{% else %}<span class="text-muted small">—</span>{% endif %}</td>
+      <td><a class="btn btn-sm btn-primary" href="{{ url_for('main.ficha', socio_id=s.id) }}">Abrir ficha</a></td></tr>
+  {% endfor %}</tbody></table></div></div>
+{% endif %}
+{% endblock %}

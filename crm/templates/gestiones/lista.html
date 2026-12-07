@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "macros.html" import paginacion %}
+{% block titulo %}Gestiones{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-telephone"></i> Gestiones registradas <small class="text-muted fs-6">{{ pagina.total }} del {{ desde|fecha }} al {{ hasta|fecha }}</small></h1>
+  <a class="btn btn-success" href="{{ url_for('main.exportar_gestiones', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
+</div>
+<form class="card card-body mb-3 py-2"><div class="row g-2 align-items-end">
+  <div class="col-md-2"><label class="form-label">Desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ desde.isoformat() }}"></div>
+  <div class="col-md-2"><label class="form-label">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ hasta.isoformat() }}"></div>
+  {% if usuarios %}<div class="col-md-2"><label class="form-label">Usuario</label><select name="usuario" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('usuario') == u.id|string }}>{{ u.nombre }}</option>{% endfor %}</select></div>{% endif %}
+  <div class="col-md-2"><label class="form-label">Categoría</label><select name="categoria" class="form-select form-select-sm"><option value="">Todas</option><option value="prejudicial" {{ 'selected' if a.get('categoria') == 'prejudicial' }}>Prejudicial</option><option value="judicial" {{ 'selected' if a.get('categoria') == 'judicial' }}>Judicial</option></select></div>
+  <div class="col-md-2"><label class="form-label">Tipo</label><select name="tipo" class="form-select form-select-sm"><option value="">Todos</option>{% for t in tipos %}<option {{ 'selected' if a.get('tipo') == t }}>{{ t }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label">Resultado</label><select name="resultado" class="form-select form-select-sm"><option value="">Todos</option>{% for r in resultados %}<option {{ 'selected' if a.get('resultado') == r }}>{{ r }}</option>{% endfor %}</select></div>
+  <div class="col-md-auto"><button class="btn btn-primary btn-sm">Filtrar</button></div>
+</div></form>
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Socio</th><th>Operación</th><th>Gestión</th><th>Resultado / estado</th><th>Observación</th><th>Registró</th></tr></thead>
+  <tbody>{% for g in pagina.items %}
+    <tr><td class="small text-nowrap">{{ g.fecha|fecha }}</td>
+      <td><a href="{{ url_for('main.ficha', socio_id=g.socio_id) }}">{{ g.socio.nombre }}</a><div class="small text-muted">{{ g.socio.cedula }}</div></td>
+      <td class="small">{{ g.operacion.numero if g.operacion else '' }}</td>
+      <td class="small"><span class="badge {{ 'bg-danger' if g.categoria == 'judicial' else 'bg-primary' }}">{{ g.categoria|capitalize }}</span> {{ g.tipo }}</td>
+      <td class="small">{{ g.estado_procesal or '' }} {{ g.resultado or '' }}{% if g.monto_promesa %}<div class="text-success">Promesa {{ g.monto_promesa|dinero }} · {{ g.fecha_promesa|fecha }}</div>{% endif %}</td>
+      <td class="small">{{ (g.observacion or '')|truncate(120) }}</td>
+      <td class="small">{{ g.usuario.nombre }}</td></tr>
+  {% else %}<tr><td colspan="7" class="text-center text-muted py-4">No hay gestiones en este rango.</td></tr>{% endfor %}</tbody></table></div></div>
+{{ paginacion(pagina, 'main.gestiones') }}
+{% endblock %}

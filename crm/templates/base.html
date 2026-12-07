@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}CRM Cobranza{% endblock %} · {{ institucion }}</title>
+  <link href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='estilo.css') }}" rel="stylesheet">
+</head>
+<body>
+{% if current_user.is_authenticated %}
+{% set ep = request.endpoint or '' %}
+<nav class="lateral d-flex flex-column">
+  <div class="marca"><i class="bi bi-briefcase-fill me-1"></i> CRM Cobranza<small>{{ institucion }}</small></div>
+  <ul class="nav flex-column mt-2">
+    <li><a class="nav-link {% if ep == 'main.inicio' %}active{% endif %}" href="{{ url_for('main.inicio') }}"><i class="bi bi-house"></i> Inicio</a></li>
+    <li><a class="nav-link {% if ep == 'alertas.lista' %}active{% endif %}" href="{{ url_for('alertas.lista') }}"><i class="bi bi-bell"></i> Alertas
+      {% if total_alertas %}<span class="badge bg-warning text-dark ms-1">{{ total_alertas }}</span>{% endif %}</a></li>
+    <li><a class="nav-link {% if ep == 'main.cartera' %}active{% endif %}" href="{{ url_for('main.cartera') }}"><i class="bi bi-folder2-open"></i> {% if current_user.ve_todo %}Cartera{% else %}Mi cartera{% endif %}</a></li>
+    <li><a class="nav-link {% if ep == 'main.gestiones' %}active{% endif %}" href="{{ url_for('main.gestiones') }}"><i class="bi bi-telephone"></i> Gestiones</a></li>
+    <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
+    {% if current_user.rol in ('admin', 'supervisor') %}
+    <div class="seccion">Carga de cartera</div>
+    <li><a class="nav-link {% if ep.startswith('main.cargas') or ep == 'main.detalle_carga' %}active{% endif %}" href="{{ url_for('main.cargas') }}"><i class="bi bi-cloud-upload"></i> Cargar Excel</a></li>
+    {% endif %}
+    {% if current_user.rol in ('admin', 'jefe_agencia', 'supervisor') %}
+    <div class="seccion">Administración</div>
+    {% endif %}
+    {% if current_user.rol in ('admin', 'jefe_agencia') %}
+    <li><a class="nav-link {% if ep.startswith('admin.usuario') %}active{% endif %}" href="{{ url_for('admin.usuarios') }}"><i class="bi bi-people"></i> {% if current_user.rol == 'jefe_agencia' %}Oficiales{% else %}Usuarios{% endif %}</a></li>
+    {% endif %}
+    {% if current_user.rol == 'admin' %}
+    <li><a class="nav-link {% if ep == 'admin.catalogos' %}active{% endif %}" href="{{ url_for('admin.catalogos') }}"><i class="bi bi-list-check"></i> Listas y catálogos</a></li>
+    <li><a class="nav-link {% if ep == 'admin.integracion' %}active{% endif %}" href="{{ url_for('admin.integracion') }}"><i class="bi bi-plug"></i> Integración (API)</a></li>
+    {% endif %}
+    {% if current_user.rol in ('admin', 'supervisor') %}
+    <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
+    {% endif %}
+  </ul>
+  <div class="mt-auto p-3 small border-top border-secondary">
+    <div class="fw-semibold">{{ current_user.nombre }}</div>
+    <div class="opacity-75">{{ current_user.rol_nombre }}{% if current_user.agencia %} · {{ current_user.agencia }}{% endif %}</div>
+    <a class="link-light me-3" href="{{ url_for('auth.cambiar_clave') }}">Mi clave</a>
+    <a class="link-light" href="{{ url_for('auth.logout') }}">Salir</a>
+  </div>
+</nav>
+<div class="contenido">
+  <div class="barra-superior d-flex align-items-center gap-3 no-imprimir">
+    <form class="buscador flex-grow-1" action="{{ url_for('main.buscar') }}">
+      <div class="input-group">
+        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+        <input class="form-control" name="q" value="{{ request.args.get('q', '') if ep == 'main.buscar' else '' }}"
+               placeholder="Buscar socio por cédula, nombre, operación o juicio…" autocomplete="off">
+        <button class="btn btn-primary">Buscar</button>
+      </div>
+    </form>
+  </div>
+  <main>
+    {% with mensajes = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in mensajes %}
+      <div class="alert alert-{{ cat if cat != 'message' else 'info' }} alert-dismissible fade show" role="alert">
+        {{ msg }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
+      {% endfor %}
+    {% endwith %}
+    {% block contenido %}{% endblock %}
+  </main>
+</div>
+{% else %}
+  {% block publico %}{% endblock %}
+{% endif %}
+<script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
+<script>
+  // Pide confirmación en botones con data-confirmar="mensaje"
+  document.querySelectorAll('[data-confirmar]').forEach(el => el.addEventListener('click', e => {
+    if (!confirm(el.dataset.confirmar)) e.preventDefault();
+  }));
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

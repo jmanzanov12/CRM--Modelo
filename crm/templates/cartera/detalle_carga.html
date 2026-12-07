@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import paginacion %}
+{% block titulo %}Carga {{ carga.id }}{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">Carga #{{ carga.id }} · {{ TIPOS_CARTERA.get(carga.tipo_cartera) }} <small class="text-muted fs-6">{{ carga.fecha|fecha }} · {{ carga.archivo }}</small></h1>
+  <div><a class="btn btn-success" href="{{ url_for('main.exportar_carga', carga_id=carga.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar resultado</a>
+    <a class="btn btn-light" href="{{ url_for('main.cargas') }}">Volver</a></div>
+</div>
+<div class="row g-2 mb-3">
+  {% for clave, etiqueta, valor, color in [('nuevo', 'Nuevos', carga.nuevos, 'success'), ('continua', 'Continúan', carga.continuan, 'primary'), ('reingreso', 'Reingresos', carga.reingresos, 'info'), ('cambio_tipo', 'Cambio de tipo', carga.cambios_tipo, 'warning'), ('retirado', 'Retirados', carga.retirados, 'secondary'), ('error', 'Errores', carga.errores, 'danger')] %}
+  <div class="col-6 col-md-2"><a class="text-decoration-none" href="{{ url_for('main.detalle_carga', carga_id=carga.id, resultado=clave) }}"><div class="card kpi border-start border-4 border-{{ color }} {{ 'bg-light' if resultado == clave }}"><div class="card-body py-2"><div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div></div></div></a></div>
+  {% endfor %}
+</div>
+{% if carga.sin_asignar %}<div class="alert alert-warning">{{ carga.sin_asignar }} operación(es) quedaron sin responsable porque no hay usuarios activos que reciban cartera {{ carga.tipo_cartera }}. Cree usuarios y reasígnelas desde Cartera.</div>{% endif %}
+{% if por_usuario %}
+<div class="card mb-3"><div class="card-header">Nuevas asignaciones por responsable</div><div class="card-body d-flex flex-wrap gap-2">
+  {% for nombre, n in por_usuario %}<span class="badge bg-light text-dark border fs-6 fw-normal">{{ nombre }}: <strong>{{ n }}</strong></span>{% endfor %}</div></div>
+{% endif %}
+<div class="card"><div class="card-header">{% if resultado %}Mostrando: {{ RESULTADOS.get(resultado) }} · <a href="{{ url_for('main.detalle_carga', carga_id=carga.id) }}">ver todo</a>{% else %}Detalle{% endif %}</div>
+<div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Fila</th><th>Operación</th><th>Cédula</th><th>Nombre</th><th>Resultado</th><th>Asignado a</th><th>Mensaje</th></tr></thead>
+  <tbody>{% for d in pagina.items %}
+    <tr class="{{ 'table-danger' if d.resultado == 'error' }}"><td>{{ d.fila or '' }}</td><td>{{ d.numero_operacion or '' }}</td><td>{{ d.cedula or '' }}</td><td>{{ d.nombre or '' }}</td><td>{{ RESULTADOS.get(d.resultado, d.resultado) }}</td><td>{{ d.asignado_a.nombre if d.asignado_a else '' }}</td><td class="small">{{ d.mensaje or '' }}</td></tr>
+  {% endfor %}</tbody></table></div></div>
+{{ paginacion(pagina, 'main.detalle_carga') }}
+{% endblock %}

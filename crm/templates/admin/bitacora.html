@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "macros.html" import paginacion %}
+{% block titulo %}Bitácora{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-3"><i class="bi bi-journal-text"></i> Bitácora de acciones</h1>
+<div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead>
+  <tbody>{% for r in pagina.items %}<tr><td class="small text-nowrap">{{ r.fecha|fecha }}</td><td class="small">{{ r.usuario.nombre if r.usuario else 'Sistema / API' }}</td><td class="small">{{ r.accion|replace('_', ' ') }}</td><td class="small">{{ r.detalle }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{{ paginacion(pagina, 'admin.bitacora') }}
+{% endblock %}

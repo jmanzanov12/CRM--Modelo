@@ -1,0 +1,56 @@
+"""Configuración del CRM.
+
+Todos los valores se pueden cambiar con variables de entorno, sin tocar el código.
+Por ejemplo, para usar PostgreSQL en producción:
+    DATABASE_URL=postgresql://usuario:clave@servidor/crm
+"""
+import os
+
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+INSTANCE_DIR = os.path.join(BASE_DIR, "instance")
+
+# Lee el archivo .env (si existe) para no tener que configurar variables a mano.
+_env = os.path.join(BASE_DIR, ".env")
+if os.path.exists(_env):
+    with open(_env, encoding="utf-8") as fh:
+        for linea in fh:
+            linea = linea.strip()
+            if linea and not linea.startswith("#") and "=" in linea:
+                clave, valor = linea.split("=", 1)
+                os.environ.setdefault(clave.strip(), valor.strip())
+
+
+class Config:
+    # Clave para firmar las sesiones. En producción SIEMPRE defina SECRET_KEY.
+    SECRET_KEY = os.environ.get("SECRET_KEY", "cambie-esta-clave-en-produccion")
+
+    # Base de datos: SQLite por defecto (un archivo), PostgreSQL/MySQL/SQL Server en producción.
+    SQLALCHEMY_DATABASE_URI = os.environ.get(
+        "DATABASE_URL", "sqlite:///" + os.path.join(INSTANCE_DIR, "crm.db")
+    )
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+
+    # Carpeta donde se guardan los documentos cargados (demandas, actas, etc.).
+    UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(INSTANCE_DIR, "documentos"))
+    MAX_CONTENT_LENGTH = int(os.environ.get("MAX_UPLOAD_MB", "25")) * 1024 * 1024
+    ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png", "doc", "docx", "xls", "xlsx", "txt", "msg", "eml"}
+
+    # Zona horaria y moneda (supuesto: Ecuador).
+    TIMEZONE = os.environ.get("CRM_TIMEZONE", "America/Guayaquil")
+    MONEDA = os.environ.get("CRM_MONEDA", "$")
+    NOMBRE_INSTITUCION = os.environ.get("CRM_INSTITUCION", "Cooperativa")
+
+    # Reglas de alertas.
+    DIAS_SIN_GESTION = int(os.environ.get("CRM_DIAS_SIN_GESTION", "8"))
+    DIAS_AVISO_CUOTA = int(os.environ.get("CRM_DIAS_AVISO_CUOTA", "3"))
+
+    # Cierre de sesión por inactividad (minutos).
+    PERMANENT_SESSION_LIFETIME = int(os.environ.get("CRM_SESION_MINUTOS", "60")) * 60
+
+    ITEMS_POR_PAGINA = 50
+
+
+class TestConfig(Config):
+    TESTING = True
+    SQLALCHEMY_DATABASE_URI = "sqlite://"
+    WTF_CSRF_ENABLED = False

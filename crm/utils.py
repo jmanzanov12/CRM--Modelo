@@ -1,0 +1,119 @@
+"""Funciones de apoyo usadas en todo el sistema."""
+import re
+import unicodedata
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
+
+from flask import current_app, has_app_context
+
+
+def _tz():
+    nombre = current_app.config.get("TIMEZONE", "America/Guayaquil") if has_app_context() else "America/Guayaquil"
+    return ZoneInfo(nombre)
+
+
+def ahora():
+    """Fecha y hora local (sin zona) de la institución."""
+    return datetime.now(_tz()).replace(tzinfo=None, microsecond=0)
+
+
+def hoy():
+    return ahora().date()
+
+
+def normalizar(texto):
+    """'Número de Operación ' -> 'numero_de_operacion'. Sirve para leer encabezados de Excel."""
+    if texto is None:
+        return ""
+    texto = unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode()
+    texto = re.sub(r"[^a-zA-Z0-9]+", "_", texto.strip().lower())
+    return texto.strip("_")
+
+
+def a_decimal(valor):
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, (int, float, Decimal)):
+        return Decimal(str(valor)).quantize(Decimal("0.01"))
+    texto = str(valor).strip().replace("$", "").replace(" ", "")
+    # Acepta 1.234,56 y 1,234.56
+    if "," in texto and "." in texto:
+        if texto.rfind(",") > texto.rfind("."):
+            texto = texto.replace(".", "").replace(",", ".")
+        else:
+            texto = texto.replace(",", "")
+    elif "," in texto:
+        texto = texto.replace(",", ".")
+    try:
+        return Decimal(texto).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        raise ValueError(f"valor numérico no válido: {valor}")
+
+
+def a_entero(valor):
+    d = a_decimal(valor)
+    return int(d) if d is not None else None
+
+
+def a_fecha(valor):
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, datetime):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    if isinstance(valor, (int, float)):  # número de serie de Excel
+        return date(1899, 12, 30) + timedelta(days=int(valor))
+    texto = str(valor).strip()
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%Y/%m/%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(texto[:10], fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(f"fecha no válida: {valor} (use dd/mm/aaaa)")
+
+
+def limpiar_cedula(valor):
+    """Quita espacios/guiones y recupera ceros a la izquierda que Excel suele borrar."""
+    if valor is None:
+        return ""
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)
+    texto = re.sub(r"[^0-9A-Za-z]", "", str(valor))
+    if texto.isdigit() and len(texto) in (9, 12):  # cédula (10) o RUC (13) sin el 0 inicial
+        texto = "0" + texto
+    return texto.upper()
+
+
+def limpiar_texto(valor):
+    if valor is None:
+        return None
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)
+    texto = str(valor).strip()
+    return texto or None
+
+
+def dinero(valor):
+    if valor is None:
+        valor = 0
+    moneda = current_app.config.get("MONEDA", "$") if has_app_context() else "$"
+    return f"{moneda} {Decimal(valor):,.2f}"
+
+
+def fecha_txt(valor):
+    if not valor:
+        return ""
+    if isinstance(valor, datetime):
+        return valor.strftime("%d/%m/%Y %H:%M")
+    return valor.strftime("%d/%m/%Y")
+
+
+def auditar(accion, detalle="", usuario=None):
+    from flask_login import current_user
+
+    from .models import Auditoria, db
+
+    uid = usuario.id if usuario else (current_user.id if current_user and current_user.is_authenticated else None)
+    db.session.add(Auditoria(usuario_id=uid, accion=accion, detalle=(detalle or "")[:500]))
