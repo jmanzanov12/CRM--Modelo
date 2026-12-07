@@ -93,6 +93,17 @@ def create_app(config_class=Config):
         return render_template("error.html", titulo="Archivo muy grande",
                                mensaje="El archivo supera el tamaño máximo permitido."), 413
 
+    @app.errorhandler(405)
+    def metodo_no_permitido(_):
+        return render_template("error.html", titulo="Acción no permitida",
+                               mensaje="Esta acción no se puede realizar desde aquí."), 405
+
+    @app.errorhandler(500)
+    def error_interno(_):
+        db.session.rollback()
+        return render_template("error.html", titulo="Ocurrió un error",
+                               mensaje="Algo salió mal. Intente de nuevo; si persiste, avise al administrador."), 500
+
     registrar_comandos(app)
     with app.app_context():
         db.create_all()
