@@ -1,0 +1,27 @@
+# Instalación en los servidores de una entidad (una sola entidad, con PostgreSQL).
+# Uso:  cp crm.env.ejemplo crm.env   (edite las claves)   y luego   docker compose up -d
+# Vea docs/INSTALACION.md
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${CLAVE_BASE:?Defina CLAVE_BASE en el archivo .env de esta carpeta}
+    volumes:
+      - datos_db:/var/lib/postgresql/data
+  crm:
+    build: .
+    restart: unless-stopped
+    depends_on: [db]
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://crm:${CLAVE_BASE}@db/crm
+    volumes:
+      - ./crm.env:/app/.env:ro       # configuración (se lee tal cual, sin reemplazar $)
+      - datos_crm:/app/instance       # documentos cargados y logo
+volumes:
+  datos_db:
+  datos_crm:

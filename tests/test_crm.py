@@ -760,16 +760,21 @@ def test_acta_con_procurador_pide_datos_y_pega_tablas(app):
         assert doc.tables[0].rows[1].cells[2].text == "$1.123,46"
 
 
-def test_varias_entidades_con_informacion_separada(tmp_path):
+def _entidades_de_prueba(tmp_path, monkeypatch, hash_creador=None):
     import json
-
-    from werkzeug.test import Client
 
     from crm.entidades import crear_aplicaciones, leer_entidades
 
+    if hash_creador:
+        monkeypatch.setenv("CRM_CREADOR_CLAVE_HASH", hash_creador)
+    else:
+        monkeypatch.delenv("CRM_CREADOR_CLAVE_HASH", raising=False)
+    monkeypatch.delenv("CRM_CREADOR_DOMINIO", raising=False)
     ruta = tmp_path / "entidades.json"
-    ruta.write_text(json.dumps({"entidades": [{"clave": "alianza", "nombre": "Cooperativa A"},
-                                              {"clave": "pmv", "nombre": "Cooperativa B"}]}), encoding="utf-8")
+    ruta.write_text(json.dumps({"entidades": [
+        {"clave": "uno9", "nombre": "Coop Uno"},
+        {"clave": "dos7", "nombre": "Coop Dos"},
+        {"clave": "tres5", "nombre": "Coop Tres", "dominio": "crm.coop-c.test"}]}), encoding="utf-8")
 
     class Base(TestConfig):
         TESTING = True
@@ -785,28 +790,96 @@ def test_varias_entidades_con_informacion_separada(tmp_path):
             u.set_password(f"clave-{clave}-123")
             db.session.add(u)
             db.session.commit()
+    return wsgi, apps
+
+
+def test_varias_entidades_con_informacion_separada(tmp_path, monkeypatch):
+    from werkzeug.test import Client
+
+    wsgi, apps = _entidades_de_prueba(tmp_path, monkeypatch)
     c = Client(wsgi)
-    portada = c.get("/").get_data(as_text=True)
-    assert "Cooperativa A" in portada and "/pmv/" in portada
+    # La dirección principal no revela ninguna entidad
+    for ruta in ("/", "/cualquier-cosa", "/creador/"):
+        texto = c.get(ruta).get_data(as_text=True)
+        assert "Coop Uno" not in texto and "uno9" not in texto and "dos7" not in texto
     # Entra a la entidad A y carga cartera
-    r = c.post("/alianza/ingresar", data={"usuario": "jose", "clave": "clave-alianza-123"})
+    r = c.post("/uno9/ingresar", data={"usuario": "jose", "clave": "clave-uno9-123"})
     assert r.status_code == 302
-    r = c.post("/alianza/cargas", data={"tipo_cartera": "extrajudicial", "modo": "completa",
-                                        "archivo": (excel([("0401234567", "SOCIO DE A", "OP-A", "Matriz", 100, 5)]),
-                                                    "c.xlsx")}, content_type="multipart/form-data")
-    with apps["alianza"].app_context():
+    cookie = r.headers["Set-Cookie"]
+    assert "Path=/uno9/" in cookie and "dos7" not in cookie  # la cookie solo viaja a su entidad
+    r = c.post("/uno9/cargas", data={"tipo_cartera": "extrajudicial", "modo": "completa",
+                                      "archivo": (excel([("0401234567", "SOCIO DE A", "OP-A", "Matriz", 100, 5)]),
+                                                  "c.xlsx")}, content_type="multipart/form-data")
+    with apps["uno9"].app_context():
         assert Operacion.query.count() == 1
-    with apps["pmv"].app_context():
+    with apps["dos7"].app_context():
         assert Operacion.query.count() == 0  # la otra entidad no ve nada
+    # Dentro de A no hay ningún enlace ni mención a otras entidades
+    inicio_a = c.get("/uno9/").get_data(as_text=True)
+    assert "Coop Dos" not in inicio_a and "dos7" not in inicio_a and "Cambiar de entidad" not in inicio_a
     # La sesión de A no sirve en B, y la clave de A no abre B
-    assert c.get("/pmv/").status_code == 302
-    assert c.post("/pmv/ingresar", data={"usuario": "jose", "clave": "clave-alianza-123"}).status_code != 302
-    assert c.post("/pmv/ingresar", data={"usuario": "jose", "clave": "clave-pmv-123"}).status_code == 302
-    assert "SOCIO DE A" not in c.get("/pmv/buscar?q=SOCIO").get_data(as_text=True)
-    # Ambas sesiones conviven (cookies distintas)
-    assert c.get("/alianza/").status_code == 200 and c.get("/pmv/").status_code == 200
-    assert "Cooperativa B" in c.get("/pmv/").get_data(as_text=True)
-    assert c.get("/pmv/manifest.webmanifest").get_json()["scope"] == "/pmv/"
+    assert c.get("/dos7/").status_code == 302
+    assert c.post("/dos7/ingresar", data={"usuario": "jose", "clave": "clave-uno9-123"}).status_code != 302
+    assert c.post("/dos7/ingresar", data={"usuario": "jose", "clave": "clave-dos7-123"}).status_code == 302
+    assert "SOCIO DE A" not in c.get("/dos7/buscar?q=SOCIO").get_data(as_text=True)
+    assert c.get("/uno9/").status_code == 200 and c.get("/dos7/").status_code == 200
+    assert c.get("/dos7/manifest.webmanifest").get_json()["scope"] == "/dos7/"
+    # La entidad con dominio propio solo responde en su dominio, y no por ruta
+    assert c.get("/tres5/").status_code == 404
+    d = Client(wsgi)
+    r = d.get("/", base_url="http://crm.coop-c.test/")
+    assert r.status_code == 302 and "/ingresar" in r.headers["Location"]
+    assert d.get("/uno9/", base_url="http://crm.coop-c.test/").status_code == 404
+    r = d.post("/ingresar", base_url="http://crm.coop-c.test/", data={"usuario": "jose", "clave": "clave-tres5-123"})
+    assert r.status_code == 302 and "Path=/;" in r.headers["Set-Cookie"] + ";"
+    assert "Coop Tres" in d.get("/", base_url="http://crm.coop-c.test/").get_data(as_text=True)
+
+
+def test_consola_del_creador(tmp_path, monkeypatch):
+    import re
+
+    from werkzeug.security import generate_password_hash
+    from werkzeug.test import Client
+
+    wsgi, apps = _entidades_de_prueba(tmp_path, monkeypatch, generate_password_hash("clave-del-creador-123"))
+    c = Client(wsgi)
+    assert c.get("/creador/").status_code == 302
+    assert "incorrecta" in c.post("/creador/ingresar", data={"clave": "otra"}).get_data(as_text=True)
+    assert c.post("/creador/ingresar", data={"clave": "clave-del-creador-123"}).status_code == 302
+    html = c.get("/creador/").get_data(as_text=True)
+    assert "Entidades que usan el CRM en este servidor: 3" in html
+    assert "Coop Uno" in html and "Coop Dos" in html and "https://crm.coop-c.test/" in html
+    csrf = re.search(r'name="_csrf" value="([^"]+)"', html).group(1)
+    # Sin el token no se puede crear nada
+    assert c.post("/creador/entidad/dos7/administrador", data={"usuario": "adm"}).status_code == 400
+    r = c.post("/creador/entidad/dos7/administrador", data={"_csrf": csrf, "usuario": "Admin.B", "nombre": "Admin B"})
+    assert r.status_code == 302
+    html = c.get("/creador/").get_data(as_text=True)
+    clave = re.search(r"clave temporal <code>([^<]+)</code>", html).group(1)
+    with apps["dos7"].app_context():
+        u = User.query.filter_by(usuario="admin.b").one()
+        assert u.rol == "admin" and u.debe_cambiar_clave and u.check_password(clave)
+    with apps["uno9"].app_context():
+        assert User.query.filter_by(usuario="admin.b").count() == 0
+    # El administrador nuevo entra solo a su entidad y no ve la consola
+    e = Client(wsgi)
+    assert e.post("/dos7/ingresar", data={"usuario": "admin.b", "clave": clave}).status_code == 302
+    assert e.post("/uno9/ingresar", data={"usuario": "admin.b", "clave": clave}).status_code != 302
+    assert "Coop Uno" not in e.get("/creador/", follow_redirects=True).get_data(as_text=True)
+    # Bloqueo por intentos fallidos
+    f = Client(wsgi)
+    for _ in range(5):
+        f.post("/creador/ingresar", data={"clave": "x"})
+    assert "Demasiados intentos" in f.post("/creador/ingresar",
+                                           data={"clave": "clave-del-creador-123"}).get_data(as_text=True)
+
+
+def test_consola_del_creador_desactivada_sin_clave(tmp_path, monkeypatch):
+    from werkzeug.test import Client
+
+    wsgi, _ = _entidades_de_prueba(tmp_path, monkeypatch)
+    r = Client(wsgi).post("/creador/ingresar", data={"clave": "x"})
+    assert r.status_code in (404, 405)
 
 
 def test_logo_de_la_entidad(app):

@@ -32,7 +32,7 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Condonación**: cada acuerdo guarda la deuda reconocida, el valor condonado y el motivo; las cargas del core no los cambian. | Ventana *Nuevo acuerdo / acta* |
 | **Actas con datos propios del caso**: los campos del modelo que no están en la base (antecedentes, controversia, liquidación, estado civil…) se piden al generar; las tablas pegadas desde Excel salen como tablas en Word. Incluye el modelo de acta con procurador judicial. | *Generar documento* |
 | **Datos de la institución** (RUC, domicilio, gerente, procurador, correos, logo) para los documentos. | *Datos de la institución* (administrador) |
-| **Varias entidades** en el mismo servidor, cada una con su base, usuarios, documentos y configuración, sin que una vea la información de la otra. | Ver abajo *Trabajar con varias entidades* |
+| **Varias entidades** en su propio servidor o en uno compartido, cada una con su base, usuarios, documentos y administrador, sin que una vea la información de la otra ni sepa que existe. Consola privada del creador. | Ver abajo *Trabajar con varias entidades* |
 | **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
 | **Integración con cualquier core** por Excel estándar o por API REST con llave (cartera, pagos, gestiones desde otros sistemas, acuerdos, reclamos). | *Integración (API)* y `docs/API.md` |
 | **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |
@@ -80,19 +80,34 @@ Si olvida la clave del administrador: `flask --app app crear-admin` genera una n
    en la misma pantalla y, si corresponde, registra el acuerdo o el acta.
 4. Supervisores y administración exportan a Excel lo que necesiten.
 
-## Trabajar con varias entidades
+## Trabajar con varias entidades (en reserva)
 
-1. Copie `entidades.ejemplo.json` a `instance/entidades.json` y ponga una clave corta (minúsculas) y el
-   nombre de cada entidad. Opcional: en `config` puede darle a cada una su propia base PostgreSQL
-   (`DATABASE_URL`), su correo (`MAIL_*`) u otros valores.
-2. Cree el administrador de cada entidad: `CRM_ENTIDAD=entidad1 flask --app app crear-admin`
-   (en Windows: `set CRM_ENTIDAD=entidad1` y luego el comando).
-3. Inicie el CRM (`python app.py`). En la dirección principal aparece la lista de entidades; cada una
-   tiene su dirección propia (`/entidad1/`, `/entidad2/`) y sus propios usuarios y claves.
+Ninguna entidad puede ver la información de otra ni saber que otra también usa el CRM. Hay dos formas:
+
+**A. En los servidores de la propia entidad.** Se instala el programa solo, sin lista de entidades:
+esa instalación no contiene ni conoce a ninguna otra. Paso a paso (Docker + PostgreSQL, o Windows/Linux
+sin Docker) en [docs/INSTALACION.md](docs/INSTALACION.md).
+
+**B. En su servidor, compartido por varias entidades.**
+1. Copie `entidades.ejemplo.json` a `instance/entidades.json`. Para cada entidad ponga una clave, el
+   nombre y, de preferencia, su propio dominio (`"dominio": "crm.entidad.fin.ec"`). Con dominio, la
+   entidad entra solo por esa dirección. Sin dominio entra por una ruta (`/clave/`): use entonces claves
+   difíciles de adivinar, porque la dirección es lo único que la distingue. Opcional: en `config`, su
+   propia base PostgreSQL (`DATABASE_URL`), su correo (`MAIL_*`) u otros valores.
+2. Active su consola privada de creador: ejecute `flask --app app clave-creador`, escriba su clave y
+   copie la línea `CRM_CREADOR_CLAVE_HASH=…` en el `.env` del servidor (se guarda solo el hash, nunca la
+   clave). Opcional: `CRM_CREADOR_RUTA` (ruta distinta de `/creador`) y `CRM_CREADOR_DOMINIO` (la consola
+   solo responde en ese dominio).
+3. Inicie el CRM (`python app.py`) y entre a la consola (`/creador/`). Ahí ve cuántas entidades usan el
+   CRM, sus direcciones, usuarios y administradores, crea el administrador de cada una (con clave
+   temporal que se cambia al primer ingreso) y restablece su clave si la olvida. La consola no muestra
+   la cartera de ninguna entidad.
 4. Para actualizar después de una nueva versión, ejecute `actualizar-db` con cada `CRM_ENTIDAD`.
 
-Cada entidad guarda sus datos en `instance/<clave>/` (o en su propia base). Sin `entidades.json`
-el CRM funciona como una sola entidad.
+La dirección principal no lista entidades. Dentro de una entidad no hay ningún enlace ni mención a otra,
+y su sesión (cookie) solo viaja a su propia dirección. El administrador de cada entidad maneja
+únicamente la suya: usuarios, cartera, modelos y configuración. Sin `entidades.json` el CRM funciona como
+una sola entidad.
 
 ## Configurar los correos de alerta
 

@@ -4,7 +4,7 @@ Desarrollo:   flask --app app run --debug
 Producción:   python app.py   (usa el servidor Waitress, apto para Windows y Linux)
 
 Varias entidades (cooperativas/empresas) con información separada: vea crm/entidades.py.
-Comandos de mantenimiento por entidad:  CRM_ENTIDAD=alianza flask --app app actualizar-db
+Comandos de mantenimiento por entidad:  CRM_ENTIDAD=entidad1 flask --app app actualizar-db
 """
 import os
 
@@ -35,7 +35,6 @@ if __name__ == "__main__":
 
     puerto = int(os.environ.get("PORT", "8000"))
     if ENTIDADES:
-        for clave, a in APPS.items():
-            print(f"  {a.config['ENTIDAD_NOMBRE']}: http://localhost:{puerto}/{clave}/")
+        print(f"  {len(APPS)} entidad(es) configurada(s). Direcciones en la consola del creador.")
     print(f"CRM de Cobranza escuchando en http://localhost:{puerto}")
     serve(aplicacion, host="0.0.0.0", port=puerto, threads=8)

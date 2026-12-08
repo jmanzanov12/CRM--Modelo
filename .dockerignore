@@ -1,0 +1,11 @@
+# Nunca se copian a la imagen: datos, bases, documentos, claves ni la lista de entidades.
+instance/
+.env
+.env.*
+!.env.ejemplo
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+tests/
