@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from . import exportar
 from .alertas import calcular_alertas
@@ -43,7 +43,7 @@ def lista_priorizada(usuario, responsable_id=None):
     h = hoy()
     q = operaciones_visibles(usuario, Operacion.query).filter(Operacion.estado == "activa")
     if responsable_id:
-        q = q.filter(Operacion.asignado_a_id == responsable_id)
+        q = q.filter(or_(Operacion.asignado_a_id == responsable_id, Operacion.corresponsable_id == responsable_id))
     ops = q.all()
     alertas, _ = calcular_alertas(usuario)
     por_op = defaultdict(list)

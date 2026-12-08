@@ -155,6 +155,8 @@ class Operacion(db.Model):
     estado = db.Column(db.String(15), default="activa", index=True)  # activa | retirada
     asignado_a_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
     fecha_asignacion = db.Column(db.DateTime)
+    # Segundo responsable, solo si la administración autorizó la doble asignación al cargar.
+    corresponsable_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
     ultima_carga_id = db.Column(db.Integer, db.ForeignKey("cargas.id"))
     fecha_retiro = db.Column(db.DateTime)
     ultima_gestion = db.Column(db.DateTime, index=True)
@@ -165,7 +167,8 @@ class Operacion(db.Model):
     creado = db.Column(db.DateTime, default=ahora)
 
     socio = db.relationship("Socio", back_populates="operaciones")
-    asignado_a = db.relationship("User")
+    asignado_a = db.relationship("User", foreign_keys=[asignado_a_id])
+    corresponsable = db.relationship("User", foreign_keys=[corresponsable_id])
 
     @property
     def tipo_nombre(self):
@@ -197,6 +200,8 @@ class Carga(db.Model):
     retirados = db.Column(db.Integer, default=0)
     errores = db.Column(db.Integer, default=0)
     sin_asignar = db.Column(db.Integer, default=0)
+    excluidos = db.Column(db.Integer, default=0)  # dobles asignaciones excluidas por la administración
+    dobles = db.Column(db.Integer, default=0)  # dobles asignaciones autorizadas (dos responsables)
     modo = db.Column(db.String(15), default="completa")  # completa | parcial | usuario
     usuario_destino_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))  # carga por usuario
     saldo_total = db.Column(db.Numeric(16, 2), default=0)  # saldo de las operaciones cargadas

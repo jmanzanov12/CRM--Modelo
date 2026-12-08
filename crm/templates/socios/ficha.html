@@ -125,6 +125,8 @@
               <div class="text-muted">{% if op.tipo_proceso %}{{ TIPOS_PROCESO.get(op.tipo_proceso, op.tipo_proceso).split(' (')[0] }} · {% endif %}{{ op.numero_juicio or '' }} {{ op.juzgado or '' }}</div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
             <td class="small">{{ op.asignado_a.nombre if op.asignado_a else 'Sin asignar' }}
               {% if op.asignado_a %}<div class="text-muted">{{ op.asignado_a.rol_nombre }} · desde {{ op.fecha_asignacion|fecha }}</div>{% endif %}
+              {% if op.corresponsable %}<div class="mt-1"><span class="badge text-bg-warning" title="Doble asignación autorizada por la administración"><i class="bi bi-people"></i> Corresponsable: {{ op.corresponsable.nombre }}</span>
+                {% if puede_reasignar %}<form method="post" action="{{ url_for('main.quitar_corresponsable', op_id=op.id) }}" class="d-inline no-imprimir">{{ csrf() }}<button class="btn btn-link btn-sm p-0 ms-1" data-confirmar="¿Quitar a {{ op.corresponsable.nombre }} como corresponsable? Dejará de ver esta operación.">quitar</button></form>{% endif %}</div>{% endif %}
               {% if puede_reasignar and op.estado == 'activa' %}
               <form method="post" action="{{ url_for('main.reasignar', op_id=op.id) }}" class="d-flex gap-1 mt-1 no-imprimir">{{ csrf() }}
                 <select name="usuario_id" class="form-select form-select-sm" required>

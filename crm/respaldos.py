@@ -39,7 +39,7 @@ def respaldar(app):
         with sqlite3.connect(origen) as fuente, sqlite3.connect(os.path.join(destino, "crm.db")) as copia:
             fuente.backup(copia)
     elif url.startswith("postgresql"):
-        pg_dump = shutil.which("pg_dump")
+        pg_dump = os.environ.get("CRM_PG_DUMP") or shutil.which("pg_dump")
         if not pg_dump:
             raise RuntimeError("Para respaldar PostgreSQL instale pg_dump en el servidor.")
         conexion = url.replace("postgresql+psycopg2://", "postgresql://")

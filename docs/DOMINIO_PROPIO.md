@@ -66,8 +66,8 @@ sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sou
 sudo apt update && sudo apt install -y caddy
 ```
 
-**Windows Server:** descargue `caddy.exe` de caddyserver.com/download (o `choco install caddy`), y
-regístrelo como servicio (por ejemplo con NSSM) para que arranque con el equipo.
+**Windows Server:** siga el documento *Instalar el CRM en su servidor Windows*, que trae todos los
+pasos (Caddy y el CRM como servicios, PostgreSQL, firewall y respaldos).
 
 ## Paso 5. Escriba el Caddyfile
 
@@ -80,10 +80,11 @@ crm.entidad-uno.fin.ec, cobranza.entidad-dos.com, admin.sudominio.com {
 }
 ```
 
-Una sola línea con todos los dominios, separados por coma. Luego:
+Una sola línea con todos los dominios, separados por coma. Luego recargue Caddy:
 
 ```
-sudo systemctl reload caddy
+sudo systemctl reload caddy                                   (Linux)
+C:\caddy\caddy.exe reload --config C:\caddy\Caddyfile          (Windows)
 ```
 
 Caddy pide los certificados HTTPS solo y los renueva antes de que venzan.
@@ -101,7 +102,7 @@ Caddy pide los certificados HTTPS solo y los renueva antes de que venzan.
 
 1. La entidad crea su registro DNS.
 2. Agregue la entidad (con su dominio) en `entidades.json`.
-3. Agregue el dominio a la línea del Caddyfile y ejecute `sudo systemctl reload caddy`.
+3. Agregue el dominio a la línea del Caddyfile y recargue Caddy (ver paso 5).
 4. Reinicie el CRM.
 5. Cree su administrador desde la consola.
 

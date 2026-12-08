@@ -43,13 +43,14 @@ def operaciones_visibles(usuario, query=None):
         return q
     if usuario.rol == "jefe_agencia" and usuario.agencia:
         return q.filter(
-            or_(func.lower(Operacion.agencia) == usuario.agencia.lower(), Operacion.asignado_a_id == usuario.id)
+            or_(func.lower(Operacion.agencia) == usuario.agencia.lower(), Operacion.asignado_a_id == usuario.id,
+                Operacion.corresponsable_id == usuario.id)
         )
-    return q.filter(Operacion.asignado_a_id == usuario.id)
+    return q.filter(or_(Operacion.asignado_a_id == usuario.id, Operacion.corresponsable_id == usuario.id))
 
 
 def puede_ver_operacion(usuario, op):
-    if usuario.ve_todo or op.asignado_a_id == usuario.id:
+    if usuario.ve_todo or usuario.id in (op.asignado_a_id, op.corresponsable_id):
         return True
     return bool(
         usuario.rol == "jefe_agencia" and usuario.agencia and (op.agencia or "").lower() == usuario.agencia.lower()

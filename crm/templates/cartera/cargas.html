@@ -33,6 +33,7 @@
         <li><span class="badge bg-primary">Continúa</span> Ya estaba: conserva su responsable y se actualizan saldos y mora. Se guarda el saldo anterior para ver si el socio pagó (bajó el saldo) o empeoró.</li>
         <li><span class="badge bg-info text-dark">Reingreso</span> Había salido y vuelve: regresa a su responsable anterior si sigue activo.</li>
         <li><span class="badge bg-warning text-dark">Cambio de tipo</span> Pasa de extrajudicial a judicial (o al revés): se asigna a un abogado (o gestor).</li>
+        <li><span class="badge bg-dark">Doble asignación</span> Si el archivo asigna un socio a una persona distinta de la que ya lo tiene (carga por usuario o columna <code>Asignar a</code>), el sistema se detiene y le pregunta antes: pasarlo al nuevo responsable, mantener a los dos o excluirlo de la carga.</li>
         <li><span class="badge bg-secondary">Retirado</span> Ya no viene (pagó, castigo, etc.): sale de la cartera activa, pero su historial se conserva.</li>
       </ul>
       <p class="mb-0">Para forzar un responsable, use la columna <code>Asignar a</code> con el usuario del CRM. El peso de cada usuario (en Usuarios) define cuánto recibe.</p>

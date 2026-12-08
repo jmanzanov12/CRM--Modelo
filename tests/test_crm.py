@@ -1257,3 +1257,96 @@ def test_alerta_de_abandono_a_los_4_y_5_meses(app):
                                    "impulso": ["0", "1"], "observacion_procesal": "Escrito de impulso"})
     with app.app_context():
         assert juicios_sin_impulso() == []
+
+
+def test_doble_asignacion_pide_autorizacion(app):
+    import re as _re
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1000, 40),
+              ("0402222222", "LOPEZ ANA", "OP2", "Matriz", 500, 10),
+              ("0403333333", "MORA LUIS", "OP3", "Matriz", 300, 5)])
+    with app.app_context():
+        ids = {u.usuario: u.id for u in User.query.all()}
+        antes = {o.numero: o.asignado_a.usuario for o in Operacion.query.all()}
+    otro = {"g1": "g2", "g2": "g1"}
+
+    def carga_de(usuario, filas):
+        return c.post("/cargas", data={"tipo_cartera": "extrajudicial", "modo": "parcial",
+                                       "usuario_destino": ids[usuario],
+                                       "archivo": (excel(filas), "u.xlsx")},
+                      content_type="multipart/form-data", follow_redirects=True)
+
+    # Las tres ya tienen responsable: una carga de "otro" usuario se detiene y pregunta.
+    destino = otro[antes["OP1"]]
+    filas = [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 900, 41),
+             ("0402222222", "LOPEZ ANA", "OP2", "Matriz", 400, 11),
+             ("0403333333", "MORA LUIS", "OP3", "Matriz", 300, 6),
+             ("0404444444", "RUIZ EVA", "OP4", "Matriz", 100, 1)]
+    filas = [f for f in filas if f[2] == "OP4" or antes[f[2]] != destino]
+    html = carga_de(destino, filas).get_data(as_text=True)
+    assert "ya están asignados a otro usuario" in html and "No se ha aplicado ningún cambio" in html
+    with app.app_context():
+        assert Operacion.query.filter_by(numero="OP4").count() == 0  # nada se aplicó
+    token = _re.search(r"/cargas/confirmar/([0-9a-f]{32})", html).group(1)
+    cedulas = {f[2]: f[0] for f in filas}
+    conflictivas = [n for n in ("OP1", "OP2", "OP3") if n in cedulas]
+    # Sin decidir todo o sin la casilla, no se aplica
+    r = c.post(f"/cargas/confirmar/{token}", data={f"d_{cedulas[conflictivas[0]]}": "ambos"}, follow_redirects=True)
+    assert "Elija qué hacer con cada socio" in r.get_data(as_text=True)
+    eleccion = dict(zip(conflictivas, ["reasignar", "ambos", "excluir"]))
+    datos = {f"d_{cedulas[n]}": d for n, d in eleccion.items()}
+    datos["consciente"] = "1"
+    r = c.post(f"/cargas/confirmar/{token}", data=datos, follow_redirects=True)
+    assert "Carga aplicada" in r.get_data(as_text=True)
+    with app.app_context():
+        from crm.models import Auditoria, Carga
+        for n, d in eleccion.items():
+            op = Operacion.query.filter_by(numero=n).one()
+            if d == "reasignar":
+                assert op.asignado_a.usuario == destino and op.corresponsable_id is None
+            elif d == "ambos":
+                assert op.asignado_a.usuario == antes[n] and op.corresponsable.usuario == destino
+            else:
+                assert op.asignado_a.usuario == antes[n] and op.corresponsable_id is None
+                assert float(op.saldo_total) == {"OP1": 1000, "OP2": 500, "OP3": 300}[n]  # quedó sin cambios
+        assert Operacion.query.filter_by(numero="OP4").one().asignado_a.usuario == destino
+        carga = Carga.query.order_by(Carga.id.desc()).first()
+        assert carga.excluidos == ("excluir" in eleccion.values())
+        assert Auditoria.query.filter_by(accion="doble_asignacion").count() == len(eleccion)
+    # El corresponsable ve el caso; una nueva carga suya ya no pregunta ni le quita el caso al principal
+    ambos = [n for n, d in eleccion.items() if d == "ambos"]
+    if ambos:
+        login(c, destino)
+        with app.app_context():
+            op = Operacion.query.filter_by(numero=ambos[0]).one()
+            socio_id = op.socio_id
+        assert c.get(f"/socio/{socio_id}").status_code == 200
+        login(c, "admin")
+        fila = [f for f in filas if f[2] == ambos[0]]
+        assert "Carga aplicada" in carga_de(destino, fila).get_data(as_text=True)
+        with app.app_context():
+            op = Operacion.query.filter_by(numero=ambos[0]).one()
+            assert op.asignado_a.usuario == antes[ambos[0]] and op.corresponsable.usuario == destino
+        assert "Corresponsable" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+        c.post(f"/operacion/{op.id}/corresponsable/quitar")
+        with app.app_context():
+            assert db.session.get(Operacion, op.id).corresponsable_id is None
+    # Cancelar no aplica nada
+    html = carga_de(otro[destino], [("0404444444", "RUIZ EVA", "OP4", "Matriz", 1, 1)]).get_data(as_text=True)
+    token = _re.search(r"/cargas/confirmar/([0-9a-f]{32})", html).group(1)
+    r = c.post(f"/cargas/confirmar/{token}", data={"accion": "cancelar"}, follow_redirects=True)
+    assert "Carga cancelada" in r.get_data(as_text=True)
+    with app.app_context():
+        assert float(Operacion.query.filter_by(numero="OP4").one().saldo_total) == 100
+    # Por API, sin autorización, la doble asignación se excluye
+    with app.app_context():
+        from crm.models import Operacion as Op
+        principal = Op.query.filter_by(numero="OP4").one().asignado_a.usuario
+    from crm import importer
+    with app.app_context():
+        u = User.query.filter_by(usuario=otro[principal]).one()
+        carga = importer.procesar_carga([{"cedula": "0404444444", "nombre": "RUIZ EVA", "numero_operacion": "OP4",
+                                          "saldo_total": 5, "asignar_a": u.usuario}], "extrajudicial", retirar=False)
+        assert carga.excluidos == 1
+        assert Op.query.filter_by(numero="OP4").one().asignado_a.usuario == principal

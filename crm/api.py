@@ -118,7 +118,9 @@ def cartera():
                for d in carga.detalles.filter_by(resultado="error")]
     return jsonify(carga_id=carga.id, nuevos=carga.nuevos, continuan=carga.continuan, reingresos=carga.reingresos,
                    cambios_tipo=carga.cambios_tipo, retirados=carga.retirados, sin_asignar=carga.sin_asignar,
-                   errores=errores)
+                   errores=errores, excluidos_por_doble_asignacion=[
+                       {"numero_operacion": d.numero_operacion, "cedula": d.cedula, "mensaje": d.mensaje}
+                       for d in carga.detalles.filter_by(resultado="excluido")])
 
 
 @bp.route("/pagos", methods=["POST"])

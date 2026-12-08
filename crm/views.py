@@ -1,5 +1,8 @@
 """Pantallas principales: inicio, búsqueda, ficha del socio, cartera, cargas, gestiones y acuerdos."""
+import json
 import os
+import re
+import secrets
 import uuid
 from datetime import datetime, time, timedelta
 
@@ -14,7 +17,7 @@ from . import exportar
 from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
-from .importer import RESULTADOS, CargaError, asignar, leer_excel, leer_plan_excel, procesar_carga
+from .importer import DECISIONES_DOBLE, RESULTADOS, CargaError, asignar, dobles_asignaciones, leer_excel, leer_plan_excel, procesar_carga
 from .lideres import TIPOS_PLAZO
 from .cumplimiento import INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados, revisar_gestion
 from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
@@ -671,6 +674,14 @@ def cargas():
                 if not solo_usuario or not solo_usuario.activo:
                     raise CargaError("El usuario elegido no existe o está inactivo.")
             filas = leer_excel(archivo)
+            conflictos = dobles_asignaciones(filas, tipo, solo_usuario)
+            if conflictos:
+                # Nada se aplica hasta que la administración decida qué hacer con cada socio.
+                archivo.stream.seek(0)
+                token = _guardar_carga_pendiente(archivo, tipo, retirar, destino_id)
+                return render_template("cartera/confirmar_dobles.html", conflictos=conflictos, token=token,
+                                       tipo=tipo, archivo=archivo.filename, solo_usuario=solo_usuario,
+                                       DECISIONES=DECISIONES_DOBLE, total=len(filas))
             carga = procesar_carga(filas, tipo, current_user, "excel", archivo.filename, retirar=retirar,
                                    solo_usuario=solo_usuario)
             flash("Carga aplicada correctamente.", "success")
@@ -683,6 +694,87 @@ def cargas():
                                        User.peso_asignacion > 0).count() for t in TIPOS_CARTERA}
     return render_template("cartera/cargas.html", historial=historial, receptores=receptores,
                            usuarios=_usuarios_asignables())
+
+
+def _carpeta_pendientes():
+    carpeta = os.path.join(current_app.config["UPLOAD_FOLDER"], "_cargas_pendientes")
+    os.makedirs(carpeta, exist_ok=True)
+    limite = datetime.now().timestamp() - 86400  # las cargas no confirmadas se borran al día siguiente
+    for nombre in os.listdir(carpeta):
+        ruta = os.path.join(carpeta, nombre)
+        if os.path.getmtime(ruta) < limite:
+            os.remove(ruta)
+    return carpeta
+
+
+def _guardar_carga_pendiente(archivo, tipo, retirar, destino_id):
+    token = secrets.token_hex(16)
+    carpeta = _carpeta_pendientes()
+    archivo.save(os.path.join(carpeta, f"{token}.xlsx"))
+    with open(os.path.join(carpeta, f"{token}.json"), "w", encoding="utf-8") as f:
+        json.dump({"tipo": tipo, "retirar": retirar, "destino_id": destino_id, "archivo": archivo.filename,
+                   "usuario_id": current_user.id}, f)
+    return token
+
+
+@bp.route("/cargas/confirmar/<token>", methods=["POST"])
+@login_required
+def confirmar_carga(token):
+    if not puede_cargar_cartera(current_user) or not re.fullmatch(r"[0-9a-f]{32}", token):
+        abort(403)
+    carpeta = _carpeta_pendientes()
+    ruta_xlsx, ruta_json = os.path.join(carpeta, f"{token}.xlsx"), os.path.join(carpeta, f"{token}.json")
+    if not os.path.exists(ruta_json):
+        flash("Esa carga ya se aplicó, se canceló o venció. Súbala de nuevo.", "warning")
+        return redirect(url_for("main.cargas"))
+    with open(ruta_json, encoding="utf-8") as f:
+        meta = json.load(f)
+    if meta["usuario_id"] != current_user.id:
+        abort(403)
+
+    def borrar():
+        for ruta in (ruta_xlsx, ruta_json):
+            if os.path.exists(ruta):
+                os.remove(ruta)
+
+    if request.form.get("accion") == "cancelar":
+        borrar()
+        flash("Carga cancelada. No se aplicó ningún cambio.", "info")
+        return redirect(url_for("main.cargas"))
+    solo_usuario = db.session.get(User, meta["destino_id"]) if meta["destino_id"] else None
+    try:
+        filas = leer_excel(ruta_xlsx)
+        conflictos = dobles_asignaciones(filas, meta["tipo"], solo_usuario)
+        decisiones = {c["cedula"]: request.form.get(f"d_{c['cedula']}") for c in conflictos}
+        faltan = [c for c in conflictos if decisiones[c["cedula"]] not in DECISIONES_DOBLE]
+        if faltan or not request.form.get("consciente"):
+            flash("Elija qué hacer con cada socio y marque la casilla de confirmación." if faltan else
+                  "Marque la casilla de confirmación para aplicar la carga.", "danger")
+            return render_template("cartera/confirmar_dobles.html", conflictos=conflictos, token=token,
+                                   tipo=meta["tipo"], archivo=meta["archivo"], solo_usuario=solo_usuario,
+                                   DECISIONES=DECISIONES_DOBLE, total=len(filas), elegidas=decisiones)
+        carga = procesar_carga(filas, meta["tipo"], current_user, "excel", meta["archivo"], retirar=meta["retirar"],
+                               solo_usuario=solo_usuario, decisiones=decisiones)
+    except CargaError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+        return redirect(url_for("main.cargas"))
+    borrar()
+    flash("Carga aplicada con sus decisiones sobre las dobles asignaciones.", "success")
+    return redirect(url_for("main.detalle_carga", carga_id=carga.id))
+
+
+@bp.route("/operacion/<int:op_id>/corresponsable/quitar", methods=["POST"])
+@rol_requerido("admin", "lider")
+def quitar_corresponsable(op_id):
+    op = db.get_or_404(Operacion, op_id)
+    if op.corresponsable:
+        nombre = op.corresponsable.nombre
+        auditar("doble_asignacion", f"Operación {op.numero}: se quitó a {nombre} como corresponsable")
+        op.corresponsable_id = None
+        db.session.commit()
+        flash(f"{nombre} ya no es corresponsable de la operación {op.numero}.", "success")
+    return redirect(url_for("main.ficha", socio_id=op.socio_id))
 
 
 @bp.route("/cargas/plantilla")

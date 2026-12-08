@@ -75,6 +75,7 @@ RESULTADOS = {
     "reingreso": "Reingreso",
     "cambio_tipo": "Cambio de tipo",
     "retirado": "Retirado",
+    "excluido": "Excluido (doble asignación)",
     "error": "Error",
 }
 
@@ -194,13 +195,81 @@ def asignar(operacion, nuevo_id, motivo, realizado_por=None):
 # --------------------------------------------------------------------------
 # Proceso principal
 # --------------------------------------------------------------------------
+DECISIONES_DOBLE = {
+    "reasignar": "Pasar al nuevo responsable",
+    "ambos": "Mantener a los dos",
+    "excluir": "Excluir de esta carga",
+}
+
+
+def dobles_asignaciones(filas, tipo_cartera, solo_usuario=None):
+    """Socios que el archivo asigna a un usuario distinto del que ya los tiene en este tipo de cartera.
+
+    Devuelve una lista (una entrada por socio) con el responsable actual, el nuevo y las operaciones
+    del archivo. Solo hay doble asignación cuando el archivo fuerza un responsable (carga por usuario o
+    columna "Asignar a"); la asignación automática siempre respeta al responsable actual.
+    """
+    usuarios = {u.id: u for u in User.query.filter_by(activo=True)}
+    por_login = {u.usuario.lower(): u for u in usuarios.values()}
+    ops_tipo = Operacion.query.filter(Operacion.estado == "activa", Operacion.tipo_cartera == tipo_cartera,
+                                      Operacion.asignado_a_id.isnot(None)).all()
+    por_numero = {o.numero: o for o in ops_tipo}
+    cedulas = dict(db.session.query(Socio.id, Socio.cedula).all())
+    del_socio = defaultdict(list)
+    for o in ops_tipo:
+        del_socio[cedulas.get(o.socio_id)].append(o)
+    conflictos = {}
+    for i, fila in enumerate(filas, start=1):
+        cedula = limpiar_cedula(fila.get("cedula"))
+        numero = limpiar_texto(fila.get("numero_operacion"))
+        if not cedula or not numero:
+            continue
+        nuevo = solo_usuario
+        if nuevo is None:
+            login = limpiar_texto(fila.get("asignar_a"))
+            nuevo = por_login.get(login.lower()) if login else None
+        if nuevo is None:
+            continue
+        op = por_numero.get(numero)
+        if op is not None:
+            principal, actuales = op.asignado_a_id, {op.asignado_a_id, op.corresponsable_id}
+        else:
+            otras = del_socio.get(cedula) or []
+            if not otras:
+                continue
+            principal = otras[0].asignado_a_id
+            actuales = {o.asignado_a_id for o in otras} | {o.corresponsable_id for o in otras}
+        if principal not in usuarios or nuevo.id in actuales:
+            continue  # responsable inactivo (se reasigna solo) o ya lo tiene
+        c = conflictos.setdefault(cedula, {
+            "cedula": cedula, "nombre": limpiar_texto(fila.get("nombre")) or "", "actual_id": principal,
+            "actual": usuarios[principal], "nuevo_id": nuevo.id, "nuevo": nuevo, "operaciones": [],
+            "filas": [],
+        })
+        c["operaciones"].append(numero)
+        c["filas"].append(fila.get("_fila", i))
+    return list(conflictos.values())
+
+
+def texto_decision(conflicto, decision):
+    a, n = conflicto["actual"].nombre, conflicto["nuevo"].nombre
+    return {
+        "reasignar": f"pasa de {a} a {n}; {a} deja de verlo",
+        "ambos": f"queda con dos responsables: {a} (principal) y {n} (corresponsable)",
+        "excluir": f"excluido de la carga; sigue solo con {a}",
+    }[decision]
+
+
 def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=None, retirar=True,
-                   solo_usuario=None):
+                   solo_usuario=None, decisiones=None):
     """Aplica una carga de cartera. `filas` es una lista de dicts con columnas estándar.
 
     retirar=False sirve para cargas parciales (solo agrega/actualiza, no retira nada).
     solo_usuario=<User> es la carga por usuario: todas las filas quedan asignadas a ese usuario y,
     si retirar=True, solo se retiran operaciones de ese usuario que no vengan en el archivo.
+    decisiones={cédula: "reasignar"|"ambos"|"excluir"} resuelve las dobles asignaciones (ver
+    dobles_asignaciones). Un socio con doble asignación sin decisión autorizada se EXCLUYE: nunca
+    queda con dos responsables ni cambia de responsable sin que la administración lo apruebe.
     """
     if tipo_cartera not in ("judicial", "extrajudicial"):
         raise CargaError("El tipo de cartera debe ser 'judicial' o 'extrajudicial'.")
@@ -215,6 +284,9 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
     db.session.add(carga)
     db.session.flush()
 
+    conflictos = {c["cedula"]: c for c in dobles_asignaciones(filas, tipo_cartera, solo_usuario)}
+    decisiones = decisiones or {}
+    resueltos = set()
     repartidor = Repartidor(tipo_cartera)
     usuarios_por_login = {u.usuario.lower(): u for u in User.query.filter_by(activo=True)}
     socios = {s.cedula: s for s in Socio.query.all()}
@@ -258,6 +330,23 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             continue
         vistos.add(numero)
         validas += 1
+
+        conflicto = conflictos.get(cedula)
+        decision = decisiones.get(cedula, "excluir") if conflicto else None
+        if conflicto and decision not in DECISIONES_DOBLE:
+            decision = "excluir"
+        if decision == "excluir":
+            det.resultado = "excluido"
+            det.asignado_a_id = conflicto["actual_id"]
+            det.mensaje = (f"Ya lo tiene {conflicto['actual'].nombre}; el archivo lo asignaba a "
+                           f"{conflicto['nuevo'].nombre}. Se excluyó y quedó sin cambios.")
+            carga.excluidos += 1
+            if cedula not in resueltos:
+                resueltos.add(cedula)
+                quien = "la administración" if cedula in decisiones else "el sistema (sin autorización previa)"
+                auditar("doble_asignacion", f"Carga #{carga.id}, socio {cedula}: {texto_decision(conflicto, 'excluir')}"
+                        f"; decidido por {quien}", usuario)
+            continue
 
         # Socio
         socio = socios.get(cedula)
@@ -344,6 +433,33 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         if solo_usuario is not None:
             forzado = True
             destino, motivo = solo_usuario.id, "Carga por usuario"
+        if forzado and destino == op.corresponsable_id and op.asignado_a_id:
+            destino = op.asignado_a_id  # ya es corresponsable autorizado: no se le quita al principal
+        if conflicto:
+            otras = [o for o in operaciones.values() if o.socio_id == socio.id and o is not op
+                     and o.estado == "activa" and o.tipo_cartera == tipo_cartera] if socio.id else []
+            nuevo, actual = conflicto["nuevo_id"], conflicto["actual_id"]
+            if decision == "ambos":
+                destino, motivo = actual, "Doble asignación autorizada por la administración"
+                op.corresponsable_id = nuevo
+                for o in otras:
+                    if o.asignado_a_id == actual:
+                        o.corresponsable_id = nuevo
+            else:  # reasignar: el socio completo pasa al nuevo responsable
+                motivo = "Doble asignación resuelta por la administración: " + texto_decision(conflicto, decision)
+                for o in otras:
+                    if o.asignado_a_id == actual:
+                        asignar(o, nuevo, motivo, usuario)
+                    if o.corresponsable_id == nuevo:
+                        o.corresponsable_id = None
+                if op.corresponsable_id == nuevo:
+                    op.corresponsable_id = None
+            if cedula not in resueltos:
+                resueltos.add(cedula)
+                carga.dobles += decision == "ambos"
+                auditar("doble_asignacion", f"Carga #{carga.id}, socio {cedula}: {texto_decision(conflicto, decision)}",
+                        usuario)
+            det.mensaje = "Autorizado: " + texto_decision(conflicto, decision)
         if not forzado:
             if resultado == "nuevo":
                 destino = _responsable_del_socio(cedula, responsable_socio, repartidor) or repartidor.elegir(op.agencia)
@@ -380,6 +496,13 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                 if op.origen == "manual" and op.ultima_carga_id is None:
                     continue  # registrado a mano y aún no llega del core: no se retira
                 if solo_usuario is not None and op.asignado_a_id != solo_usuario.id:
+                    if op.corresponsable_id == solo_usuario.id:
+                        op.corresponsable_id = None  # ya no viene en su cartera: deja de ser corresponsable
+                    continue
+                if op.corresponsable_id:
+                    # El principal ya no lo trae, pero hay un corresponsable autorizado: queda con él.
+                    asignar(op, op.corresponsable_id, "El responsable principal ya no lo trae en su carga", usuario)
+                    op.corresponsable_id = None
                     continue
                 op.estado = "retirada"
                 op.fecha_retiro = ahora()
@@ -398,7 +521,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         "carga_cartera",
         f"Carga #{carga.id} {tipo_cartera} ({origen}): {carga.nuevos} nuevos, {carga.continuan} continúan, "
         f"{carga.reingresos} reingresos, {carga.cambios_tipo} cambios de tipo, {carga.retirados} retirados, "
-        f"{carga.errores} errores",
+        f"{carga.errores} errores, {carga.excluidos} excluidos por doble asignación",
         usuario,
     )
     db.session.commit()

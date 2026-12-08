@@ -8,7 +8,7 @@
     <a class="btn btn-light" href="{{ url_for('main.cargas') }}">Volver</a></div>
 </div>
 <div class="row g-2 mb-3">
-  {% for clave, etiqueta, valor, color in [('nuevo', 'Nuevos', carga.nuevos, 'success'), ('continua', 'Continúan', carga.continuan, 'primary'), ('reingreso', 'Reingresos', carga.reingresos, 'info'), ('cambio_tipo', 'Cambio de tipo', carga.cambios_tipo, 'warning'), ('retirado', 'Retirados', carga.retirados, 'secondary'), ('error', 'Errores', carga.errores, 'danger')] %}
+  {% for clave, etiqueta, valor, color in [('nuevo', 'Nuevos', carga.nuevos, 'success'), ('continua', 'Continúan', carga.continuan, 'primary'), ('reingreso', 'Reingresos', carga.reingresos, 'info'), ('cambio_tipo', 'Cambio de tipo', carga.cambios_tipo, 'warning'), ('retirado', 'Retirados', carga.retirados, 'secondary'), ('excluido', 'Excluidos', carga.excluidos or 0, 'dark'), ('error', 'Errores', carga.errores, 'danger')] %}
   <div class="col-6 col-md-2"><a class="text-decoration-none" href="{{ url_for('main.detalle_carga', carga_id=carga.id, resultado=clave) }}"><div class="card kpi border-start border-4 border-{{ color }} {{ 'bg-light' if resultado == clave }}"><div class="card-body py-2"><div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div></div></div></a></div>
   {% endfor %}
 </div>
@@ -17,6 +17,8 @@
   <div class="col-md-4"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Baja de saldo vs carga anterior</div><div class="valor fs-5">{{ carga.saldo_reducido|dinero }}</div></div></div></div>
   <div class="col-md-4"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Saldo de operaciones que salieron</div><div class="valor fs-5">{{ carga.saldo_retirado|dinero }}</div></div></div></div>
 </div>
+{% if carga.dobles %}<div class="alert alert-info">{{ carga.dobles }} socio(s) quedaron con dos responsables por autorización de {{ carga.usuario.nombre if carga.usuario else 'la administración' }}. Se ven en <em>Mensaje</em> y en la bitácora.</div>{% endif %}
+{% if carga.excluidos %}<div class="alert alert-secondary">{{ carga.excluidos }} operación(es) se excluyeron por doble asignación y quedaron con su responsable anterior, sin cambios.</div>{% endif %}
 {% if carga.sin_asignar %}<div class="alert alert-warning">{{ carga.sin_asignar }} operación(es) quedaron sin responsable porque no hay usuarios activos que reciban cartera {{ carga.tipo_cartera }}. Cree usuarios y reasígnelas desde Cartera.</div>{% endif %}
 {% if por_usuario %}
 <div class="card mb-3"><div class="card-header">Nuevas asignaciones por responsable</div><div class="card-body d-flex flex-wrap gap-2">

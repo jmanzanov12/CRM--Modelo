@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Revisar doble asignación{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-exclamation-triangle text-warning"></i> Antes de aplicar la carga: socios que ya tienen responsable</h1>
+<p class="text-muted mb-3">{{ archivo }} · cartera {{ TIPOS_CARTERA.get(tipo) }} · {{ total }} fila(s){% if solo_usuario %} · carga de {{ solo_usuario.nombre }}{% endif %}</p>
+<div class="alert alert-warning">
+  <strong>{{ conflictos|length }} socio(s)</strong> de este archivo ya están asignados a otro usuario. Si se aplica tal cual,
+  el socio cambiaría de responsable o quedaría con dos personas gestionándolo al mismo tiempo.
+  <strong>No se ha aplicado ningún cambio.</strong> Elija qué hacer con cada socio; el resto del archivo se carga normalmente.
+</div>
+<form method="post" action="{{ url_for('main.confirmar_carga', token=token) }}">{{ csrf() }}
+<div class="card mb-3">
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center"><span class="me-auto">Decisión por socio</span>
+    <span class="small text-muted">Aplicar a todos:</span>
+    {% for k, v in DECISIONES.items() %}<button type="button" class="btn btn-sm btn-outline-secondary" data-todos="{{ k }}">{{ v }}</button>{% endfor %}
+  </div>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Socio</th><th>Operaciones del archivo</th><th>Situación</th><th style="min-width:330px">¿Qué desea hacer?</th></tr></thead>
+    <tbody>{% for c in conflictos %}{% set elegida = (elegidas or {}).get(c.cedula) %}
+      <tr>
+        <td><strong>{{ c.nombre }}</strong><div class="small text-muted">{{ c.cedula }}</div></td>
+        <td class="small">{{ c.operaciones|join(', ') }}<div class="text-muted">fila(s) {{ c.filas|join(', ') }}</div></td>
+        <td class="small">Ya está asignado a <strong>{{ c.actual.nombre }}</strong> ({{ c.actual.rol_nombre }}).<br>
+          Este archivo lo asigna a <strong>{{ c.nuevo.nombre }}</strong> ({{ c.nuevo.rol_nombre }}).</td>
+        <td class="small">
+          <div class="form-check"><input class="form-check-input" type="radio" name="d_{{ c.cedula }}" value="reasignar" id="r{{ loop.index }}" {{ 'checked' if elegida == 'reasignar' }}>
+            <label class="form-check-label" for="r{{ loop.index }}"><strong>Pasar a {{ c.nuevo.nombre }}</strong>: {{ c.actual.nombre }} deja de verlo.</label></div>
+          <div class="form-check"><input class="form-check-input" type="radio" name="d_{{ c.cedula }}" value="ambos" id="a{{ loop.index }}" {{ 'checked' if elegida == 'ambos' }}>
+            <label class="form-check-label" for="a{{ loop.index }}"><strong>Mantener a los dos</strong>: {{ c.actual.nombre }} sigue como responsable y {{ c.nuevo.nombre }} entra como corresponsable.</label></div>
+          <div class="form-check"><input class="form-check-input" type="radio" name="d_{{ c.cedula }}" value="excluir" id="e{{ loop.index }}" {{ 'checked' if elegida == 'excluir' }}>
+            <label class="form-check-label" for="e{{ loop.index }}"><strong>Excluir de esta carga</strong> (fue un error): sigue solo con {{ c.actual.nombre }}, sin cambios.</label></div>
+        </td>
+      </tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="consciente" value="1" id="consciente">
+  <label class="form-check-label" for="consciente">Revisé cada socio y autorizo estas decisiones. Quedarán registradas en la bitácora con mi usuario.</label></div>
+<div class="d-flex gap-2">
+  <button class="btn btn-primary btn-lg"><i class="bi bi-check2-circle"></i> Aplicar la carga</button>
+  <button class="btn btn-outline-secondary btn-lg" name="accion" value="cancelar" formnovalidate>Cancelar carga</button>
+</div>
+</form>
+<script>
+document.querySelectorAll('[data-todos]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.querySelectorAll('input[type=radio][value="' + b.dataset.todos + '"]').forEach(function (r) { r.checked = true; });
+  });
+});
+</script>
+{% endblock %}
