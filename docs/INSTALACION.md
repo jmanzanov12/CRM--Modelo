@@ -17,8 +17,11 @@ Requisitos: un servidor Linux o Windows con Docker y Docker Compose.
 4. Cree el administrador de la entidad:
    `docker compose exec crm flask --app app crear-admin --usuario admin`
    (muestra una clave temporal que se cambia en el primer ingreso).
-5. Publique el puerto 8000 detrás del proxy HTTPS de la entidad (Nginx, IIS, Apache o el balanceador
-   que use), con su dominio, por ejemplo `https://crm.entidad.fin.ec`.
+5. Publique el puerto 8000 detrás del proxy HTTPS de la entidad (Nginx, IIS, Apache, Caddy o el
+   balanceador que use), con su dominio, por ejemplo `https://crm.entidad.fin.ec`. Agregue en `crm.env`
+   la línea `CRM_DETRAS_DE_PROXY=1`. El proxy debe enviar las cabeceras `X-Forwarded-Proto` y
+   `X-Forwarded-Host` (Caddy lo hace solo; en Nginx: `proxy_set_header Host $host;` y
+   `proxy_set_header X-Forwarded-Proto $scheme;`).
 
 Actualizar a una versión nueva: reemplace la carpeta del programa, y luego
 `docker compose up -d --build` y `docker compose exec crm flask --app app actualizar-db`.

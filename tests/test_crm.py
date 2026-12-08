@@ -874,6 +874,19 @@ def test_consola_del_creador(tmp_path, monkeypatch):
                                            data={"clave": "clave-del-creador-123"}).get_data(as_text=True)
 
 
+def test_dominio_propio_detras_de_proxy(tmp_path, monkeypatch):
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    from werkzeug.test import Client
+
+    wsgi, _ = _entidades_de_prueba(tmp_path, monkeypatch)
+    c = Client(ProxyFix(wsgi, x_for=1, x_proto=1, x_host=1))
+    cab = {"X-Forwarded-Host": "crm.coop-tres.test".replace("coop-tres", "coop-c"), "X-Forwarded-Proto": "https"}
+    r = c.get("/ingresar", headers=cab, base_url="http://127.0.0.1:8000/")
+    assert r.status_code == 200 and "Coop Tres" in r.get_data(as_text=True)
+    r = c.get("/", headers=cab, base_url="http://127.0.0.1:8000/")
+    assert r.headers["Location"].startswith(("https://crm.coop-c.test/", "/ingresar"))
+
+
 def test_consola_del_creador_desactivada_sin_clave(tmp_path, monkeypatch):
     from werkzeug.test import Client
 

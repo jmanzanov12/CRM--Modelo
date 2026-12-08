@@ -118,6 +118,13 @@ una sola entidad.
    enviar a mano desde *Alertas por correo* o con `flask --app app enviar-alertas`.
 4. Si actualiza desde una versión anterior, ejecute una vez `flask --app app actualizar-db`.
 
+## Guías
+
+- [Guía práctica de uso](docs/GUIA_DE_USO.md) para los usuarios.
+- [Guía de funcionamiento](docs/GUIA_DE_FUNCIONAMIENTO.md) para el administrador de cada entidad.
+- [Guía para el área de sistemas](docs/GUIA_SISTEMAS.md) de cada entidad.
+- [Dominio propio por entidad](docs/DOMINIO_PROPIO.md) en el servidor compartido (uso interno del creador).
+
 ## Publicarlo para todos los usuarios
 
 Para que lo usen abogados y empresas externas, el CRM debe estar en un servidor con dirección web
@@ -130,7 +137,7 @@ propia y HTTPS. Opciones habituales:
   volumen en `/app/instance` para no perder la base ni los documentos.
 
 Para muchos usuarios simultáneos se recomienda PostgreSQL:
-`DATABASE_URL=postgresql://usuario:clave@servidor/crm` (instale además `psycopg[binary]`).
+`DATABASE_URL=postgresql://usuario:clave@servidor/crm` (el controlador ya viene en `requirements.txt`). Detrás de un proxy HTTPS defina `CRM_DETRAS_DE_PROXY=1` y `CRM_HOST=127.0.0.1`.
 
 **Respaldos:** copie a diario la carpeta `instance/` (contiene la base `crm.db` y los documentos),
 o use el respaldo propio de PostgreSQL.
@@ -155,6 +162,11 @@ crm/
   templates/        Pantallas en HTML (lo que ve el usuario)
   static/           Estilos y librerías (Bootstrap, iconos), sin depender de internet
 tests/              Pruebas automáticas
+docs/GUIA_DE_USO.md            Guía práctica para los usuarios
+docs/GUIA_DE_FUNCIONAMIENTO.md  Cómo funciona y qué configura el administrador
+docs/GUIA_SISTEMAS.md           Guía para el área de sistemas de cada entidad
+docs/INSTALACION.md             Instalación en los servidores de una entidad
+docs/DOMINIO_PROPIO.md          Dominio propio por entidad en el servidor compartido (uso interno)
 docs/API.md         Guía de integración para el equipo de sistemas
 docs/COMPARATIVO.md Comparativo con CRM de cobranza del mercado e ideas para siguientes versiones
 ```

@@ -38,13 +38,16 @@ def crear_consola(entidades, apps, base):
         SECRET_KEY=hashlib.sha256(f"{base.SECRET_KEY}:consola-del-creador".encode()).hexdigest(),
         SESSION_COOKIE_NAME="crm_creador", SESSION_COOKIE_PATH=ruta + "/", SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict", PERMANENT_SESSION_LIFETIME=30 * 60,
+        SESSION_COOKIE_SECURE=getattr(base, "SESSION_COOKIE_SECURE", False),
         TESTING=getattr(base, "TESTING", False),
     )
     fallos = {}  # ip -> (intentos, desde)
     por_clave = {e["clave"]: e for e in entidades}
 
     def ip():
-        return request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+        # Detrás de proxy, ProxyFix (CRM_DETRAS_DE_PROXY=1) ya pone aquí la IP real; no se lee la
+        # cabecera directamente para que nadie la falsifique y evite el bloqueo.
+        return request.remote_addr or ""
 
     def bloqueado():
         n, desde = fallos.get(ip(), (0, 0))

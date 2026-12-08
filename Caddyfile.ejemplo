@@ -1,0 +1,6 @@
+# Caddy delante del CRM: HTTPS automático para el dominio de cada entidad.
+# Copie como /etc/caddy/Caddyfile, ponga sus dominios y ejecute: sudo systemctl reload caddy
+# Vea docs/DOMINIO_PROPIO.md
+crm.entidad-uno.fin.ec, cobranza.entidad-dos.com, admin.sudominio.com {
+    reverse_proxy 127.0.0.1:8000
+}

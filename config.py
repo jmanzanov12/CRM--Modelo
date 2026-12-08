@@ -47,6 +47,11 @@ class Config:
     # Cierre de sesión por inactividad (minutos).
     PERMANENT_SESSION_LIFETIME = int(os.environ.get("CRM_SESION_MINUTOS", "60")) * 60
 
+    # Con HTTPS (detrás de un proxy), la cookie de sesión solo viaja cifrada.
+    SESSION_COOKIE_SECURE = os.environ.get("CRM_DETRAS_DE_PROXY") == "1" or os.environ.get("CRM_COOKIE_SEGURA") == "1"
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+
     ITEMS_POR_PAGINA = 50
 
     # Correo para alertas (agenda diaria, acuerdos, reasignaciones).

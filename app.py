@@ -24,6 +24,12 @@ else:
     app = create_app()
     aplicacion, APPS = app, {"": app}
 
+if os.environ.get("CRM_DETRAS_DE_PROXY") == "1":
+    # Detrás de Caddy, Nginx o IIS: respeta el dominio y el HTTPS que informa el proxy.
+    from werkzeug.middleware.proxy_fix import ProxyFix
+
+    aplicacion = ProxyFix(aplicacion, x_for=1, x_proto=1, x_host=1)
+
 if __name__ == "__main__":
     from waitress import serve
 
@@ -37,4 +43,5 @@ if __name__ == "__main__":
     if ENTIDADES:
         print(f"  {len(APPS)} entidad(es) configurada(s). Direcciones en la consola del creador.")
     print(f"CRM de Cobranza escuchando en http://localhost:{puerto}")
-    serve(aplicacion, host="0.0.0.0", port=puerto, threads=8)
+    # Con proxy, escuche solo en la propia máquina (CRM_HOST=127.0.0.1) para que nadie salte el proxy.
+    serve(aplicacion, host=os.environ.get("CRM_HOST", "0.0.0.0"), port=puerto, threads=8)
