@@ -100,6 +100,7 @@ class Socio(db.Model):
     direccion = db.Column(db.String(300))
     direccion_trabajo = db.Column(db.String(300))
     agencia = db.Column(db.String(100))
+    ciudad = db.Column(db.String(100), index=True)
     # Fecha en que un usuario registró datos de contacto nuevos. Desde entonces las cargas
     # del core ya no sobrescriben el contacto, para no perder la información conseguida.
     fecha_actualizacion_datos = db.Column(db.DateTime)

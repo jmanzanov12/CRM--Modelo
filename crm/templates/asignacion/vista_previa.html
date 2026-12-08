@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Vista previa de la asignación{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-eye"></i> Vista previa: así quedaría la asignación</h1>
+<p class="text-muted mb-3">Cartera {{ TIPOS_CARTERA[tipo]|lower }} · {{ detalle }}. <strong>Todavía no se ha cambiado nada.</strong></p>
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Casos que se asignan</div><div class="valor">{{ total }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">A su responsable actual</div><div class="valor">{{ del_responsable }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Quedan sin asignar</div><div class="valor">{{ sin_asignar }}</div></div></div></div>
+</div>
+{% if sin_usuario %}<div class="alert alert-warning">{{ sin_usuario }} caso(s) no tienen un usuario posible porque ninguno de los elegidos es de su agencia. Quedan sin asignar; puede repetir con otros usuarios o sin «respetar la agencia».</div>{% endif %}
+<div class="card mb-3"><div class="card-header">Resultado por usuario</div><div class="table-responsive"><table class="table mb-0">
+  <thead><tr><th>Usuario</th><th class="text-end">Socios</th><th class="text-end">Casos</th><th class="text-end">Monto</th><th class="text-end">Promedio por socio</th></tr></thead>
+  <tbody>{% for r in resumen %}<tr class="{{ 'text-muted' if not r.casos }}"><td>{{ r.usuario }}{% if r.nota %}<div class="small">{{ r.nota }}</div>{% endif %}</td><td class="text-end">{{ r.socios }}</td><td class="text-end">{{ r.casos }}</td><td class="text-end">{{ r.monto|dinero }}</td><td class="text-end">{{ r.promedio|dinero }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<details class="mb-3"><summary>Ver los primeros {{ muestra|length }} casos</summary>
+  <table class="table table-sm tabla-compacta mt-2"><thead><tr><th>Socio</th><th>Operación</th><th>Agencia</th><th class="text-end">Saldo</th><th>Para</th></tr></thead>
+  <tbody>{% for o, quien in muestra %}<tr><td>{{ o.socio.nombre }}</td><td>{{ o.numero }}</td><td>{{ o.agencia or '' }}</td><td class="text-end">{{ o.saldo_total|dinero }}</td><td>{{ quien }}</td></tr>{% endfor %}</tbody></table></details>
+<form method="post" action="{{ url_for('asignacion.aplicar', token=token) }}" class="d-flex gap-2">{{ csrf() }}
+  <button class="btn btn-primary btn-lg" data-confirmar="¿Asignar {{ total }} caso(s) como se muestra? Cada usuario recibirá un correo con sus casos."><i class="bi bi-check2-circle"></i> Confirmar y asignar</button>
+  <a class="btn btn-outline-primary btn-lg" href="{{ volver }}">Cambiar opciones</a>
+  <button class="btn btn-outline-secondary btn-lg" name="accion" value="cancelar">Cancelar</button>
+</form>
+{% endblock %}

@@ -43,9 +43,29 @@ Identificación, Crédito, Saldo, Oficina, Días de mora, Tipo de proceso…) o 
   compara con la anterior y clasifica cada operación en *nueva*, *continúa*, *reingresa*, *cambia de
   tipo* o *sale* (se retira).
 - **Carga por usuario:** asigna todo el archivo a una persona y solo retira lo de esa persona.
+- **Dejar sin asignar y decidir yo:** los casos nuevos quedan sin responsable y el sistema abre
+  *Asignar cartera* para que usted elija cómo repartirlos.
+
+**Asignar cartera** (menú *Carga de cartera*), para todo caso sin responsable:
+- **Filtros** (uno o varios): agencia, ciudad (columna *Ciudad* del Excel), producto, días de mora y
+  saldo. Solo se reparte lo filtrado.
+- **Al azar y equilibrado** entre los usuarios que marque (todos, los que reciben ese tipo de cartera o
+  los que elija). Equilibra por número de socios, número de casos o monto; uno es obligatorio y puede
+  combinar varios. Puede respetar la agencia de cada usuario y tomar en cuenta la cartera que ya tiene.
+- **Todo a un solo usuario**, o a un **usuario nuevo** que se crea en ese momento (solo administración).
+- **Socio por socio**, eligiendo el usuario en cada fila.
+- Siempre sale una **vista previa** por usuario (socios, casos, monto y promedio). Nada cambia hasta
+  que confirme. Cada usuario recibe un correo con sus casos.
+
+**Doble asignación:** si un archivo asigna un socio a una persona distinta de la que ya lo tiene, la
+carga se detiene y pregunta por cada socio: *pasar al nuevo responsable*, *mantener a los dos*
+(el segundo queda como corresponsable y ambos lo ven) o *excluir de esta carga* (si fue un error).
+Debe marcar que revisó y autoriza; cada decisión queda en la bitácora. Por la API, sin autorización,
+esos casos se excluyen. El corresponsable se puede quitar desde la ficha.
 
 **Reglas de asignación:**
-- Un socio tiene un solo responsable por tipo de cartera; sus operaciones nuevas van a la misma persona.
+- Un socio tiene un solo responsable por tipo de cartera (salvo doble asignación autorizada); sus
+  operaciones nuevas van a la misma persona.
 - Un caso que ya tenía responsable lo conserva.
 - Los oficiales solo reciben casos de su agencia; abogados y empresas reciben de todas.
 - El reparto es equilibrado según el peso de cada usuario.

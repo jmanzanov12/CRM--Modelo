@@ -42,6 +42,8 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Metas y comparativo** de abogados, empresas, gestores y oficiales. | *Metas y comparativo* |
 | **WhatsApp con modelos** que respeta la norma y registra la gestión. | Botón *WhatsApp* en la ficha |
 | **Seguridad y respaldos**: bitácora de accesos, bloqueo por intentos, respaldo diario automático. **Ayuda** dentro del CRM y atajo de búsqueda (tecla /). | *Bitácora*; `flask --app app respaldar`; *Ayuda* |
+| **Asignar cartera** sin responsable: al azar y equilibrado (socios, casos o monto) entre los usuarios que elija, con filtros por agencia, ciudad, producto, mora o saldo; todo a un usuario, a uno nuevo o socio por socio; con vista previa. | *Asignar cartera*; carga "dejar sin asignar" |
+| **Doble asignación con autorización**: la carga se detiene si un socio ya tiene otro responsable (pasar, mantener a los dos o excluir). | *Cargar Excel* |
 | **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
 | **Integración con cualquier core** por Excel estándar o por API REST con llave (cartera, pagos, gestiones desde otros sistemas, acuerdos, reclamos). | *Integración (API)* y `docs/API.md` |
 | **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |

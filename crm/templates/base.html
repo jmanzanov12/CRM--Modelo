@@ -40,6 +40,7 @@
     {% if current_user.rol in ('admin', 'lider') %}
     <div class="seccion">Carga de cartera</div>
     <li><a class="nav-link {% if ep.startswith('main.cargas') or ep == 'main.detalle_carga' %}active{% endif %}" href="{{ url_for('main.cargas') }}"><i class="bi bi-cloud-upload"></i> Cargar Excel</a></li>
+    <li><a class="nav-link {% if ep.startswith('asignacion.') %}active{% endif %}" href="{{ url_for('asignacion.inicio') }}"><i class="bi bi-diagram-3"></i> Asignar cartera</a></li>
     {% endif %}
     {% if current_user.rol in ('admin', 'jefe_agencia', 'lider') %}
     <div class="seccion">Administración</div>

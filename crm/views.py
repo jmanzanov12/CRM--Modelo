@@ -660,7 +660,8 @@ def cargas():
         archivo = request.files.get("archivo")
         tipo = request.form.get("tipo_cartera")
         retirar = request.form.get("modo", "completa") == "completa"
-        destino_id = request.form.get("usuario_destino", type=int)
+        sin_asignar = request.form.get("usuario_destino") == "pendiente"
+        destino_id = None if sin_asignar else request.form.get("usuario_destino", type=int)
         try:
             if not archivo or not archivo.filename:
                 raise CargaError("Seleccione el archivo Excel.")
@@ -678,12 +679,16 @@ def cargas():
             if conflictos:
                 # Nada se aplica hasta que la administración decida qué hacer con cada socio.
                 archivo.stream.seek(0)
-                token = _guardar_carga_pendiente(archivo, tipo, retirar, destino_id)
+                token = _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar)
                 return render_template("cartera/confirmar_dobles.html", conflictos=conflictos, token=token,
                                        tipo=tipo, archivo=archivo.filename, solo_usuario=solo_usuario,
                                        DECISIONES=DECISIONES_DOBLE, total=len(filas))
             carga = procesar_carga(filas, tipo, current_user, "excel", archivo.filename, retirar=retirar,
-                                   solo_usuario=solo_usuario)
+                                   solo_usuario=solo_usuario, sin_asignar=sin_asignar)
+            if carga.sin_asignar:
+                flash(f"Carga aplicada. {carga.sin_asignar} caso(s) quedaron sin responsable: elija cómo asignarlos.",
+                      "warning")
+                return redirect(url_for("asignacion.inicio", carga=carga.id, tipo=tipo))
             flash("Carga aplicada correctamente.", "success")
             return redirect(url_for("main.detalle_carga", carga_id=carga.id))
         except CargaError as exc:
@@ -707,13 +712,13 @@ def _carpeta_pendientes():
     return carpeta
 
 
-def _guardar_carga_pendiente(archivo, tipo, retirar, destino_id):
+def _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar=False):
     token = secrets.token_hex(16)
     carpeta = _carpeta_pendientes()
     archivo.save(os.path.join(carpeta, f"{token}.xlsx"))
     with open(os.path.join(carpeta, f"{token}.json"), "w", encoding="utf-8") as f:
         json.dump({"tipo": tipo, "retirar": retirar, "destino_id": destino_id, "archivo": archivo.filename,
-                   "usuario_id": current_user.id}, f)
+                   "usuario_id": current_user.id, "sin_asignar": sin_asignar}, f)
     return token
 
 
@@ -754,13 +759,16 @@ def confirmar_carga(token):
                                    tipo=meta["tipo"], archivo=meta["archivo"], solo_usuario=solo_usuario,
                                    DECISIONES=DECISIONES_DOBLE, total=len(filas), elegidas=decisiones)
         carga = procesar_carga(filas, meta["tipo"], current_user, "excel", meta["archivo"], retirar=meta["retirar"],
-                               solo_usuario=solo_usuario, decisiones=decisiones)
+                               solo_usuario=solo_usuario, decisiones=decisiones,
+                               sin_asignar=meta.get("sin_asignar", False))
     except CargaError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
         return redirect(url_for("main.cargas"))
     borrar()
     flash("Carga aplicada con sus decisiones sobre las dobles asignaciones.", "success")
+    if carga.sin_asignar:
+        return redirect(url_for("asignacion.inicio", carga=carga.id, tipo=carga.tipo_cartera))
     return redirect(url_for("main.detalle_carga", carga_id=carga.id))
 
 

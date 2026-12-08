@@ -16,9 +16,10 @@
         <div class="mb-3"><label class="form-label">3. ¿De quién es la cartera?</label>
           <select name="usuario_destino" class="form-select" id="destino">
             <option value="">Masiva: toda la institución (asignación automática)</option>
+            <option value="pendiente">Masiva: dejar sin asignar y decidir yo cómo repartir</option>
             {% for u in usuarios %}<option value="{{ u.id }}">Solo de {{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}
           </select>
-          <div class="form-text">Por usuario: todo el archivo queda asignado a esa persona y solo se retiran operaciones suyas que no vengan.</div></div>
+          <div class="form-text">Sin asignar: al terminar, el sistema le muestra los casos nuevos y le pregunta cómo repartirlos (al azar con parámetros, a un usuario, a un usuario nuevo o socio por socio). Por usuario: todo el archivo queda asignado a esa persona y solo se retiran operaciones suyas que no vengan.</div></div>
         <div class="mb-3"><label class="form-label">4. Modo</label>
           <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="completa" id="mc" checked><label class="form-check-label" for="mc"><strong>Carga completa</strong> (recomendada): el archivo trae toda la cartera vigente. Lo que no venga se marca como <em>retirado</em>.</label></div>
           <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="parcial" id="mp"><label class="form-check-label" for="mp"><strong>Carga parcial</strong>: solo agrega o actualiza; no retira nada.</label></div></div>

@@ -40,7 +40,7 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 - **Docker (recomendado):** `docker compose up -d` levanta el CRM y PostgreSQL. Requisitos mínimos:
   2 vCPU, 4 GB de RAM, 40 GB de disco (más el espacio de documentos).
 - **Sin Docker:** Python 3.12 o superior, `pip install -r requirements.txt`, `python app.py` como
-  servicio (systemd en Linux, NSSM o Programador de tareas en Windows).
+  servicio (systemd en Linux; en Windows, WinSW o NSSM).
 - Publique el puerto 8000 detrás del proxy HTTPS de la institución (Nginx, IIS, Apache, Caddy o el
   balanceador). Con proxy, defina `CRM_DETRAS_DE_PROXY=1` y `CRM_HOST=127.0.0.1`.
 - Cree el administrador con `flask --app app crear-admin --usuario admin`.
@@ -62,6 +62,7 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `CRM_HORA_RESPALDO` | Hora del respaldo diario (por defecto 02:00). |
 | `CRM_DIAS_RESPALDO` | Días que se conservan los respaldos (por defecto 30). |
 | `CRM_CARPETA_RESPALDOS` | Carpeta de respaldos (por defecto `instance/respaldos`). |
+| `CRM_PG_DUMP` | Ruta de `pg_dump` si no está en el PATH (Windows: `C:\Program Files\PostgreSQL\16\bin\pg_dump.exe`). |
 
 ### Actualizaciones
 

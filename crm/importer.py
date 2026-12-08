@@ -51,6 +51,7 @@ COLUMNAS = {
     "telefono": ["telefono", "telefono_domicilio", "telefono_fijo", "fono"],
     "celular": ["celular", "movil", "telefono_celular", "whatsapp"],
     "email": ["email", "correo", "correo_electronico", "mail"],
+    "ciudad": ["ciudad", "canton", "ciudad_domicilio", "localidad", "poblacion"],
     "direccion": ["direccion", "direccion_domicilio", "domicilio"],
     "direccion_trabajo": ["direccion_trabajo", "direccion_laboral", "lugar_trabajo"],
     "garante": ["garante", "nombre_garante", "garantes"],
@@ -63,7 +64,7 @@ COLUMNAS = {
 }
 OBLIGATORIAS = ("cedula", "nombre", "numero_operacion")
 CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total")
-CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo")
+CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo", "ciudad")
 CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal",
                           "tipo_proceso")
 
@@ -148,6 +149,7 @@ class Repartidor:
             .all()
         )
         self.ids = {u.id for u in self.elegibles}
+        self.activos = {i for (i,) in db.session.query(User.id).filter(User.activo.is_(True))}
         conteo = dict(
             db.session.query(Operacion.asignado_a_id, func.count(Operacion.id))
             .filter(Operacion.estado == "activa", Operacion.tipo_cartera == tipo_cartera)
@@ -261,7 +263,7 @@ def texto_decision(conflicto, decision):
 
 
 def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=None, retirar=True,
-                   solo_usuario=None, decisiones=None):
+                   solo_usuario=None, decisiones=None, sin_asignar=False):
     """Aplica una carga de cartera. `filas` es una lista de dicts con columnas estándar.
 
     retirar=False sirve para cargas parciales (solo agrega/actualiza, no retira nada).
@@ -270,6 +272,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
     decisiones={cédula: "reasignar"|"ambos"|"excluir"} resuelve las dobles asignaciones (ver
     dobles_asignaciones). Un socio con doble asignación sin decisión autorizada se EXCLUYE: nunca
     queda con dos responsables ni cambia de responsable sin que la administración lo apruebe.
+    sin_asignar=True deja sin responsable los casos nuevos (salvo que el socio ya tenga uno en este
+    tipo de cartera) para que la administración decida después en "Asignar cartera".
     """
     if tipo_cartera not in ("judicial", "extrajudicial"):
         raise CargaError("El tipo de cartera debe ser 'judicial' o 'extrajudicial'.")
@@ -460,13 +464,20 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                 auditar("doble_asignacion", f"Carga #{carga.id}, socio {cedula}: {texto_decision(conflicto, decision)}",
                         usuario)
             det.mensaje = "Autorizado: " + texto_decision(conflicto, decision)
-        if not forzado:
+        if not forzado and sin_asignar and (resultado in ("nuevo", "cambio_tipo")
+                                             or not repartidor.es_elegible(destino)):
+            destino = _responsable_del_socio(cedula, responsable_socio, repartidor)
+            motivo = "Mismo responsable del socio" if destino else "Queda sin asignar: la administración decide"
+        elif not forzado:
             if resultado == "nuevo":
                 destino = _responsable_del_socio(cedula, responsable_socio, repartidor) or repartidor.elegir(op.agencia)
                 motivo = "Asignación automática (nuevo)"
             elif resultado in ("reingreso", "cambio_tipo") or not repartidor.es_elegible(destino):
                 if not repartidor.es_elegible(destino):
-                    destino = _responsable_del_socio(cedula, responsable_socio, repartidor) or repartidor.elegir(op.agencia)
+                    del_socio = _responsable_del_socio(cedula, responsable_socio, repartidor)
+                    if del_socio == destino and not repartidor.es_elegible(del_socio):
+                        del_socio = None  # el mismo responsable dejó de recibir este tipo de cartera
+                    destino = del_socio or repartidor.elegir(op.agencia)
                 motivo = {
                     "reingreso": "Reingreso a cartera",
                     "cambio_tipo": f"Pasa de {anterior_tipo} a {tipo_cartera}",
@@ -481,7 +492,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         det.asignado_a_id = op.asignado_a_id
         if op.asignado_a_id is None:
             carga.sin_asignar += 1
-            det.mensaje = det.mensaje or "No hay usuarios activos que reciban este tipo de cartera"
+            det.mensaje = det.mensaje or ("Sin asignar: pendiente de su decisión en Asignar cartera" if sin_asignar
+                                          else "No hay usuarios activos que reciban este tipo de cartera")
         contador = CONTADORES[resultado]
         setattr(carga, contador, getattr(carga, contador) + 1)
 
@@ -529,8 +541,10 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
 
 
 def _responsable_del_socio(cedula, responsable_socio, repartidor):
+    # El socio sigue con quien ya lo tiene (aunque la administración se lo haya dado fuera de su tipo
+    # habitual de cartera): así un socio nunca queda repartido entre dos responsables sin autorización.
     actual = responsable_socio.get(cedula)
-    return actual if actual and repartidor.es_elegible(actual) else None
+    return actual if actual and actual in repartidor.activos else None
 
 
 def _convertir(fila):

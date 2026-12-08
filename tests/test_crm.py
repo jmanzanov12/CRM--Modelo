@@ -1350,3 +1350,75 @@ def test_doble_asignacion_pide_autorizacion(app):
                                           "saldo_total": 5, "asignar_a": u.usuario}], "extrajudicial", retirar=False)
         assert carga.excluidos == 1
         assert Op.query.filter_by(numero="OP4").one().asignado_a.usuario == principal
+
+
+def test_asignacion_de_cartera_sin_asignar(app):
+    import re as _re
+    c = app.test_client()
+    login(c, "admin")
+    enc = ("Cédula", "Nombre", "Número de operación", "Agencia", "Ciudad", "Saldo total", "Días mora")
+    filas = [(f"04{i:08d}", f"SOCIO {i}", f"N{i}", "Matriz" if i % 2 else "Norte", "Quito" if i < 6 else "Ibarra",
+              100 * i, i) for i in range(1, 11)]
+    r = c.post("/cargas", data={"tipo_cartera": "extrajudicial", "modo": "parcial", "usuario_destino": "pendiente",
+                                "archivo": (excel(filas, encabezado=enc), "c.xlsx")},
+               content_type="multipart/form-data", follow_redirects=True)
+    html = r.get_data(as_text=True)
+    assert "quedaron sin responsable" in html and "Asignar cartera sin responsable" in html
+    with app.app_context():
+        assert Operacion.query.filter(Operacion.asignado_a_id.isnot(None)).count() == 0
+        ids = {u.usuario: u.id for u in User.query.all()}
+        from crm.models import Socio
+        assert Socio.query.filter_by(ciudad="Ibarra").count() == 5
+    # Filtro por ciudad + al azar entre dos usuarios elegidos, por monto, sin respetar agencia
+    base = {"tipo": "extrajudicial", "ciudad": "Quito"}
+    r = c.post("/asignacion/vista-previa", data={**base, "metodo": "azar", "usuarios": [ids["g1"], ids["ab1"]]},
+               follow_redirects=True)
+    assert "al menos un criterio" in r.get_data(as_text=True)
+    r = c.post("/asignacion/vista-previa", data={**base, "metodo": "azar", "usuarios": [ids["g1"], ids["ab1"]],
+                                                 "criterio": ["monto", "socios"]})
+    html = r.get_data(as_text=True)
+    assert "Todavía no se ha cambiado nada" in html
+    with app.app_context():
+        assert Operacion.query.filter(Operacion.asignado_a_id.isnot(None)).count() == 0
+    token = _re.search(r"/asignacion/aplicar/([0-9a-f]{32})", html).group(1)
+    r = c.post(f"/asignacion/aplicar/{token}", follow_redirects=True)
+    assert "Se asignaron 5 caso(s) a 2 usuario(s)" in r.get_data(as_text=True)
+    with app.app_context():
+        quito = Operacion.query.join(Operacion.socio).filter_by(ciudad="Quito").all()
+        montos = {}
+        for o in quito:
+            montos[o.asignado_a.usuario] = montos.get(o.asignado_a.usuario, 0) + float(o.saldo_total)
+        assert set(montos) == {"g1", "ab1"} and abs(montos["g1"] - montos["ab1"]) <= 300  # 100..500 = 1500
+    # Respetando agencia: g2 es de Norte, solo recibe Norte; los de Matriz quedan sin usuario posible
+    r = c.post("/asignacion/vista-previa", data={"tipo": "extrajudicial", "metodo": "azar", "usuarios": [ids["g2"]],
+                                                 "criterio": "casos", "respetar_agencia": "1"})
+    html = r.get_data(as_text=True)
+    assert "no tienen un usuario posible" in html
+    # Socio por socio
+    with app.app_context():
+        s7 = Operacion.query.filter_by(numero="N7").one().socio_id
+    r = c.post("/asignacion/vista-previa", data={"tipo": "extrajudicial", "metodo": "manual", f"s_{s7}": ids["g2"]})
+    token = _re.search(r"/asignacion/aplicar/([0-9a-f]{32})", r.get_data(as_text=True)).group(1)
+    c.post(f"/asignacion/aplicar/{token}")
+    with app.app_context():
+        assert Operacion.query.filter_by(numero="N7").one().asignado_a.usuario == "g2"
+    # Usuario nuevo con todo lo que queda
+    r = c.post("/asignacion/vista-previa", data={"tipo": "extrajudicial", "metodo": "nuevo", "nuevo_nombre": "Estudio Uno",
+                                                 "nuevo_usuario": "estudio.uno", "nuevo_rol": "empresa"})
+    token = _re.search(r"/asignacion/aplicar/([0-9a-f]{32})", r.get_data(as_text=True)).group(1)
+    r = c.post(f"/asignacion/aplicar/{token}", follow_redirects=True)
+    html = r.get_data(as_text=True)
+    assert "Usuario nuevo estudio.uno: clave temporal" in html and "Se asignaron 4 caso(s)" in html
+    with app.app_context():
+        assert Operacion.query.filter(Operacion.asignado_a_id.is_(None)).count() == 0
+        assert User.query.filter_by(usuario="estudio.uno").one().recibe_cartera == "extrajudicial"
+    # Un caso nuevo de un socio que ya tiene responsable va al mismo, y "todo a un usuario" no se lo quita
+    subir(c, [("0400000001", "SOCIO 1", "N1B", "Matriz", 50, 1)], modo="parcial")
+    with app.app_context():
+        dueno = Operacion.query.filter_by(numero="N1").one().asignado_a_id
+        assert Operacion.query.filter_by(numero="N1B").one().asignado_a_id == dueno
+    # El líder también puede; un gestor no
+    login(c, "g1")
+    assert c.get("/asignacion/").status_code == 403
+    login(c, "sup")
+    assert c.get("/asignacion/").status_code == 200
