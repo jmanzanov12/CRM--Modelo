@@ -23,6 +23,7 @@
   <div class="marca">{% if logo_entidad %}<img src="{{ logo_entidad }}" alt="">{% else %}<i class="bi bi-briefcase-fill me-1"></i>{% endif %} CRM Cobranza<small>{{ institucion }}</small></div>
   <ul class="nav flex-column mt-2">
     <li><a class="nav-link {% if ep == 'main.inicio' %}active{% endif %}" href="{{ url_for('main.inicio') }}"><i class="bi bi-house"></i> Inicio</a></li>
+    <li><a class="nav-link {% if ep.startswith('lideres.mi_lista') %}active{% endif %}" href="{{ url_for('lideres.mi_lista') }}"><i class="bi bi-list-ol"></i> Mi lista de hoy</a></li>
     <li><a class="nav-link {% if ep.startswith('tablero.') %}active{% endif %}" href="{{ url_for('tablero.tablero') }}"><i class="bi bi-speedometer2"></i> Tablero</a></li>
     <li><a class="nav-link {% if ep.startswith('seguimiento.') %}active{% endif %}" href="{{ url_for('seguimiento.lista') }}"><i class="bi bi-clipboard-check"></i> Seguimiento</a></li>
     <li><a class="nav-link {% if ep == 'alertas.lista' %}active{% endif %}" href="{{ url_for('alertas.lista') }}"><i class="bi bi-bell"></i> Alertas
@@ -30,8 +31,11 @@
     <li><a class="nav-link {% if ep == 'main.cartera' %}active{% endif %}" href="{{ url_for('main.cartera') }}"><i class="bi bi-folder2-open"></i> {% if current_user.ve_todo %}Cartera{% else %}Mi cartera{% endif %}</a></li>
     <li><a class="nav-link {% if ep == 'main.gestiones' %}active{% endif %}" href="{{ url_for('main.gestiones') }}"><i class="bi bi-telephone"></i> Gestiones</a></li>
     <li><a class="nav-link {% if ep == 'main.nuevo_socio' %}active{% endif %}" href="{{ url_for('main.nuevo_socio') }}"><i class="bi bi-person-plus"></i> Registrar socio</a></li>
+    <li><a class="nav-link {% if ep == 'lideres.plazos' %}active{% endif %}" href="{{ url_for('lideres.plazos') }}"><i class="bi bi-calendar-event"></i> Plazos y audiencias</a></li>
+    <li><a class="nav-link {% if ep == 'lideres.gastos' %}active{% endif %}" href="{{ url_for('lideres.gastos') }}"><i class="bi bi-receipt"></i> Gastos judiciales</a></li>
     <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
     <li><a class="nav-link {% if ep.startswith('modelos.') %}active{% endif %}" href="{{ url_for('modelos.lista') }}"><i class="bi bi-file-earmark-text"></i> Modelos de documentos</a></li>
+    {% if current_user.rol in ('admin', 'lider', 'jefe_agencia') %}<li><a class="nav-link {% if ep == 'lideres.comparativo' %}active{% endif %}" href="{{ url_for('lideres.comparativo') }}"><i class="bi bi-trophy"></i> Metas y comparativo</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider') %}
     <div class="seccion">Carga de cartera</div>
@@ -54,7 +58,8 @@
     <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
     {% endif %}
   </ul>
-  <a class="nav-link small mt-2 {% if ep == 'movil.instalar' %}active{% endif %}" href="{{ url_for('movil.instalar') }}"><i class="bi bi-phone"></i> Instalar en el celular</a>
+  <a class="nav-link small mt-2 {% if ep == 'ayuda.ver' %}active{% endif %}" href="{{ url_for('ayuda.ver') }}"><i class="bi bi-question-circle"></i> Ayuda</a>
+  <a class="nav-link small {% if ep == 'movil.instalar' %}active{% endif %}" href="{{ url_for('movil.instalar') }}"><i class="bi bi-phone"></i> Instalar en el celular</a>
   <div class="firma mt-auto"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="Ab. José Alberto Manzano Villena"></div>
   <div class="p-3 small border-top border-secondary">
     <div class="fw-semibold">{{ current_user.nombre }}</div>
@@ -70,7 +75,7 @@
       <div class="input-group">
         <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
         <input class="form-control" name="q" value="{{ request.args.get('q', '') if ep == 'main.buscar' else '' }}" id="buscadorGlobal"
-               placeholder="Cédula, nombre, operación o juicio…" autocomplete="off" inputmode="search">
+               placeholder="Cédula, nombre, operación o juicio…  (tecla /)" autocomplete="off" inputmode="search">
         <button class="btn btn-primary">Buscar</button>
       </div>
     </form>
@@ -114,6 +119,15 @@
     document.getElementById('btnInstalarAhora')?.classList.remove('d-none');
   });
   document.getElementById('btnInstalarAhora')?.addEventListener('click', () => avisoInstalar && avisoInstalar.prompt());
+</script>
+<script>
+  // Atajo: «/» enfoca el buscador desde cualquier pantalla (salvo que esté escribiendo)
+  document.addEventListener('keydown', e => {
+    const t = e.target.tagName;
+    if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(t) && !e.target.isContentEditable) {
+      e.preventDefault(); document.getElementById('buscadorGlobal')?.focus();
+    }
+  });
 </script>
 {% block scripts %}{% endblock %}
 </body>

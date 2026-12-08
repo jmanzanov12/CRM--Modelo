@@ -11,7 +11,18 @@ Para abogados, gestores, empresas de cobranza, oficiales de crédito, jefes de a
 **En el celular:** abra la misma dirección y toque *Instalar en el celular* (menú lateral). Queda como
 una aplicación más, con su icono. Sirve en Android y iPhone.
 
-## 2. La pantalla de inicio
+## 2. Mi lista de hoy
+
+Menú **Mi lista de hoy** (o el botón *Empezar mi lista de hoy* en Inicio). Muestra a sus socios
+ordenados por prioridad: cuotas de acuerdos vencidas, audiencias y plazos próximos, promesas
+incumplidas, acciones pendientes, días sin gestión, mora y saldo. Cada socio dice **por qué** está
+arriba.
+
+Toque **Empezar / siguiente socio**: se abre la ficha del socio más urgente. Registre la gestión y toque
+**Siguiente socio**; si no puede atenderlo ahora, **Saltar este socio**. Los que ya gestionó hoy bajan
+al final.
+
+## 3. La pantalla de inicio
 
 Al entrar ve lo urgente del día:
 
@@ -21,9 +32,9 @@ Al entrar ve lo urgente del día:
 
 Cada mañana también le llega por correo su agenda del día.
 
-## 3. Buscar a un socio
+## 4. Buscar a un socio
 
-Use el buscador de arriba con la **cédula, el nombre, el número de operación o el número de juicio**.
+Use el buscador de arriba (o pulse la tecla **/** desde cualquier pantalla) con la **cédula, el nombre, el número de operación o el número de juicio**.
 Se abre la **ficha del socio**, donde está todo en una sola pantalla:
 
 - Datos de contacto (toque el teléfono para llamar o el icono de WhatsApp para escribir).
@@ -31,28 +42,58 @@ Se abre la **ficha del socio**, donde está todo en una sola pantalla:
 - Operaciones, saldos, días de mora y situación judicial.
 - Historial completo de gestiones, acuerdos, pagos y documentos.
 
-## 4. Registrar una gestión
+## 5. Registrar una gestión
 
-En la ficha, a la derecha, está el formulario **Registrar gestión**.
+En la ficha, a la derecha, está el formulario **Registrar gestión**. Arriba marque **Gestión de
+cobranza**, **Avance procesal** o **las dos**: un socio demandado sigue teniendo llamadas, visitas y
+acuerdos mientras avanza el juicio, y ambas cosas se registran en el mismo paso.
 
-**Gestión prejudicial** (llamada, WhatsApp, visita, correo…):
+**Gestión de cobranza** (llamada, WhatsApp, visita, correo…):
 1. Elija la operación y el tipo de gestión.
-2. Elija el resultado (contactado, promesa de pago, no contesta…).
-3. Si hay promesa de pago, ponga el valor y la fecha: el sistema le avisará si no se cumple.
-4. Escriba la observación y, si quiere, la próxima acción con su fecha.
-5. En visitas de campo desde el celular puede adjuntar **foto** y **ubicación GPS**.
+2. Indique **con quién habló**: el socio, el codeudor, el garante, un tercero o nadie.
+3. Elija el resultado (contactado, promesa de pago, no contesta…).
+4. Si hay promesa de pago, ponga el valor y la fecha: el sistema le avisará si no se cumple.
+5. Escriba la observación (puede usar las frases frecuentes) y, si quiere, la próxima acción.
+6. En visitas de campo desde el celular puede adjuntar **foto** y **ubicación GPS**.
 
-**Gestión judicial:**
+**La norma de contacto** (Ley Orgánica de Defensa del Consumidor, art. 49, y norma de datos
+crediticios de 2026) se aplica sola:
+- solo en los días y horas permitidos, sin feriados;
+- una gestión diaria por el mismo medio con el mismo socio;
+- con un tercero (familiar, compañero) no se informa ni se negocia la deuda: solo se deja recado;
+- no se contacta por los medios que el socio pidió no usar (en la ficha: *Cambiar* junto a los datos
+  de contacto).
+
+El formulario le avisa antes de guardar. Si el socio lo llamó o escribió por su cuenta, marque
+*El socio se comunicó por su cuenta*. Si el contacto fue a otra hora, indíquela en *¿El contacto fue a
+otra hora?*.
+
+**Avance procesal:**
 1. Elija el **tipo de proceso** (ejecutivo, monitorio, ordinario, ejecución…).
 2. Elija la **etapa procesal**. Solo aparecen las etapas de ese proceso y las comunes, con su artículo
    del COGEP.
 3. ¿La etapa no está en la lista? Elija **➕ Otra etapa** y escriba el nombre (por ejemplo
    *Copias para citar*). Queda guardada para todos.
-4. Complete número de juicio, juzgado y observación.
+4. Complete número de juicio, juzgado y el detalle de la actuación.
+
+**Plazos y audiencias:** en la ficha, sección *Plazos y audiencias → Agregar*. Para un término
+escriba la fecha de notificación y los días: el sistema calcula el vencimiento en días hábiles (sin
+fines de semana ni feriados). Para una audiencia, la fecha, hora y lugar. Aparecen en *Alertas*, en su
+agenda por correo y en el menú *Plazos y audiencias*. Márquelos como *Cumplido* al terminar.
+
+**Gastos judiciales:** sección *Gastos judiciales → Agregar* (peritajes, copias para citar, citación,
+publicaciones…). Si aún no está pagado, marque *Pendiente de pago* y la fecha límite: el sistema avisa
+3 días antes, en Alertas y por correo.
+
+**Abandono del proceso (COGEP arts. 245 y 246):** al registrar un avance procesal deje marcada la
+casilla *Es un avance procesal útil* cuando el escrito o la diligencia impulsa el proceso. Si un juicio
+pasa **4 meses** sin un avance útil, el sistema envía un correo a usted y a la administración, y otro a
+los **5 meses**, antes de que se cumplan los 6 meses del abandono. También aparece en Alertas y arriba
+en *Mi lista de hoy*.
 
 Las gestiones no se pueden borrar: así queda la trazabilidad completa del caso.
 
-## 5. Acuerdos de pago y actas transaccionales
+## 6. Acuerdos de pago y actas transaccionales
 
 1. En la ficha toque **Nuevo acuerdo / acta**.
 2. Indique la deuda reconocida y, si hay, el **valor condonado** y su motivo.
@@ -67,27 +108,29 @@ Las gestiones no se pueden borrar: así queda la trazabilidad completa del caso.
 
 Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar plan de pagos**.
 
-## 6. Pagos, documentos y correos
+## 7. Pagos, documentos, correos y WhatsApp
 
 - **Registrar pago:** valor, fecha y comprobante. Se descuenta de las cuotas del acuerdo.
 - **Subir documento:** demandas, providencias, comprobantes, fotos. Quedan en la ficha.
 - **Generar documento:** cualquier modelo (acta, notificación, carta) con los datos del caso.
 - **Correo al socio:** elija un modelo preventivo o de cobranza, revise la vista previa y envíe. El
-  envío queda registrado como gestión.
+  envío queda registrado como gestión. Fuera del horario permitido no se envía.
+- **WhatsApp:** elija un modelo, revise el texto y toque *Abrir WhatsApp y registrar*. Se abre
+  WhatsApp con el mensaje listo y la gestión queda registrada. Respeta la misma norma de contacto.
 
-## 7. Socios que no están en la base
+## 8. Socios que no están en la base
 
 Menú **Registrar socio**. Solo la cédula y los nombres son obligatorios. Si no tiene número de
 operación, el sistema pone uno provisional. Cuando el socio llegue en la carga del core, el caso se une
 solo y **no se cambia lo que usted registró ni el acuerdo**. Para completar datos después, use
 *Completar datos* en la ficha.
 
-## 8. Datos nuevos del socio
+## 9. Datos nuevos del socio
 
 Si consigue un teléfono, una dirección o un correo nuevo, toque **Datos nuevos** en la ficha. Queda en
 el historial y las cargas del core no lo borran.
 
-## 9. Reclamos ante la SEPS
+## 10. Reclamos ante la SEPS
 
 Si el socio presentó un reclamo, toque **Registrar reclamo**, adjunte la resolución y califíquelo:
 
@@ -97,29 +140,47 @@ Si el socio presentó un reclamo, toque **Registrar reclamo**, adjunte la resolu
 
 Los acuerdos que nacen de un reclamo quedan marcados.
 
-## 10. Seguimiento y alertas
+## 11. Seguimiento y alertas
 
 - **Seguimiento:** acuerdos con pagos vencidos, pagos de los próximos 7 días, acuerdos vigentes, casos
   sin gestión reciente y casos sin acuerdo. Desde cada lista puede exportar a Excel o enviar un correo
   a todos los socios de la lista.
 - **Alertas:** todo lo que requiere acción hoy.
 
-## 11. Exportar
+## 12. Exportar
 
 Cada lista tiene un **botón verde** para descargar en Excel lo que está viendo, con los filtros que
 aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
 
-## 12. Para líderes y jefes de agencia
+## 13. Para líderes y jefes de agencia
 
 - **Tablero:** recuperación, acuerdos cumplidos e incumplidos, actas, promesas, contactabilidad,
   avances procesales y productividad por usuario. Exportable e imprimible.
 - **Cartera:** filtre por responsable, agencia, saldo que bajó o subió, mora, etapa procesal, y
   reasigne casos uno a uno o en lote.
+- **Metas y comparativo:** abogados, empresas, gestores y oficiales lado a lado (gestiones,
+  contactabilidad, promesas, acuerdos, recuperación, avance de la meta, reclamos y gestiones con
+  observación de la norma). Los líderes fijan las metas del mes ahí mismo.
+- **Gastos judiciales:** peritajes, publicaciones y citaciones de todos los juicios, con los
+  pendientes de pago.
+- **Informe SEPS:** en la ficha del socio, el informe de todas sus gestiones (históricas y actuales)
+  enmarcado en la norma, en Word y Excel, listo para responder a la Superintendencia.
 - **Jefes de agencia:** en *Oficiales* crean y administran a los oficiales de su agencia.
+
+## 14. Ayuda y atajos
+
+- Menú **Ayuda**: estas guías dentro del CRM.
+- Tecla **/**: buscar un socio desde cualquier pantalla.
+- Inicio muestra los **últimos socios abiertos**.
 
 ## Preguntas frecuentes
 
-**Olvidé mi clave.** Pida al administrador de su institución una clave temporal.
+**Olvidé mi clave.** Pida al administrador de su institución una clave temporal. Tras 5 intentos
+fallidos el usuario se bloquea 15 minutos (el administrador puede desbloquearlo).
+
+**El sistema no me deja registrar una llamada.** Está fuera del horario o día permitido, ya hubo una
+gestión por ese medio hoy, o el socio pidió no ser contactado así. Use otro medio o espere al siguiente
+día hábil.
 
 **No veo un caso.** Solo ve los casos asignados a usted. Si debería tenerlo, avise a su líder.
 

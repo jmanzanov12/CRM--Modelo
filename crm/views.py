@@ -3,7 +3,7 @@ import os
 import uuid
 from datetime import datetime, time, timedelta
 
-from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_from_directory,
+from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
 from flask_login import current_user, login_required
 from sqlalchemy import func, or_
@@ -15,9 +15,10 @@ from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
 from .importer import RESULTADOS, CargaError, asignar, leer_excel, leer_plan_excel, procesar_carga
+from .lideres import TIPOS_PLAZO
 from .cumplimiento import INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados, revisar_gestion
 from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
-                     HistorialAsignacion, Operacion, Pago, Socio, User, db)
+                     GastoJudicial, HistorialAsignacion, Operacion, Pago, Plazo, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
 from .reclamos import caso_reservado, exigir_no_reservado
 from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, modificar_plan, registrar_gestion
@@ -145,7 +146,7 @@ def ficha(socio_id):
         documentos=documentos.all(), historial_asig=historial_asig,
         reclamos=Reclamo.query.filter_by(socio_id=socio.id).order_by(Reclamo.cerrado, Reclamo.fecha.desc()).all(),
         reservado=any(caso_reservado(current_user, o) for o in operaciones if o.estado == "activa"),
-        modelos_doc=[m for m in Plantilla.query.filter(Plantilla.activo.is_(True), Plantilla.tipo != "correo")
+        modelos_doc=[m for m in Plantilla.query.filter(Plantilla.activo.is_(True), Plantilla.tipo.notin_(("correo", "whatsapp")))
                      .order_by(Plantilla.tipo, Plantilla.nombre) if any(m.aplica_a(o.tipo_cartera) for o in operaciones)],
         alertas=alertas_de_socio(current_user, socio.id),
         tipos_prejudicial=Catalogo.valores("gestion_prejudicial"), resultados=Catalogo.valores("resultado"),
@@ -154,6 +155,9 @@ def ficha(socio_id):
         usuarios_asignables=_usuarios_asignables() if puede_reasignar(current_user) else [],
         puede_reasignar=puede_reasignar(current_user),
         ultima_gestion=gestiones.first(),
+        plazos=Plazo.query.filter(Plazo.operacion_id.in_(ids or [0])).order_by(Plazo.cumplido, Plazo.vence).all(),
+        gastos=GastoJudicial.query.filter(GastoJudicial.operacion_id.in_(ids or [0])).order_by(GastoJudicial.fecha.desc()).all(),
+        TIPOS_PLAZO=TIPOS_PLAZO, en_lista=request.args.get("lista") == "1", ahora_dt=ahora(),
     )
 
 
@@ -165,7 +169,10 @@ def _operacion_permitida(op_id):
 
 
 def _registrar_consulta(socio):
-    """Bitácora de accesos (LOPDP): quién abrió la ficha del socio. Una vez cada 10 minutos por usuario."""
+    """Bitácora de accesos (LOPDP): quién abrió la ficha del socio. Una vez cada 10 minutos por usuario.
+    También guarda los últimos socios abiertos para volver a ellos desde Inicio."""
+    recientes = [r for r in session.get("recientes", []) if r[0] != socio.id]
+    session["recientes"] = ([[socio.id, socio.nombre[:60]]] + recientes)[:8]
     detalle = f"{socio.cedula} {socio.nombre}"[:500]
     reciente = Auditoria.query.filter(Auditoria.usuario_id == current_user.id, Auditoria.accion == "Consulta de ficha",
                                       Auditoria.detalle == detalle,
@@ -208,53 +215,63 @@ def nueva_gestion():
     if caso_reservado(current_user, op):
         flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
         return redirect(url_for("main.ficha", socio_id=op.socio_id))
-    categoria = request.form.get("categoria", "prejudicial")
-    tipo = request.form.get("tipo") or ("Actuación procesal" if categoria == "judicial" else "")
-    observacion = (request.form.get("observacion") or "").strip()
-    etapa = request.form.get("estado_procesal") or None
+    # Un caso demandado sigue teniendo gestión de cobranza: en el mismo envío se puede registrar la gestión
+    # de cobranza (prejudicial / extrajudicial) y el avance procesal.
+    categorias = [c for c in request.form.getlist("categoria") if c in ("prejudicial", "judicial")] or ["prejudicial"]
+    f = request.form
+    observacion = (f.get("observacion") or "").strip()
+    obs_procesal = (f.get("observacion_procesal") or "").strip()
+    etapa = f.get("estado_procesal") or None
+    comunes = dict(fecha_proxima_accion=a_fecha(f.get("fecha_proxima_accion")),
+                   proxima_accion=(f.get("proxima_accion") or "").strip() or None,
+                   latitud=_coordenada(f.get("latitud"), 90), longitud=_coordenada(f.get("longitud"), 180),
+                   origen="movil" if f.get("movil") == "1" else "web")
+    registradas = []
     try:
-        if not tipo:
-            raise ValueError("Seleccione el tipo de gestión.")
-        if categoria == "judicial":
-            proceso = request.form.get("tipo_proceso")
+        if "judicial" in categorias:
+            proceso = f.get("tipo_proceso")
             if proceso in TIPOS_PROCESO:
                 op.tipo_proceso = proceso
             if etapa == "__nueva__":
-                etapa = _agregar_etapa(request.form.get("nueva_etapa"), proceso if proceso in TIPOS_PROCESO else "comun")
-        if categoria == "judicial" and not etapa:
-            raise ValueError("Seleccione el estado procesal.")
-        if not observacion and not request.form.get("resultado") and categoria != "judicial":
-            raise ValueError("Indique el resultado o una observación.")
-        norma = revisar_gestion(op.socio, tipo, request.form, ahora()) if categoria == "prejudicial" else {}
-        registrar_gestion(
-            op, current_user, categoria=categoria, tipo=tipo,
-            resultado=request.form.get("resultado") or None,
-            estado_procesal=etapa if categoria == "judicial" else None,
-            contacto=(request.form.get("contacto") or "").strip() or None,
-            observacion=observacion,
-            monto_promesa=a_decimal(request.form.get("monto_promesa")),
-            fecha_promesa=a_fecha(request.form.get("fecha_promesa")),
-            fecha_proxima_accion=a_fecha(request.form.get("fecha_proxima_accion")),
-            proxima_accion=(request.form.get("proxima_accion") or "").strip() or None,
-            latitud=_coordenada(request.form.get("latitud"), 90),
-            longitud=_coordenada(request.form.get("longitud"), 180),
-            origen="movil" if request.form.get("movil") == "1" else "web",
-            **norma,
-        )
+                etapa = _agregar_etapa(f.get("nueva_etapa"), proceso if proceso in TIPOS_PROCESO else "comun")
+            if not etapa:
+                raise ValueError("Seleccione el estado procesal.")
+        if "prejudicial" in categorias:
+            tipo = f.get("tipo") or ""
+            if not tipo:
+                raise ValueError("Seleccione el tipo de gestión de cobranza.")
+            if not observacion and not f.get("resultado"):
+                raise ValueError("Indique el resultado o una observación de la gestión de cobranza.")
+            norma = revisar_gestion(op.socio, tipo, f, ahora())
+            registrar_gestion(
+                op, current_user, categoria="prejudicial", tipo=tipo, resultado=f.get("resultado") or None,
+                contacto=(f.get("contacto") or "").strip() or None, observacion=observacion,
+                monto_promesa=a_decimal(f.get("monto_promesa")), fecha_promesa=a_fecha(f.get("fecha_promesa")),
+                **comunes, **norma)
+            registradas.append("gestión de cobranza")
+        if "judicial" in categorias:
+            registrar_gestion(
+                op, current_user, categoria="judicial", tipo="Actuación procesal", estado_procesal=etapa,
+                impulso=(f.getlist("impulso") or ["1"])[-1] == "1",
+                resultado=None if "prejudicial" in categorias else (f.get("resultado") or None),
+                observacion=obs_procesal or ("" if "prejudicial" in categorias else observacion),
+                **(comunes if "prejudicial" not in categorias else {"origen": comunes["origen"]}))
+            registradas.append("avance procesal")
+            if f.get("numero_juicio"):
+                op.numero_juicio = f["numero_juicio"].strip()
+            if f.get("juzgado"):
+                op.juzgado = f["juzgado"].strip()
         foto = request.files.get("foto")
         if foto and foto.filename:
-            _guardar_documento(foto, op.socio_id, op.id, "Fotografía de visita", f"{tipo} · {hoy().strftime('%d/%m/%Y')}")
-        if categoria == "judicial":
-            if request.form.get("numero_juicio"):
-                op.numero_juicio = request.form["numero_juicio"].strip()
-            if request.form.get("juzgado"):
-                op.juzgado = request.form["juzgado"].strip()
+            _guardar_documento(foto, op.socio_id, op.id, "Fotografía de visita",
+                               f"{f.get('tipo') or 'Gestión'} · {hoy().strftime('%d/%m/%Y')}")
         db.session.commit()
-        flash("Gestión registrada.", "success")
+        flash(("Registrado: " + " y ".join(registradas) + ".").replace("Registrado: g", "Registrado: G")
+              .replace("Registrado: a", "Registrado: A"), "success")
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
-    return redirect(url_for("main.ficha", socio_id=op.socio_id) + "#historial")
+    return redirect(url_for("main.ficha", socio_id=op.socio_id, lista=f.get("lista") or None) + "#historial")
 
 
 CAMPOS_CONTACTO = {"celular": "Celular", "telefono": "Teléfono", "email": "Email", "direccion": "Dirección",

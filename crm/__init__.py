@@ -57,6 +57,12 @@ def create_app(config_class=Config):
     from .normativa import bp as normativa_bp
 
     app.register_blueprint(normativa_bp)
+    from .lideres import bp as lideres_bp
+
+    app.register_blueprint(lideres_bp)
+    from .ayuda import bp as ayuda_bp
+
+    app.register_blueprint(ayuda_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero

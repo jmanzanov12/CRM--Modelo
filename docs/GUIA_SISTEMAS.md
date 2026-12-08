@@ -59,6 +59,9 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `CRM_HORA_CORREOS` | Hora de la agenda diaria (por defecto 07:00). |
 | `CRM_SESION_MINUTOS` | Minutos de inactividad antes de cerrar sesión (por defecto 60). |
 | `MAX_UPLOAD_MB` | Tamaño máximo de archivo (por defecto 25). |
+| `CRM_HORA_RESPALDO` | Hora del respaldo diario (por defecto 02:00). |
+| `CRM_DIAS_RESPALDO` | Días que se conservan los respaldos (por defecto 30). |
+| `CRM_CARPETA_RESPALDOS` | Carpeta de respaldos (por defecto `instance/respaldos`). |
 
 ### Actualizaciones
 
@@ -69,7 +72,9 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 
 ### Respaldos
 
-- PostgreSQL: `pg_dump` diario, guardado fuera del servidor.
+- El CRM respalda solo cada día la base (SQLite o PostgreSQL con `pg_dump`) y los documentos en la
+  carpeta de respaldos, y borra los de más de 30 días. Manual: `flask --app app respaldar`.
+- Copie esa carpeta fuera del servidor cada día (otro disco o la nube).
 - Documentos: la carpeta `instance/` (o el volumen `datos_crm` en Docker).
 - Pruebe la restauración al menos una vez al trimestre.
 
@@ -91,7 +96,9 @@ los pagos en cuanto se acrediten.
 
 ## 5. Seguridad
 
-- Claves de usuario guardadas con hash; clave temporal obligatoria de cambiar en el primer ingreso.
+- Claves de usuario guardadas con hash; clave temporal obligatoria de cambiar en el primer ingreso;
+  mínimo 10 caracteres con letras y números; bloqueo de 15 minutos tras 5 intentos fallidos.
+- Bitácora de accesos a datos personales: consultas de fichas, exportaciones e informes.
 - Permisos por rol; cada usuario ve solo su cartera.
 - Protección contra falsificación de formularios (CSRF) y cookies `HttpOnly` y `Secure` con HTTPS.
 - Cierre de sesión por inactividad.

@@ -14,9 +14,13 @@ Para el administrador de la institución. Explica cómo trabaja el CRM por dentr
    - **Recibe cartera:** judicial, extrajudicial, ambas o ninguna.
    - **Peso** (0 a 10): cuántos casos recibe en proporción a los demás.
    - **Correo**, para que le llegue su agenda diaria.
-4. **Listas y catálogos:** revise tipos de gestión, resultados, etapas procesales y tipos de documento.
-5. **Modelos de documentos:** revise o ajuste los modelos de acta, acuerdo y notificación.
-6. **Primera carga de cartera** (ver punto 3).
+4. **Cumplimiento normativo:** confirme el horario y los días permitidos, el máximo de gestiones
+   diarias por medio y los feriados (botón para agregar los nacionales del año). Elija si el sistema
+   **impide** o **advierte con justificación** las gestiones fuera de norma.
+5. **Listas y catálogos:** revise tipos de gestión, resultados, etapas procesales y tipos de documento.
+6. **Modelos de documentos:** revise o ajuste los modelos de acta, acuerdo y notificación.
+7. **Primera carga de cartera** (ver punto 3).
+8. **Metas** del mes de cada abogado, empresa y gestor (en *Metas y comparativo*).
 
 ## 2. Roles
 
@@ -90,14 +94,46 @@ En **Integración (API)** cree una llave para que el core envíe cartera, pagos 
 automática. El área de sistemas tiene el detalle en la *Guía para el área de sistemas* y en
 `docs/API.md`.
 
-## 9. Control
+## 9. Cumplimiento normativo y respuesta a la SEPS
+
+- **Reglas de contacto** (menú *Cumplimiento normativo*): por defecto lunes a viernes de 07:00 a
+  20:00, sin feriados, una gestión diaria por medio y por socio (LODC art. 49). Se aplican a todos los
+  usuarios, también a las empresas externas, en el formulario, en los correos y en WhatsApp. La API
+  registra lo que viene de otros sistemas y marca las observaciones.
+- **Con quién se habló:** cada contacto lo registra. Con terceros no se negocia (norma de datos
+  crediticios SPDP 2026).
+- **Medios que el socio pidió no usar:** se marcan en la ficha y quedan en la bitácora.
+- **Informe SEPS** (ficha del socio, administración y líderes): Word con marco normativo, resumen de
+  cumplimiento, operaciones, responsables en el tiempo, todas las gestiones (de cobranza y judiciales,
+  históricas y actuales) con fecha, hora, medio, con quién, responsable y si cumplió la norma,
+  acuerdos, pagos, reclamos, documentos y espacio de firma. Anexo en Excel.
+- **Bitácora de accesos:** quién abrió cada ficha, quién exportó, quién emitió informes y cambios de
+  configuración, con filtros por socio, acción y usuario (LOPDP).
+- **Seguridad:** bloqueo tras 5 intentos fallidos durante 15 minutos; claves de al menos 10
+  caracteres con letras y números.
+- **Respaldos:** cada día a las 02:00 se respalda la base y los documentos (se guardan 30 días).
+
+## 10. Seguimiento judicial y de líderes
+
+- **Cobranza y juicio a la vez:** un socio demandado puede tener gestiones de cobranza y acuerdos
+  extrajudiciales mientras avanza el juicio; todo queda en el mismo historial y en el informe.
+- **Abandono (COGEP arts. 245-246):** a los 4 y a los 5 meses sin un avance procesal útil, correo al
+  responsable y a los administradores, además de la alerta en pantalla.
+- **Plazos y audiencias:** agenda de todos los juicios, con días hábiles, feriados y alertas.
+- **Gastos judiciales:** peritajes, publicaciones y citaciones; los pendientes de pago avisan 3 días
+  antes de su fecha límite. Exportable por mes.
+- **Mi lista de hoy:** cola priorizada para cada usuario; el líder puede verla por responsable.
+- **Metas y comparativo:** metas mensuales de recuperación, acuerdos y gestiones, con avance y
+  ranking, contactabilidad, reclamos y gestiones con observación de la norma.
+
+## 11. Control
 
 - **Bitácora:** cargas, reasignaciones, cambios de usuarios, acuerdos y configuración, con fecha y
   usuario.
 - **Tablero:** indicadores de recuperación y de gestión, exportables a Excel e imprimibles.
 - **Usuarios inactivos:** al desactivar un usuario, sus casos se reparten entre los demás.
 
-## 10. Buenas prácticas
+## 12. Buenas prácticas
 
 - Haga la carga completa con la misma frecuencia (por ejemplo, cada lunes) para que la comparación sea
   fiel.

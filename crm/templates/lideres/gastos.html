@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Gastos judiciales{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0"><i class="bi bi-receipt"></i> Gastos judiciales</h1>
+  <form class="d-flex gap-2"><input type="month" name="mes" value="{{ mes }}" class="form-control form-control-sm"><button class="btn btn-sm btn-primary">Ver</button>
+    <button class="btn btn-sm btn-success" name="exportar" value="1"><i class="bi bi-file-earmark-excel"></i></button></form>
+</div>
+<p class="text-muted small">Peritajes, publicaciones, citaciones, certificados y demás gastos de los juicios. Se registran en la ficha del socio (sección <em>Gastos judiciales</em>). Los pendientes de pago avisan en Alertas y por correo al responsable y a la administración 3 días antes de su fecha límite.</p>
+<h2 class="h6"><i class="bi bi-hourglass-split"></i> Pendientes de pago ({{ pendientes|length }})</h2>
+<div class="card mb-4"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
+  <thead><tr><th>Pagar hasta</th><th>Socio</th><th>Juicio</th><th>Concepto</th><th class="text-end">Valor</th><th>Responsable</th><th></th></tr></thead>
+  <tbody>{% for g in pendientes %}<tr class="{{ 'table-danger' if g.fecha_limite and g.fecha_limite < h else ('table-warning' if g.fecha_limite and (g.fecha_limite - h).days <= 3) }}">
+    <td class="small">{{ g.fecha_limite|fecha if g.fecha_limite else 'Sin fecha' }}</td>
+    <td class="small"><a href="{{ url_for('main.ficha', socio_id=g.operacion.socio_id) }}#gastos">{{ g.operacion.socio.nombre }}</a></td>
+    <td class="small">{{ g.operacion.numero_juicio or g.operacion.numero }}</td><td class="small">{{ g.concepto }}</td>
+    <td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ g.operacion.asignado_a.nombre if g.operacion.asignado_a else '' }}</td>
+    <td><form method="post" action="{{ url_for('lideres.gasto_pagado', gasto_id=g.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success">Pagado</button></form></td>
+  </tr>{% else %}<tr><td colspan="7" class="text-center text-muted py-3">No hay gastos pendientes.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<h2 class="h6">Gastos registrados en {{ mes }} · Total {{ total|dinero }}</h2>
+<div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Socio</th><th>Operación</th><th>Concepto</th><th class="text-end">Valor</th><th>Estado</th><th>Se cobra al socio</th><th>Registró</th></tr></thead>
+  <tbody>{% for g in del_mes %}<tr><td class="small">{{ g.fecha|fecha }}</td><td class="small"><a href="{{ url_for('main.ficha', socio_id=g.operacion.socio_id) }}#gastos">{{ g.operacion.socio.nombre }}</a></td><td class="small">{{ g.operacion.numero }}</td><td class="small">{{ g.concepto }}</td><td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ 'Pagado' if g.pagado else 'Pendiente' }}</td><td class="small">{{ 'Sí' if g.reembolsable else 'No' }}</td><td class="small">{{ g.usuario.nombre if g.usuario else '' }}</td></tr>
+  {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin gastos en el mes.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

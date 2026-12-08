@@ -632,6 +632,13 @@ Cumplir el acuerdo evita que se reanuden las acciones de cobro.
 Atentamente,
 {{responsable}}
 {{institucion}}"""),
+    ("WhatsApp: recordatorio de cuota", "whatsapp", "todas", None,
+     "Buenos días, {{nombre}}. Le saluda {{responsable}} de {{institucion}}. Le recordamos que su cuota de "
+     "{{proxima_cuota_valor}} vence el {{proxima_cuota_fecha}}. Si ya pagó, por favor omita este mensaje. Gracias."),
+    ("WhatsApp: aviso de valores vencidos", "whatsapp", "extrajudicial", None,
+     "Buenos días, {{nombre}}. Le saluda {{responsable}} de {{institucion}}. Su operación {{operacion}} registra "
+     "{{dias_mora}} días de atraso. Queremos ayudarle a ponerse al día: responda este mensaje o comuníquese al "
+     "{{responsable_telefono}} para conversar sobre opciones de pago. Si ya pagó, por favor omita este mensaje."),
 ]
 
 

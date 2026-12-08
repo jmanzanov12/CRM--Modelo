@@ -8,7 +8,7 @@ Tipos:
   * Nueva asignación     – operación asignada en los últimos 3 días y aún sin gestión.
   * Sin gestión          – operación activa sin gestión en los últimos N días.
 """
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from flask import Blueprint, current_app, g, render_template, url_for
 from flask_login import current_user, login_required
@@ -77,6 +77,40 @@ def calcular_alertas(usuario):
             f"{current_app.jinja_env.filters['dinero'](c.monto)}",
             c.fecha_vencimiento, c.acuerdo.socio, c.acuerdo.operacion,
         ))
+
+    # Plazos y audiencias judiciales: vencidos sin cumplir o que vencen en los próximos 3 días
+    from .models import Plazo
+
+    plazos = Plazo.query.filter(Plazo.cumplido.is_(False), Plazo.operacion_id.in_(db.session.query(visibles.c.id)),
+                                Plazo.vence < datetime.combine(h + timedelta(days=4), time.min)) \
+        .order_by(Plazo.vence).limit(LIMITE)
+    for p in plazos:
+        vencido = p.vence.date() < h
+        alertas.append(_alerta(
+            "plazo", "danger" if vencido or p.vence.date() == h else "warning",
+            ("Plazo vencido: " if vencido else "Audiencia / plazo: ") + p.descripcion,
+            f"{p.vence:%d/%m/%Y %H:%M}" + (f" · {p.lugar}" if p.lugar else ""), p.vence.date(),
+            p.operacion.socio, p.operacion,
+        ))
+
+    # Gastos judiciales (peritajes…) por pagar que vencen en 3 días o ya vencieron
+    from .models import GastoJudicial
+
+    for gj in GastoJudicial.query.filter(GastoJudicial.pagado.is_(False), GastoJudicial.fecha_limite.isnot(None),
+                                         GastoJudicial.fecha_limite <= h + timedelta(days=3),
+                                         GastoJudicial.operacion_id.in_(db.session.query(visibles.c.id))).limit(LIMITE):
+        alertas.append(_alerta("gasto", "danger" if gj.fecha_limite < h else "warning", f"Pago pendiente: {gj.concepto}",
+                               f"{current_app.jinja_env.filters['dinero'](gj.valor)} hasta {gj.fecha_limite:%d/%m/%Y}",
+                               gj.fecha_limite, gj.operacion.socio, gj.operacion))
+
+    # Riesgo de abandono del juicio: 4 o más meses sin avance procesal útil (COGEP arts. 245-246)
+    from .abandono import juicios_sin_impulso
+
+    for op, ultimo, meses, limite in juicios_sin_impulso(operaciones_visibles(usuario, Operacion.query), h)[:LIMITE]:
+        alertas.append(_alerta("abandono", "danger" if meses >= 5 else "warning",
+                               f"Riesgo de abandono: {meses} meses sin avance procesal",
+                               f"Último avance útil {ultimo:%d/%m/%Y}; abandono posible desde {limite:%d/%m/%Y}",
+                               limite, op.socio, op))
 
     nuevas = Operacion.query.filter(
         Operacion.estado == "activa", Operacion.asignado_a_id == usuario.id,

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block titulo %}Mi lista de hoy{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h4 mb-0"><i class="bi bi-list-ol"></i> Mi lista de hoy</h1>
+    <p class="text-muted mb-0">Socios ordenados por prioridad. Pendientes: <strong>{{ pendientes }}</strong> · Gestionados hoy: <strong>{{ hechos }}</strong></p></div>
+  <div class="d-flex gap-2 align-items-center">
+    {% if usuarios %}<form class="d-flex gap-1"><select name="responsable" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">Toda la cartera</option>
+      {% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if responsable == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></form>{% endif %}
+    <a class="btn btn-primary btn-lg" href="{{ url_for('lideres.siguiente', responsable=responsable) }}"><i class="bi bi-play-fill"></i> Empezar / siguiente socio</a>
+  </div>
+</div>
+<div class="alert alert-light border small"><i class="bi bi-info-circle"></i> El puntaje suma: cuota de acuerdo vencida (40), plazo o audiencia próxima (35), promesa incumplida (30), acción pendiente (20), caso nuevo o cuota por vencer (15), días sin gestión (hasta 30), días de mora (hasta 30) y saldo (hasta 20). Pase el cursor por el puntaje para ver el detalle.</div>
+<div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
+  <thead><tr><th>#</th><th>Socio</th><th>Operación</th><th class="text-end">Saldo</th><th class="text-end">Mora</th><th>Por qué ahora</th><th class="text-end">Puntaje</th><th></th></tr></thead>
+  <tbody>{% for f in filas %}<tr class="{{ 'text-muted' if f.gestionado_hoy }}">
+    <td>{{ loop.index }}</td>
+    <td><a href="{{ url_for('main.ficha', socio_id=f.socio.id, lista=1) }}" class="fw-semibold">{{ f.socio.nombre }}</a><div class="small text-muted">{{ f.socio.cedula }}</div></td>
+    <td class="small">{{ f.op.numero }}<div class="text-muted">{{ f.op.tipo_nombre }}{% if f.op.asignado_a %} · {{ f.op.asignado_a.nombre }}{% endif %}</div></td>
+    <td class="text-end small">{{ f.op.saldo_total|dinero }}</td><td class="text-end small">{{ f.op.dias_mora or 0 }}</td>
+    <td class="small">{% for p, m in f.motivos[:3] %}<span class="badge text-bg-light border fw-normal">{{ m }}</span> {% endfor %}</td>
+    <td class="text-end"><span class="badge {{ 'text-bg-danger' if f.puntos >= 80 else ('text-bg-warning' if f.puntos >= 40 else 'text-bg-secondary') }}" title="{% for p, m in f.motivos %}{{ m }}: {{ p }}&#10;{% endfor %}">{{ f.puntos }}</span></td>
+    <td>{% if f.gestionado_hoy %}<span class="badge text-bg-success"><i class="bi bi-check2"></i> Hoy</span>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-4">No tiene socios asignados.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

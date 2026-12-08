@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block titulo %}Metas y comparativo{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0"><i class="bi bi-trophy"></i> Metas y comparativo</h1>
+  <form class="d-flex gap-2"><input type="month" name="mes" value="{{ mes }}" class="form-control form-control-sm"><button class="btn btn-sm btn-primary">Ver</button>
+    <button class="btn btn-sm btn-success" name="exportar" value="1"><i class="bi bi-file-earmark-excel"></i></button></form>
+</div>
+<p class="text-muted small">Abogados, empresas de cobranza, gestores y oficiales lado a lado. Ordenado por avance de la meta de recuperación. Contactabilidad = gestiones en las que se habló con el socio, codeudor o garante. «Observadas» = gestiones con observación de la norma de contacto.</p>
+<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="mes" value="{{ mes }}">
+<div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
+  <thead><tr><th>#</th><th>Responsable</th><th class="text-end">Operaciones</th><th class="text-end">Saldo</th><th class="text-end">Gestiones</th><th class="text-end">Contacto %</th><th class="text-end">Promesas</th><th class="text-end">Acuerdos</th><th class="text-end">Recuperado</th><th style="min-width:8rem">Meta recuperación</th><th style="min-width:6rem">Meta acuerdos</th><th style="min-width:6rem">Meta gestiones</th><th class="text-end">Avance</th><th class="text-end">Reclamos</th><th class="text-end">Observadas</th></tr></thead>
+  <tbody>{% for f in filas %}<tr>
+    <td>{{ loop.index }}</td><td>{{ f.u.nombre }}<div class="small text-muted">{{ f.u.rol_nombre }}</div></td>
+    <td class="text-end">{{ f.cartera }}</td><td class="text-end small">{{ f.saldo|dinero }}</td><td class="text-end">{{ f.gestiones }}{% if f.meta and f.meta.gestiones %}<div class="small text-muted">de {{ f.meta.gestiones }}</div>{% endif %}</td>
+    <td class="text-end">{{ f.contactabilidad }}</td><td class="text-end">{{ f.promesas }}</td><td class="text-end">{{ f.acuerdos }}{% if f.meta and f.meta.acuerdos %}<div class="small text-muted">de {{ f.meta.acuerdos }}</div>{% endif %}</td>
+    <td class="text-end fw-semibold">{{ f.recuperado|dinero }}</td>
+    {% if current_user.rol in ('admin', 'lider') %}
+    <td><input name="rec_{{ f.u.id }}" type="number" step="0.01" min="0" class="form-control form-control-sm" value="{{ f.meta.recuperacion if f.meta and f.meta.recuperacion is not none else '' }}"></td>
+    <td><input name="acu_{{ f.u.id }}" type="number" min="0" class="form-control form-control-sm" value="{{ f.meta.acuerdos if f.meta and f.meta.acuerdos is not none else '' }}"></td>
+    <td><input name="ges_{{ f.u.id }}" type="number" min="0" class="form-control form-control-sm" value="{{ f.meta.gestiones if f.meta and f.meta.gestiones is not none else '' }}"></td>
+    {% else %}<td class="small">{{ f.meta.recuperacion|dinero if f.meta and f.meta.recuperacion else '—' }}</td><td class="small">{{ f.meta.acuerdos if f.meta and f.meta.acuerdos else '—' }}</td><td class="small">{{ f.meta.gestiones if f.meta and f.meta.gestiones else '—' }}</td>{% endif %}
+    <td class="text-end" style="min-width:7rem">{% if f.avance is not none %}<div class="progress" style="height:18px"><div class="progress-bar {{ 'bg-success' if f.avance >= 100 else ('bg-warning' if f.avance >= 60 else 'bg-danger') }}" style="width:{{ [f.avance, 100]|min }}%">{{ f.avance }}%</div></div>{% else %}<span class="text-muted small">Sin meta</span>{% endif %}</td>
+    <td class="text-end">{{ f.reclamos }}</td><td class="text-end">{% if f.observadas %}<span class="badge text-bg-warning">{{ f.observadas }}</span>{% else %}0{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="15" class="text-center text-muted py-4">No hay responsables con cartera.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if current_user.rol in ('admin', 'lider') and filas %}<div class="card-footer bg-white"><button class="btn btn-primary">Guardar metas de {{ mes }}</button></div>{% endif %}
+</div></form>
+{% endblock %}

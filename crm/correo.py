@@ -242,6 +242,12 @@ def enviar_agenda_diaria(fecha=None, forzar=False):
                           _secciones(total, con_responsable=True))
         enviar(destinos, f"Resumen de cobranza {fecha_txt(fecha)}: {len(total['hoy'])} pago(s) hoy, "
                          f"{len(total['vencidas'])} vencido(s)", html, "resumen_admin", clave=clave)
+    try:  # abandono (4 y 5 meses), audiencias, plazos y gastos judiciales pendientes
+        from .abandono import enviar_alertas_judiciales
+
+        enviados += enviar_alertas_judiciales(fecha)
+    except Exception as exc:  # nunca detener la agenda por esto
+        current_app.logger.error(f"Error en las alertas judiciales: {exc}")
     db.session.add(EnvioCorreo(tipo="corrida", clave=f"corrida:{fecha.isoformat()}", estado="enviado",
                                asunto="Ejecución de la agenda diaria",
                                detalle=f"{enviados} enviados, {errores} con error, {sin_correo} sin correo"))

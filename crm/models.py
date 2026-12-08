@@ -60,7 +60,7 @@ class User(UserMixin, db.Model):
     ultimo_ingreso = db.Column(db.DateTime)
     intentos_fallidos = db.Column(db.Integer, default=0)
     bloqueado_hasta = db.Column(db.DateTime)
-    honorario_porcentaje = db.Column(db.Numeric(5, 2))  # % sobre lo recuperado (abogados y empresas)
+    honorario_porcentaje = db.Column(db.Numeric(5, 2))  # sin uso (se dejó para no alterar bases existentes)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -283,6 +283,8 @@ class Gestion(db.Model):
     interlocutor = db.Column(db.String(15))  # ver cumplimiento.INTERLOCUTORES
     fecha_contacto = db.Column(db.DateTime)
     cumplimiento = db.Column(db.String(600))
+    # Gestión judicial que impulsa el proceso (cuenta para el plazo de abandono, COGEP arts. 245-246)
+    impulso = db.Column(db.Boolean)
 
     @property
     def mapa_url(self):
@@ -531,6 +533,7 @@ TIPOS_MODELO = {
     "acuerdo": "Acuerdo de pago",
     "notificacion": "Notificación / carta",
     "correo": "Correo al socio",
+    "whatsapp": "Mensaje de WhatsApp",
 }
 
 
@@ -687,6 +690,8 @@ class GastoJudicial(db.Model):
     valor = db.Column(db.Numeric(14, 2), nullable=False)
     comprobante = db.Column(db.String(100))
     reembolsable = db.Column(db.Boolean, default=True)  # se cobra al socio
+    fecha_limite = db.Column(db.Date, index=True)  # hasta cuándo hay que pagarlo (p. ej. honorarios del perito)
+    pagado = db.Column(db.Boolean, default=True, index=True)
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     creado = db.Column(db.DateTime, default=ahora)
 

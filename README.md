@@ -33,6 +33,15 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Actas con datos propios del caso**: los campos del modelo que no están en la base (antecedentes, controversia, liquidación, estado civil…) se piden al generar; las tablas pegadas desde Excel salen como tablas en Word. Incluye el modelo de acta con procurador judicial. | *Generar documento* |
 | **Datos de la institución** (RUC, domicilio, gerente, procurador, correos, logo) para los documentos. | *Datos de la institución* (administrador) |
 | **Varias entidades** en su propio servidor o en uno compartido, cada una con su base, usuarios, documentos y administrador, sin que una vea la información de la otra ni sepa que existe. Consola privada del creador. | Ver abajo *Trabajar con varias entidades* |
+| **Cumplimiento normativo** (LODC art. 49, norma SPDP 2026, LOPDP): días, horario, feriados y una gestión diaria por medio; con quién se habló; sin negociar con terceros; medios que el socio pidió no usar. Impide o advierte con justificación. | *Cumplimiento normativo* y formulario de gestión |
+| **Informe de gestiones para la SEPS**: Word y Excel con marco normativo, cumplimiento, gestiones históricas y actuales (de cobranza y judiciales), responsables, acuerdos, pagos, reclamos y documentos. | Botón *Informe SEPS* en la ficha |
+| **Gestión de cobranza y avance procesal a la vez** en un socio demandado. | Formulario de gestión |
+| **Alerta de abandono** (COGEP arts. 245-246): correo al responsable y a la administración a los 4 y 5 meses sin avance procesal útil. | Automático; *Alertas* |
+| **Mi lista de hoy**: cola priorizada con puntaje explicado y botón *Siguiente socio*. | Menú *Mi lista de hoy* |
+| **Plazos y audiencias** con días hábiles y feriados, alertas y agenda. **Gastos judiciales** (peritajes, publicaciones) con alerta de pago. | Ficha; menús *Plazos y audiencias* y *Gastos judiciales* |
+| **Metas y comparativo** de abogados, empresas, gestores y oficiales. | *Metas y comparativo* |
+| **WhatsApp con modelos** que respeta la norma y registra la gestión. | Botón *WhatsApp* en la ficha |
+| **Seguridad y respaldos**: bitácora de accesos, bloqueo por intentos, respaldo diario automático. **Ayuda** dentro del CRM y atajo de búsqueda (tecla /). | *Bitácora*; `flask --app app respaldar`; *Ayuda* |
 | **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
 | **Integración con cualquier core** por Excel estándar o por API REST con llave (cartera, pagos, gestiones desde otros sistemas, acuerdos, reclamos). | *Integración (API)* y `docs/API.md` |
 | **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |

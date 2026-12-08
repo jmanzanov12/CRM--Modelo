@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block titulo %}WhatsApp al socio{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-whatsapp text-success"></i> WhatsApp a {{ socio.nombre }}</h1>
+<p class="text-muted">Operación {{ op.numero }} · Celular {{ socio.celular or 'no registrado' }}. Al enviar se abre WhatsApp con el mensaje listo y la gestión queda registrada en el historial.</p>
+{% if problemas %}<div class="alert alert-danger"><i class="bi bi-shield-exclamation"></i> <strong>No se puede enviar ahora</strong> según la norma de contacto: {{ problemas|join(' ') }}</div>{% endif %}
+{% if not numero %}<div class="alert alert-warning">El socio no tiene un celular válido. Regístrelo con <em>Datos nuevos</em> en la ficha.</div>{% endif %}
+<div class="card" style="max-width:720px"><div class="card-body">
+  {% if modelos %}<form class="mb-3 d-flex gap-2"><select name="modelo_id" class="form-select" onchange="this.form.submit()">
+    {% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if modelo and m.id == modelo.id }}>{{ m.nombre }}</option>{% endfor %}</select></form>{% endif %}
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label class="form-label">Mensaje (puede editarlo)</label>
+    <textarea name="texto" class="form-control mb-2" rows="7">{{ texto }}</textarea>
+    <div class="form-text mb-3">Sin amenazas ni presiones (LODC art. 49). Solo al titular: no se envía la deuda a terceros. Los modelos se editan en <em>Modelos de documentos</em> (tipo «Mensaje de WhatsApp»).</div>
+    <button class="btn btn-success" {{ 'disabled' if problemas or not numero }}><i class="bi bi-whatsapp"></i> Abrir WhatsApp y registrar</button>
+    <a class="btn btn-light" href="{{ url_for('main.ficha', socio_id=socio.id) }}">Volver</a>
+  </form>
+</div></div>
+{% endblock %}

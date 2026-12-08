@@ -146,7 +146,7 @@ def aplicar_pago(operacion, monto, fecha=None, referencia=None, origen="manual",
     acuerdo = Acuerdo.query.filter_by(operacion_id=operacion.id, estado="vigente").order_by(Acuerdo.id.desc()).first()
     pago = Pago(operacion_id=operacion.id, socio_id=operacion.socio_id, acuerdo_id=acuerdo.id if acuerdo else None,
                 fecha=fecha, monto=monto, origen=origen, referencia=referencia,
-                usuario_id=usuario.id if usuario else None)
+                usuario_id=usuario.id if usuario else None, responsable_id=operacion.asignado_a_id)
     db.session.add(pago)
     if acuerdo:
         restante = monto

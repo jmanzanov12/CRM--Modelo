@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block titulo %}Ayuda{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap gap-2 mb-3">{% for k, v in disponibles.items() %}
+  <a class="btn btn-sm {{ 'btn-primary' if k == guia else 'btn-outline-primary' }}" href="{{ url_for('ayuda.ver', guia=k) }}">{{ v }}</a>{% endfor %}</div>
+<div class="card"><div class="card-body guia" style="max-width:900px">{{ html }}</div></div>
+<p class="small text-muted mt-3">Atajos: tecla <kbd>/</kbd> para buscar un socio desde cualquier pantalla · <em>Mi lista de hoy → Siguiente socio</em> para trabajar en orden de prioridad.</p>
+{% endblock %}

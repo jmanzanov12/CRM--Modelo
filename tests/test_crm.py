@@ -1,5 +1,5 @@
 """Pruebas automáticas de punta a punta. Ejecutar con:  pytest -q"""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 
 import pytest
@@ -230,11 +230,11 @@ def test_todas_las_pantallas_cargan(app):
     subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1200, 40)])
     for url in ("/", "/alertas", "/cartera", "/cartera?sin_gestion=1&orden=gestion", "/gestiones", "/acuerdos",
                 "/cargas", "/cargas/1", "/admin/usuarios", "/admin/usuarios/nuevo", "/admin/usuarios/1",
-                "/admin/catalogos", "/admin/integracion", "/admin/bitacora", "/mi-clave", "/buscar?q=xyz"):
+                "/admin/catalogos", "/admin/integracion", "/admin/bitacora", "/mi-clave", "/admin/cumplimiento", "/mi-lista", "/plazos", "/gastos", "/comparativo", "/ayuda", "/ayuda/funcionamiento", "/ayuda/sistemas", "/buscar?q=xyz"):
         assert c.get(url).status_code == 200, url
     for usuario in ("g1", "ab1", "jefe", "sup"):
         login(c, usuario)
-        for url in ("/", "/alertas", "/cartera", "/gestiones", "/acuerdos"):
+        for url in ("/", "/alertas", "/cartera", "/gestiones", "/acuerdos", "/mi-lista", "/plazos", "/ayuda"):
             assert c.get(url).status_code == 200, (usuario, url)
 
 
@@ -1100,3 +1100,160 @@ def test_bloqueo_por_intentos_y_respaldo(app, tmp_path, monkeypatch):
     destino = respaldar(app)
     import os
     assert os.path.exists(os.path.join(destino, "crm.db")) and os.path.exists(os.path.join(destino, "documentos.zip"))
+
+
+def test_gestion_de_cobranza_y_avance_procesal_a_la_vez(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPJ2", "Matriz", 5000, 400)], tipo="judicial")
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OPJ2").one()
+        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a.usuario
+    login(c, abogado)
+    r = c.post("/gestion/nueva", data={
+        "operacion_id": op_id, "categoria": ["prejudicial", "judicial"],
+        "tipo": "Llamada telefónica", "interlocutor": "titular", "resultado": "Promesa de pago",
+        "monto_promesa": "300", "fecha_promesa": hoy().isoformat(), "observacion": "Ofrece abonar",
+        "tipo_proceso": "ejecutivo", "estado_procesal": "Copias para citar",
+        "observacion_procesal": "Se pagaron las copias para citar"}, follow_redirects=True)
+    assert "Gestión de cobranza y avance procesal" in r.get_data(as_text=True)
+    with app.app_context():
+        gs = Gestion.query.filter_by(operacion_id=op_id).order_by(Gestion.id).all()
+        assert [(g.categoria, g.tipo) for g in gs] == [("prejudicial", "Llamada telefónica"), ("judicial", "Actuación procesal")]
+        assert gs[0].resultado == "Promesa de pago" and gs[1].observacion == "Se pagaron las copias para citar"
+        op = db.session.get(Operacion, op_id)
+        assert op.estado_procesal == "Copias para citar" and op.tipo_proceso == "ejecutivo"
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Ofrece abonar" in html and "Se pagaron las copias para citar" in html
+
+
+def test_funciones_de_lideres(app):
+    from datetime import date
+
+    from crm.lideres import sumar_dias_habiles
+    from crm.models import Configuracion, GastoJudicial, Meta, Plazo
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPL1", "Matriz", 9000, 400), ("0402222222", "LOPEZ ANA", "OPL2", "Matriz", 100, 5)],
+          tipo="judicial")
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OPL1").one()
+        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a
+        abogado_id, abogado_login = abogado.id, abogado.usuario
+        db.session.merge(Configuracion(clave="cumplimiento_feriados", valor="2026-12-25 Navidad"))
+        db.session.commit()
+        # Viernes 18/12 + 5 días hábiles: 21, 22, 23, 24, (25 feriado), 28
+        assert sumar_dias_habiles(date(2026, 12, 18), 5) == date(2026, 12, 28)
+
+    # Mi lista de hoy: el caso de mayor saldo y mora va primero, con su explicación
+    html = c.get("/mi-lista").get_data(as_text=True)
+    assert html.index("PEREZ JUAN") < html.index("LOPEZ ANA") and "días de mora" in html
+    r = c.get("/mi-lista/siguiente")
+    assert f"/socio/{socio_id}" in r.headers["Location"]
+    r = c.get(f"/mi-lista/siguiente?saltar={socio_id}")
+    assert f"/socio/{socio_id}" not in r.headers["Location"]
+    login(c, abogado_login)
+
+    # Plazo en días hábiles y audiencia; aparecen en alertas
+    c.post(f"/operacion/{op_id}/plazo", data={"tipo": "termino", "descripcion": "Término para contestar",
+                                             "fecha_inicio": "2026-12-18", "dias": "5", "habiles": "1"})
+    c.post(f"/operacion/{op_id}/plazo", data={"tipo": "audiencia", "descripcion": "Audiencia única",
+                                             "vence": (hoy() + timedelta(days=1)).isoformat() + "T09:30", "lugar": "Sala 3"})
+    with app.app_context():
+        plazos = Plazo.query.order_by(Plazo.id).all()
+        assert plazos[0].vence.date() == date(2026, 12, 28) and plazos[1].lugar == "Sala 3"
+    assert "Audiencia única" in c.get("/alertas").get_data(as_text=True)
+    assert "Audiencia única" in c.get("/plazos").get_data(as_text=True)
+    c.post(f"/plazo/{plazos[1].id}/cumplido")
+    with app.app_context():
+        assert db.session.get(Plazo, plazos[1].id).cumplido
+
+    # Gastos judiciales (peritaje pendiente de pago con alerta)
+    c.post(f"/operacion/{op_id}/gasto", data={"concepto": "Peritaje (avalúo)", "valor": "250", "reembolsable": "1",
+                                             "pendiente": "1", "fecha_limite": (hoy() + timedelta(days=2)).isoformat()})
+    assert "Pago pendiente: Peritaje (avalúo)" in c.get("/alertas").get_data(as_text=True)
+    assert "Peritaje (avalúo)" in c.get("/gastos").get_data(as_text=True)
+    with app.app_context():
+        gasto = GastoJudicial.query.one()
+        assert not gasto.pagado
+        gid = gasto.id
+    c.post(f"/gasto/{gid}/pagado")
+    with app.app_context():
+        assert db.session.get(GastoJudicial, gid).pagado
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPL1", "Matriz", 8000, 400), ("0402222222", "LOPEZ ANA", "OPL2", "Matriz", 100, 5)],
+          tipo="judicial")
+
+    # Metas y comparativo
+    c.post("/comparativo", data={"mes": f"{hoy():%Y-%m}", f"rec_{abogado_id}": "2000", f"acu_{abogado_id}": "3"})
+    with app.app_context():
+        assert Meta.query.filter_by(usuario_id=abogado_id).one().recuperacion == 2000
+    html = c.get(f"/comparativo?mes={hoy():%Y-%m}").get_data(as_text=True)
+    assert "50.0%" in html
+    assert c.get(f"/comparativo?mes={hoy():%Y-%m}&exportar=1").status_code == 200
+
+
+def test_whatsapp_con_modelo_respeta_la_norma(app):
+    from crm.documentos import cargar_modelos_base
+    from crm.models import Socio
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPW", "Matriz", 900, 40)])
+    with app.app_context():
+        cargar_modelos_base()
+        op = Operacion.query.filter_by(numero="OPW").one()
+        op.socio.celular = "0991234567"
+        db.session.commit()
+        op_id, socio_id = op.id, op.socio_id
+    html = c.get(f"/operacion/{op_id}/whatsapp").get_data(as_text=True)
+    assert "PEREZ JUAN" in html and "WhatsApp: recordatorio" in html
+    r = c.post(f"/operacion/{op_id}/whatsapp", data={"texto": "Buenos días, le recordamos su cuota."})
+    assert r.headers["Location"].startswith("https://wa.me/593991234567?text=Buenos")
+    with app.app_context():
+        g = Gestion.query.filter_by(socio_id=socio_id).one()
+        assert (g.tipo, g.medio, g.interlocutor) == ("Mensaje de WhatsApp", "mensaje", "titular")
+        db.session.get(Socio, socio_id).no_contactar = "mensaje"
+        db.session.commit()
+    r = c.post(f"/operacion/{op_id}/whatsapp", data={"texto": "Otro"}, follow_redirects=True)
+    assert "No se puede enviar ahora" in r.get_data(as_text=True)
+
+
+def test_alerta_de_abandono_a_los_4_y_5_meses(app):
+    from crm.abandono import enviar_alertas_judiciales, juicios_sin_impulso, sumar_meses
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPA", "Matriz", 5000, 400)], tipo="judicial")
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OPA").one()
+        op.numero_juicio = "17230-2026-00001"
+        admin = User.query.filter_by(usuario="admin").one()
+        admin.email = "admin@coop.test"
+        op.asignado_a.email = "abogado@coop.test"
+        hace = hoy() - timedelta(days=125)  # algo más de 4 meses
+        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
+                               tipo="Actuación procesal", estado_procesal="Citado", impulso=True,
+                               fecha=datetime.combine(hace, datetime.min.time())))
+        # Una gestión que NO impulsa el proceso no reinicia el conteo
+        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
+                               tipo="Actuación procesal", estado_procesal="Copias para citar", impulso=False,
+                               fecha=datetime.combine(hoy() - timedelta(days=10), datetime.min.time())))
+        db.session.commit()
+        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a.usuario
+        riesgo = juicios_sin_impulso()
+        assert len(riesgo) == 1 and riesgo[0][2] == 4 and riesgo[0][3] == sumar_meses(hace, 6)
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales()
+        enviar_alertas_judiciales()  # no se repite
+        avisos = [m for m in app.extensions["correos_enviados"] if "abandono" in m["asunto"]]
+        assert len(avisos) == 1 and set(avisos[0]["para"]) == {"abogado@coop.test", "admin@coop.test"}
+        assert "COGEP arts. 245 y 246" in avisos[0]["html"]
+    assert "Riesgo de abandono: 4 meses" in c.get("/alertas").get_data(as_text=True)
+    # Un avance útil reinicia el conteo
+    login(c, abogado)
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "estado_procesal": "Citado",
+                                   "impulso": ["0", "1"], "observacion_procesal": "Escrito de impulso"})
+    with app.app_context():
+        assert juicios_sin_impulso() == []

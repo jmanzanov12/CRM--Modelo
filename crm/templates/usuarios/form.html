@@ -17,9 +17,6 @@
     <div class="form-text">Por defecto: abogados judicial; empresas, gestores y oficiales extrajudicial.</div></div>
   <div class="col-md-4"><label class="form-label">Peso de asignación (0 a 10)</label><input name="peso_asignacion" type="number" min="0" max="10" class="form-control" value="{{ val('peso_asignacion', 1) }}">
     <div class="form-text">2 recibe el doble que 1. 0 = no recibe nuevas.</div></div>
-  {% if current_user.rol == 'admin' %}<div class="col-md-4"><label class="form-label">Honorario o comisión (% de lo recuperado)</label>
-    <input name="honorario_porcentaje" type="number" step="0.01" min="0" max="100" class="form-control" value="{{ val('honorario_porcentaje', '') }}">
-    <div class="form-text">Para la liquidación mensual de honorarios. Vacío = no aplica.</div></div>{% endif %}
   {% if u %}
   {% if u.bloqueado_hasta %}<div class="col-12"><div class="alert alert-warning py-2 mb-0"><div class="form-check"><input class="form-check-input" type="checkbox" name="desbloquear" value="1" id="desb">
     <label class="form-check-label" for="desb">Usuario bloqueado por intentos fallidos hasta {{ u.bloqueado_hasta.strftime('%d/%m/%Y %H:%M') }}. Desbloquear ahora</label></div></div></div>{% endif %}
