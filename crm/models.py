@@ -97,6 +97,9 @@ class Socio(db.Model):
     direccion = db.Column(db.String(300))
     direccion_trabajo = db.Column(db.String(300))
     agencia = db.Column(db.String(100))
+    # Fecha en que un usuario registró datos de contacto nuevos. Desde entonces las cargas
+    # del core ya no sobrescriben el contacto, para no perder la información conseguida.
+    fecha_actualizacion_datos = db.Column(db.DateTime)
     creado = db.Column(db.DateTime, default=ahora)
     actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
 
@@ -126,6 +129,9 @@ class Operacion(db.Model):
     saldo_vencido = db.Column(db.Numeric(14, 2), default=0)
     saldo_total = db.Column(db.Numeric(14, 2), default=0)
     dias_mora = db.Column(db.Integer, default=0)
+    # Valores de la carga anterior: permiten ver si el socio pagó (bajó el saldo) o empeoró.
+    saldo_anterior = db.Column(db.Numeric(14, 2))
+    dias_mora_anterior = db.Column(db.Integer)
     cuotas_vencidas = db.Column(db.Integer)
     fecha_concesion = db.Column(db.Date)
     fecha_vencimiento = db.Column(db.Date)
@@ -152,6 +158,13 @@ class Operacion(db.Model):
     def tipo_nombre(self):
         return TIPOS_CARTERA.get(self.tipo_cartera, self.tipo_cartera)
 
+    @property
+    def variacion_saldo(self):
+        """Negativo = el saldo bajó desde la carga anterior (pagó)."""
+        if self.saldo_anterior is None or self.saldo_total is None:
+            return None
+        return self.saldo_total - self.saldo_anterior
+
 
 class Carga(db.Model):
     """Cada vez que se sube un Excel de cartera (o llega por API)."""
@@ -171,15 +184,26 @@ class Carga(db.Model):
     retirados = db.Column(db.Integer, default=0)
     errores = db.Column(db.Integer, default=0)
     sin_asignar = db.Column(db.Integer, default=0)
+    modo = db.Column(db.String(15), default="completa")  # completa | parcial | usuario
+    usuario_destino_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))  # carga por usuario
+    saldo_total = db.Column(db.Numeric(16, 2), default=0)  # saldo de las operaciones cargadas
+    saldo_reducido = db.Column(db.Numeric(16, 2), default=0)  # bajas de saldo en operaciones que continúan
+    saldo_retirado = db.Column(db.Numeric(16, 2), default=0)  # saldo de las operaciones que salieron
 
-    usuario = db.relationship("User")
+    usuario = db.relationship("User", foreign_keys=[usuario_id])
+    usuario_destino = db.relationship("User", foreign_keys=[usuario_destino_id])
     detalles = db.relationship("CargaDetalle", back_populates="carga", lazy="dynamic")
+
+    @property
+    def modo_nombre(self):
+        return {"completa": "Completa", "parcial": "Parcial", "usuario": "Por usuario"}.get(self.modo, self.modo)
 
 
 class CargaDetalle(db.Model):
     __tablename__ = "cargas_detalle"
     id = db.Column(db.Integer, primary_key=True)
     carga_id = db.Column(db.Integer, db.ForeignKey("cargas.id"), index=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)
     fila = db.Column(db.Integer)
     numero_operacion = db.Column(db.String(50))
     cedula = db.Column(db.String(20))
@@ -187,8 +211,14 @@ class CargaDetalle(db.Model):
     resultado = db.Column(db.String(20))  # nuevo | continua | reingreso | cambio_tipo | retirado | error
     asignado_a_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     mensaje = db.Column(db.String(300))
+    # Foto de la operación en esta carga (base de los indicadores de recuperación).
+    saldo_total = db.Column(db.Numeric(14, 2))
+    saldo_anterior = db.Column(db.Numeric(14, 2))
+    dias_mora = db.Column(db.Integer)
+    dias_mora_anterior = db.Column(db.Integer)
 
     carga = db.relationship("Carga", back_populates="detalles")
+    operacion = db.relationship("Operacion")
     asignado_a = db.relationship("User")
 
 

@@ -274,3 +274,75 @@ def test_desactivar_usuario_redistribuye(app):
         assert Operacion.query.one().asignado_a.usuario == "g2"
     c.get("/salir")
     assert c.post("/ingresar", data={"usuario": "g1", "clave": "clave12345"}).status_code == 200  # no entra
+
+
+def test_variacion_saldo_y_carga_por_usuario(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1000, 40),
+              ("0402222222", "LOPEZ ANA", "OP2", "Matriz", 500, 10)])
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 700, 70)])  # OP1 bajó 300, OP2 salió
+    with app.app_context():
+        op1 = Operacion.query.filter_by(numero="OP1").one()
+        assert float(op1.saldo_anterior) == 1000 and float(op1.variacion_saldo) == -300
+        from crm.models import Carga
+        ult = Carga.query.order_by(Carga.id.desc()).first()
+        assert float(ult.saldo_reducido) == 300 and float(ult.saldo_retirado) == 500
+    html = c.get("/cartera?variacion=bajo").get_data(as_text=True)
+    assert "PEREZ JUAN" in html
+    html = c.get("/cartera?variacion=subio").get_data(as_text=True)
+    assert "PEREZ JUAN" not in html
+    # Carga por usuario: todo a g2 y solo retira lo de g2
+    with app.app_context():
+        g2 = User.query.filter_by(usuario="g2").one().id
+    r = c.post("/cargas", data={"tipo_cartera": "extrajudicial", "modo": "completa", "usuario_destino": g2,
+                                "archivo": (excel([("0403333333", "MORA LUIS", "OP9", "Matriz", 50, 3)]), "u.xlsx")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "Carga aplicada" in r.get_data(as_text=True)
+    with app.app_context():
+        assert Operacion.query.filter_by(numero="OP9").one().asignado_a.usuario == "g2"
+        assert Operacion.query.filter_by(numero="OP1").one().estado == "activa"  # de g1, no se retira
+
+
+def test_tablero_e_historicos(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1000, 40)])
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+                                   "resultado": "Promesa de pago", "monto_promesa": "100",
+                                   "fecha_promesa": hoy().isoformat(), "observacion": "x"})
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acta", "monto_total": "600",
+                                   "cuota_inicial": "0", "numero_cuotas": "3"})
+    c.post(f"/socio/{socio_id}/datos", data={"celular": "0999999999", "fuente": "visita"})
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 800, 40)])
+    r = c.get("/tablero")
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Tablero de indicadores" in html
+    assert c.get("/tablero?seccion=gestion&tipo=extrajudicial").status_code == 200
+    with app.app_context():
+        from crm.tablero import _filtros, indicadores
+        with app.test_request_context("/tablero"):
+            from flask_login import login_user
+            login_user(User.query.filter_by(usuario="admin").one())
+            d = indicadores(_filtros())
+    assert float(d["reduccion"]) == 200 and d["promesas"] == 1 and d["promesas_cumplidas"] == 1
+    assert d["actas"] == 1 and d["socios_datos_nuevos"] == 1 and d["casos_con_acuerdo"] == 1
+    for url in ("/tablero/exportar", f"/socio/{socio_id}/exportar", "/historico/exportar",
+                "/historico/exportar?todo=1"):
+        r = c.get(url)
+        assert r.status_code == 200, url
+        wb = load_workbook(BytesIO(r.data))
+        assert len(wb.sheetnames) >= 1
+    wb = load_workbook(BytesIO(c.get(f"/socio/{socio_id}/exportar").data))
+    assert {"Socios", "Operaciones", "Gestiones", "Acuerdos y actas", "Cuotas", "Pagos"} <= set(wb.sheetnames)
+    assert wb["Gestiones"].max_row >= 3
+    # Los datos conseguidos no se pisan con la siguiente carga del core
+    with app.app_context():
+        from crm.models import Socio
+        assert db.session.get(Socio, socio_id).celular == "0999999999"
+    login(c, "g2")
+    assert c.get(f"/socio/{socio_id}/exportar").status_code == 403
+    assert c.get("/tablero").status_code == 200

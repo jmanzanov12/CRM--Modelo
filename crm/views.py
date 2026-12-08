@@ -17,8 +17,8 @@ from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, 
 from .importer import RESULTADOS, CargaError, asignar, leer_excel, procesar_carga
 from .models import (TIPOS_CARTERA, Acuerdo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      HistorialAsignacion, Operacion, Pago, Socio, User, db)
-from .servicios import aplicar_pago, crear_acuerdo, registrar_gestion
-from .utils import a_decimal, a_fecha, auditar, hoy, limpiar_cedula
+from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, registrar_gestion
+from .utils import a_decimal, a_fecha, ahora, auditar, hoy, limpiar_cedula
 
 bp = Blueprint("main", __name__)
 
@@ -193,6 +193,39 @@ def nueva_gestion():
     return redirect(url_for("main.ficha", socio_id=op.socio_id) + "#historial")
 
 
+CAMPOS_CONTACTO = {"celular": "Celular", "telefono": "Teléfono", "email": "Email", "direccion": "Dirección",
+                   "direccion_trabajo": "Dirección de trabajo"}
+
+
+@bp.route("/socio/<int:socio_id>/datos", methods=["POST"])
+@login_required
+def actualizar_datos(socio_id):
+    """Registra información nueva del socio (teléfono, dirección…) y deja constancia en el historial."""
+    socio = db.get_or_404(Socio, socio_id)
+    if not puede_ver_socio(current_user, socio):
+        abort(403)
+    cambios = []
+    for campo, etiqueta in CAMPOS_CONTACTO.items():
+        nuevo = (request.form.get(campo) or "").strip()
+        anterior = getattr(socio, campo) or ""
+        if nuevo and nuevo != anterior:
+            cambios.append(f"{etiqueta}: {anterior or '(vacío)'} → {nuevo}")
+            setattr(socio, campo, nuevo)
+    if not cambios:
+        flash("No hubo cambios en los datos de contacto.", "info")
+        return redirect(url_for("main.ficha", socio_id=socio.id))
+    socio.fecha_actualizacion_datos = ahora()
+    op = operaciones_visibles(current_user, socio.operaciones.filter_by(estado="activa")).first() \
+        or socio.operaciones.first()
+    fuente = (request.form.get("fuente") or "").strip()
+    registrar_gestion(op, current_user, categoria="prejudicial", tipo=TIPO_ACTUALIZACION_DATOS,
+                      resultado="Información nueva",
+                      observacion="\n".join(cambios) + (f"\nFuente: {fuente}" if fuente else ""))
+    db.session.commit()
+    flash("Datos del socio actualizados y registrados en el historial.", "success")
+    return redirect(url_for("main.ficha", socio_id=socio.id) + "#historial")
+
+
 @bp.route("/acuerdo/nuevo", methods=["POST"])
 @login_required
 def nuevo_acuerdo():
@@ -361,9 +394,27 @@ def _filtrar_cartera():
     if f.get("q"):
         patron = f"%{f['q'].strip()}%"
         q = q.filter(or_(Socio.cedula.like(patron), Socio.nombre.ilike(patron), Operacion.numero.ilike(patron)))
+    # Comparación con la carga anterior: ¿pagó (bajó el saldo), empeoró o sigue igual?
+    variacion = f.get("variacion")
+    if variacion == "bajo":
+        q = q.filter(Operacion.saldo_total < Operacion.saldo_anterior)
+    elif variacion == "subio":
+        q = q.filter(Operacion.saldo_total > Operacion.saldo_anterior)
+    elif variacion == "igual":
+        q = q.filter(Operacion.saldo_total == Operacion.saldo_anterior)
+    elif variacion == "mas_mora":
+        q = q.filter(Operacion.dias_mora > Operacion.dias_mora_anterior)
+    if f.get("nuevas"):
+        ultima = db.session.query(func.max(Carga.fecha)).scalar()
+        if ultima:
+            q = q.filter(Operacion.fecha_asignacion >= ultima - timedelta(minutes=1))
+    if f.get("acuerdo") in ("con", "sin"):
+        con = db.session.query(Acuerdo.operacion_id).filter(Acuerdo.estado == "vigente")
+        q = q.filter(Operacion.id.in_(con) if f["acuerdo"] == "con" else ~Operacion.id.in_(con))
     orden = {
         "mora": Operacion.dias_mora.desc(), "saldo": Operacion.saldo_total.desc(), "nombre": Socio.nombre,
         "gestion": Operacion.ultima_gestion.asc().nullsfirst(),
+        "variacion": (Operacion.saldo_total - Operacion.saldo_anterior).asc(),
     }.get(f.get("orden"), Operacion.dias_mora.desc())
     return q.order_by(orden, Operacion.id)
 
@@ -392,14 +443,16 @@ def exportar_cartera():
         s = op.socio
         filas.append([
             s.cedula, s.nombre, op.numero, op.tipo_nombre, op.producto, op.agencia, op.monto_original,
-            op.saldo_capital, op.saldo_vencido, op.saldo_total, op.dias_mora, op.estado, op.numero_juicio,
+            op.saldo_capital, op.saldo_vencido, op.saldo_total, op.saldo_anterior, op.variacion_saldo, op.dias_mora,
+            op.dias_mora_anterior, op.estado, op.numero_juicio,
             op.juzgado, op.estado_procesal, op.asignado_a.nombre if op.asignado_a else "",
             op.asignado_a.rol_nombre if op.asignado_a else "", op.fecha_asignacion, op.ultima_gestion,
             "Sí" if s.id in con_acuerdo else "No", s.celular, s.telefono, s.email, s.direccion,
         ])
     return exportar.excel("cartera", "Cartera", [
         "Cédula", "Nombre", "Operación", "Tipo cartera", "Producto", "Agencia", "Monto original", "Saldo capital",
-        "Saldo vencido", "Saldo total", "Días mora", "Estado", "N° juicio", "Juzgado", "Estado procesal",
+        "Saldo vencido", "Saldo total", "Saldo carga anterior", "Variación saldo", "Días mora",
+        "Días mora carga anterior", "Estado", "N° juicio", "Juzgado", "Estado procesal",
         "Responsable", "Rol responsable", "Fecha asignación", "Última gestión", "Acuerdo vigente", "Celular",
         "Teléfono", "Email", "Dirección",
     ], filas)
@@ -417,6 +470,7 @@ def cargas():
         archivo = request.files.get("archivo")
         tipo = request.form.get("tipo_cartera")
         retirar = request.form.get("modo", "completa") == "completa"
+        destino_id = request.form.get("usuario_destino", type=int)
         try:
             if not archivo or not archivo.filename:
                 raise CargaError("Seleccione el archivo Excel.")
@@ -424,8 +478,14 @@ def cargas():
                 raise CargaError("El archivo debe ser Excel (.xlsx). Si es .xls, ábralo y guárdelo como .xlsx.")
             if tipo not in TIPOS_CARTERA:
                 raise CargaError("Seleccione el tipo de cartera.")
+            solo_usuario = None
+            if destino_id:
+                solo_usuario = db.session.get(User, destino_id)
+                if not solo_usuario or not solo_usuario.activo:
+                    raise CargaError("El usuario elegido no existe o está inactivo.")
             filas = leer_excel(archivo)
-            carga = procesar_carga(filas, tipo, current_user, "excel", archivo.filename, retirar=retirar)
+            carga = procesar_carga(filas, tipo, current_user, "excel", archivo.filename, retirar=retirar,
+                                   solo_usuario=solo_usuario)
             flash("Carga aplicada correctamente.", "success")
             return redirect(url_for("main.detalle_carga", carga_id=carga.id))
         except CargaError as exc:
@@ -434,7 +494,8 @@ def cargas():
     historial = Carga.query.order_by(Carga.fecha.desc()).limit(50).all()
     receptores = {t: User.query.filter(User.activo.is_(True), User.recibe_cartera.in_([t, "ambas"]),
                                        User.peso_asignacion > 0).count() for t in TIPOS_CARTERA}
-    return render_template("cartera/cargas.html", historial=historial, receptores=receptores)
+    return render_template("cartera/cargas.html", historial=historial, receptores=receptores,
+                           usuarios=_usuarios_asignables())
 
 
 @bp.route("/cargas/plantilla")

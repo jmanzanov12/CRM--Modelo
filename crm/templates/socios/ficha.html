@@ -10,6 +10,14 @@
     <div>
       <h2>{{ socio.nombre }}</h2>
       <div class="text-muted">C.I. <strong class="text-body">{{ socio.cedula }}</strong>{% if socio.agencia %} · Agencia {{ socio.agencia }}{% endif %}</div>
+      <div class="mt-2 d-flex flex-wrap gap-2">
+        {% set juicios = activas|selectattr('tipo_cartera', 'equalto', 'judicial')|list %}
+        {% if juicios %}{% for j in juicios %}<span class="badge bg-danger-subtle text-danger-emphasis fs-6 fw-normal"><i class="bi bi-bank"></i> En juicio{% if j.numero_juicio %} {{ j.numero_juicio }}{% endif %} · Etapa: <strong>{{ j.estado_procesal or 'sin registrar' }}</strong></span>{% endfor %}
+        {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-bank"></i> Sin juicio</span>{% endif %}
+        {% if acuerdo_vigente %}<span class="badge bg-success-subtle text-success-emphasis fs-6 fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>
+        {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-file-earmark"></i> Sin acuerdo</span>{% endif %}
+        {% if socio.fecha_actualizacion_datos %}<span class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal"><i class="bi bi-person-check"></i> Datos actualizados {{ socio.fecha_actualizacion_datos|fecha }}</span>{% endif %}
+      </div>
       <div class="mt-2 d-flex flex-wrap gap-3 small">
         {% if socio.celular %}{% set cel = socio.celular|replace(' ', '')|replace('-', '') %}
           <span><i class="bi bi-phone"></i> <a href="tel:{{ cel }}">{{ socio.celular }}</a>
@@ -25,6 +33,8 @@
       <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo"><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
       <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
+      <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
+      <a class="btn btn-outline-success" href="{{ url_for('tablero.exportar_socio', socio_id=socio.id) }}" title="Descargar todo el histórico del socio en Excel"><i class="bi bi-file-earmark-excel"></i> Histórico</a>
       <button class="btn btn-outline-secondary" onclick="window.print()" title="Imprimir ficha"><i class="bi bi-printer"></i></button>
     </div>
   </div>
@@ -66,7 +76,8 @@
             <td><strong>{{ op.numero }}</strong><div class="small text-muted">{{ op.producto or '' }}{% if op.agencia %} · {{ op.agencia }}{% endif %}</div>
               {% if op.estado != 'activa' %}<span class="badge bg-secondary">Retirada {{ op.fecha_retiro|fecha }}</span>{% endif %}</td>
             <td>{{ badge_tipo(op.tipo_cartera) }}</td>
-            <td class="text-end">{{ op.saldo_total|dinero }}<div class="small text-muted">Capital {{ op.saldo_capital|dinero }}</div></td>
+            <td class="text-end">{{ op.saldo_total|dinero }}<div class="small text-muted">Capital {{ op.saldo_capital|dinero }}</div>
+              {% set v = op.variacion_saldo %}{% if v is not none and v != 0 %}<div class="small {{ 'text-success' if v < 0 else 'text-danger' }}"><i class="bi bi-arrow-{{ 'down' if v < 0 else 'up' }}"></i> {{ (v if v > 0 else -v)|dinero }} vs. carga anterior</div>{% endif %}</td>
             <td>{{ mora(op.dias_mora) }}</td>
             <td class="small">{% if op.numero_juicio or op.estado_procesal %}
               <div><strong>{{ op.estado_procesal or 'Sin estado' }}</strong>{% if op.fecha_estado_procesal %} ({{ op.fecha_estado_procesal|fecha }}){% endif %}</div>
@@ -251,6 +262,24 @@
     {% endif %}
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Guardar acuerdo</button></div>
+  </form>
+</div></div></div>
+
+<div class="modal fade" id="modalDatos" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.actualizar_datos', socio_id=socio.id) }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Información nueva del socio</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted">Escriba solo lo que cambió. Queda registrado en el historial y las próximas cargas del core no lo sobrescriben.</p>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label">Celular</label><input name="celular" class="form-control" placeholder="{{ socio.celular or '' }}"></div>
+      <div class="col-6"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" placeholder="{{ socio.telefono or '' }}"></div>
+      <div class="col-12"><label class="form-label">Email</label><input name="email" type="email" class="form-control" placeholder="{{ socio.email or '' }}"></div>
+      <div class="col-12"><label class="form-label">Dirección domicilio</label><input name="direccion" class="form-control" placeholder="{{ socio.direccion or '' }}"></div>
+      <div class="col-12"><label class="form-label">Dirección trabajo</label><input name="direccion_trabajo" class="form-control" placeholder="{{ socio.direccion_trabajo or '' }}"></div>
+      <div class="col-12"><label class="form-label">¿Cómo se obtuvo?</label><input name="fuente" class="form-control" placeholder="Ej.: visita, garante, consulta en buró"></div>
+    </div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Guardar</button></div>
   </form>
 </div></div></div>
 

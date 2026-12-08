@@ -12,6 +12,11 @@
   <div class="col-6 col-md-2"><a class="text-decoration-none" href="{{ url_for('main.detalle_carga', carga_id=carga.id, resultado=clave) }}"><div class="card kpi border-start border-4 border-{{ color }} {{ 'bg-light' if resultado == clave }}"><div class="card-body py-2"><div class="etiqueta">{{ etiqueta }}</div><div class="valor">{{ valor }}</div></div></div></a></div>
   {% endfor %}
 </div>
+<div class="row g-2 mb-3">
+  <div class="col-md-4"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Saldo cargado</div><div class="valor fs-5">{{ carga.saldo_total|dinero }}</div></div></div></div>
+  <div class="col-md-4"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Baja de saldo vs carga anterior</div><div class="valor fs-5">{{ carga.saldo_reducido|dinero }}</div></div></div></div>
+  <div class="col-md-4"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Saldo de operaciones que salieron</div><div class="valor fs-5">{{ carga.saldo_retirado|dinero }}</div></div></div></div>
+</div>
 {% if carga.sin_asignar %}<div class="alert alert-warning">{{ carga.sin_asignar }} operación(es) quedaron sin responsable porque no hay usuarios activos que reciban cartera {{ carga.tipo_cartera }}. Cree usuarios y reasígnelas desde Cartera.</div>{% endif %}
 {% if por_usuario %}
 <div class="card mb-3"><div class="card-header">Nuevas asignaciones por responsable</div><div class="card-body d-flex flex-wrap gap-2">
@@ -19,9 +24,9 @@
 {% endif %}
 <div class="card"><div class="card-header">{% if resultado %}Mostrando: {{ RESULTADOS.get(resultado) }} · <a href="{{ url_for('main.detalle_carga', carga_id=carga.id) }}">ver todo</a>{% else %}Detalle{% endif %}</div>
 <div class="table-responsive"><table class="table tabla-compacta mb-0">
-  <thead><tr><th>Fila</th><th>Operación</th><th>Cédula</th><th>Nombre</th><th>Resultado</th><th>Asignado a</th><th>Mensaje</th></tr></thead>
+  <thead><tr><th>Fila</th><th>Operación</th><th>Cédula</th><th>Nombre</th><th>Resultado</th><th class="text-end">Saldo anterior</th><th class="text-end">Saldo</th><th>Asignado a</th><th>Mensaje</th></tr></thead>
   <tbody>{% for d in pagina.items %}
-    <tr class="{{ 'table-danger' if d.resultado == 'error' }}"><td>{{ d.fila or '' }}</td><td>{{ d.numero_operacion or '' }}</td><td>{{ d.cedula or '' }}</td><td>{{ d.nombre or '' }}</td><td>{{ RESULTADOS.get(d.resultado, d.resultado) }}</td><td>{{ d.asignado_a.nombre if d.asignado_a else '' }}</td><td class="small">{{ d.mensaje or '' }}</td></tr>
+    <tr class="{{ 'table-danger' if d.resultado == 'error' }}"><td>{{ d.fila or '' }}</td><td>{{ d.numero_operacion or '' }}</td><td>{{ d.cedula or '' }}</td><td>{{ d.nombre or '' }}</td><td>{{ RESULTADOS.get(d.resultado, d.resultado) }}</td><td class="text-end">{{ d.saldo_anterior|dinero if d.saldo_anterior is not none else '' }}</td><td class="text-end">{{ d.saldo_total|dinero if d.saldo_total is not none else '' }}</td><td>{{ d.asignado_a.nombre if d.asignado_a else '' }}</td><td class="small">{{ d.mensaje or '' }}</td></tr>
   {% endfor %}</tbody></table></div></div>
 {{ paginacion(pagina, 'main.detalle_carga') }}
 {% endblock %}

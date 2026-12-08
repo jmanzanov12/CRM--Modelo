@@ -192,10 +192,13 @@ def asignar(operacion, nuevo_id, motivo, realizado_por=None):
 # --------------------------------------------------------------------------
 # Proceso principal
 # --------------------------------------------------------------------------
-def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=None, retirar=True):
+def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=None, retirar=True,
+                   solo_usuario=None):
     """Aplica una carga de cartera. `filas` es una lista de dicts con columnas estándar.
 
     retirar=False sirve para cargas parciales (solo agrega/actualiza, no retira nada).
+    solo_usuario=<User> es la carga por usuario: todas las filas quedan asignadas a ese usuario y,
+    si retirar=True, solo se retiran operaciones de ese usuario que no vengan en el archivo.
     """
     if tipo_cartera not in ("judicial", "extrajudicial"):
         raise CargaError("El tipo de cartera debe ser 'judicial' o 'extrajudicial'.")
@@ -203,7 +206,10 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         raise CargaError("El archivo no tiene filas con datos.")
 
     carga = Carga(usuario_id=usuario.id if usuario else None, origen=origen, archivo=archivo,
-                  tipo_cartera=tipo_cartera, total_filas=len(filas))
+                  tipo_cartera=tipo_cartera, total_filas=len(filas),
+                  modo="usuario" if solo_usuario else ("completa" if retirar else "parcial"),
+                  usuario_destino_id=solo_usuario.id if solo_usuario else None,
+                  saldo_total=0, saldo_reducido=0, saldo_retirado=0)
     db.session.add(carga)
     db.session.flush()
 
@@ -251,7 +257,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             socios[cedula] = socio
         socio.nombre = nombre
         for campo in CAMPOS_SOCIO:
-            if datos.get(campo):
+            # No pisa datos de contacto conseguidos por los gestores; solo completa los vacíos.
+            if datos.get(campo) and (not socio.fecha_actualizacion_datos or not getattr(socio, campo)):
                 setattr(socio, campo, datos[campo])
         if datos.get("agencia"):
             socio.agencia = datos["agencia"]
@@ -272,6 +279,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         if socio.id is None or op.socio_id != socio.id:
             op.socio = socio
         anterior_tipo = op.tipo_cartera
+        saldo_previo = op.saldo_total if resultado != "nuevo" else None
+        mora_previa = op.dias_mora if resultado != "nuevo" else None
         op.tipo_cartera = tipo_cartera
         op.estado = "activa"
         op.fecha_retiro = None
@@ -282,6 +291,15 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             ):
                 if valor is not None:
                     setattr(op, campo, valor)
+        if resultado != "nuevo":
+            op.saldo_anterior, op.dias_mora_anterior = saldo_previo, mora_previa
+        saldo_actual = op.saldo_total or 0
+        carga.saldo_total += saldo_actual
+        if resultado == "continua" and saldo_previo is not None and saldo_actual < saldo_previo:
+            carga.saldo_reducido += saldo_previo - saldo_actual
+        det.operacion = op
+        det.saldo_total, det.saldo_anterior = saldo_actual, saldo_previo
+        det.dias_mora, det.dias_mora_anterior = op.dias_mora, mora_previa
 
         # Asignación
         forzado = datos.get("asignar_a")
@@ -294,6 +312,9 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             else:
                 det.mensaje = f"usuario '{forzado}' no existe o está inactivo; se asignó automáticamente"
                 forzado = None
+        if solo_usuario is not None:
+            forzado = True
+            destino, motivo = solo_usuario.id, "Carga por usuario"
         if not forzado:
             if resultado == "nuevo":
                 destino = _responsable_del_socio(cedula, responsable_socio, repartidor) or repartidor.elegir(op.agencia)
@@ -327,14 +348,18 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
     if retirar:
         for op in list(operaciones.values()):
             if op.estado == "activa" and op.tipo_cartera == tipo_cartera and op.numero not in vistos:
+                if solo_usuario is not None and op.asignado_a_id != solo_usuario.id:
+                    continue
                 op.estado = "retirada"
                 op.fecha_retiro = ahora()
                 carga.retirados += 1
+                carga.saldo_retirado += op.saldo_total or 0
                 s = socio_por_id.get(op.socio_id)
                 detalles.append(CargaDetalle(
-                    carga_id=carga.id, numero_operacion=op.numero, cedula=s.cedula if s else None,
-                    nombre=s.nombre if s else None,
-                    resultado="retirado", asignado_a_id=op.asignado_a_id, mensaje="No vino en esta carga",
+                    carga_id=carga.id, operacion=op, numero_operacion=op.numero, cedula=s.cedula if s else None,
+                    nombre=s.nombre if s else None, resultado="retirado", asignado_a_id=op.asignado_a_id,
+                    mensaje="No vino en esta carga", saldo_total=0, saldo_anterior=op.saldo_total,
+                    dias_mora=op.dias_mora, dias_mora_anterior=op.dias_mora,
                 ))
 
     db.session.add_all(detalles)

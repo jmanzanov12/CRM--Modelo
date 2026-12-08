@@ -1,6 +1,7 @@
 """Arranque de la aplicación (patrón 'application factory' de Flask)."""
 import os
 import secrets
+from datetime import timedelta
 
 import click
 from flask import Flask, abort, render_template, request, session, url_for
@@ -37,18 +38,20 @@ def create_app(config_class=Config):
     from .auth import bp as auth_bp
     from .views import bp as main_bp
     from .admin import bp as admin_bp
+    from .tablero import bp as tablero_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(alertas_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(tablero_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
     app.jinja_env.filters["fecha"] = fecha_txt
     app.jinja_env.globals.update(ROLES=ROLES, TIPOS_CARTERA=TIPOS_CARTERA, hoy=hoy, csrf_token=_csrf_token,
-                                url_pagina=_url_pagina)
+                                url_pagina=_url_pagina, timedelta=timedelta)
 
     @app.context_processor
     def contexto():
@@ -162,5 +165,7 @@ def registrar_comandos(app):
                     with db.engine.begin() as con:
                         con.execute(text(f'ALTER TABLE {tabla.name} ADD COLUMN "{col.name}" {tipo}'))
                     agregadas.append(f"{tabla.name}.{col.name}")
+        with db.engine.begin() as con:  # valores por defecto para registros antiguos
+            con.execute(text("UPDATE cargas SET modo = 'completa' WHERE modo IS NULL"))
         cargar_catalogos()
         click.echo("Columnas agregadas: " + (", ".join(agregadas) if agregadas else "ninguna"))

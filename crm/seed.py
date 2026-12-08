@@ -88,5 +88,54 @@ def cargar_demo():
     admin = User.query.filter_by(rol="admin").first()
     c1 = procesar_carga(filas_ext, "extrajudicial", admin, origen="demo", archivo="demo")
     c2 = procesar_carga(filas_jud, "judicial", admin, origen="demo", archivo="demo")
+    _actividad_demo(filas_ext, filas_jud)
     return (f"Demo lista: {len(usuarios)} usuarios (clave demo12345), "
             f"{c1.nuevos} operaciones extrajudiciales y {c2.nuevos} judiciales.")
+
+
+def _actividad_demo(filas_ext, filas_jud):
+    """Gestiones, acuerdos, pagos y una segunda carga para que el tablero tenga datos."""
+    from datetime import datetime
+
+    from .importer import procesar_carga
+    from .models import Operacion
+    from .servicios import aplicar_pago, crear_acuerdo, registrar_gestion
+
+    tipos = CATALOGOS["gestion_prejudicial"][:6]
+    resultados = ["Promesa de pago", "No contesta", "Contactado - sin compromiso", "Mensaje con tercero",
+                  "Acepta acuerdo de pago", "Número equivocado o inexistente"]
+    etapas = CATALOGOS["estado_procesal"]
+    for i, op in enumerate(Operacion.query.order_by(Operacion.id)):
+        usuario = op.asignado_a
+        if not usuario:
+            continue
+        for k in range(random.randint(1, 4)):
+            cuando = datetime.combine(hoy() - timedelta(days=random.randint(0, 20)), datetime.min.time()) \
+                + timedelta(hours=random.randint(8, 17))
+            if op.tipo_cartera == "judicial":
+                registrar_gestion(op, usuario, categoria="judicial", tipo="Actuación procesal",
+                                  estado_procesal=etapas[min(len(etapas) - 1, random.randint(1, 9))], fecha=cuando,
+                                  observacion="Avance del proceso registrado por el abogado.")
+            else:
+                res = random.choice(resultados)
+                registrar_gestion(op, usuario, categoria="prejudicial", tipo=random.choice(tipos), resultado=res,
+                                  fecha=cuando, observacion="Gestión de ejemplo.",
+                                  monto_promesa=50 * random.randint(1, 6) if res == "Promesa de pago" else None,
+                                  fecha_promesa=hoy() + timedelta(days=random.randint(-10, 10))
+                                  if res == "Promesa de pago" else None)
+        if i % 4 == 0:
+            tipo = "acta" if op.tipo_cartera == "judicial" else "acuerdo"
+            crear_acuerdo(op, usuario, tipo, float(op.saldo_total) * 0.8, 100, 6, 30, hoy() - timedelta(days=45), None)
+            db.session.flush()
+            aplicar_pago(op, 150, hoy() - timedelta(days=10), f"DEMO-{op.id}", "manual", usuario)
+    db.session.commit()
+    # Segunda carga extrajudicial: algunos bajan su saldo y uno sale de la cartera.
+    nuevas = []
+    for j, f in enumerate(filas_ext[:-1]):
+        g = dict(f)
+        g["saldo_capital"] = max(0, int(f["saldo_capital"] * (0.7 if j % 2 == 0 else 1.05)))
+        g["dias_mora"] = f["dias_mora"] + (0 if j % 2 == 0 else 30)
+        nuevas.append(g)
+    from .models import User
+    procesar_carga(nuevas, "extrajudicial", User.query.filter_by(rol="admin").first(), origen="demo",
+                   archivo="demo segunda carga")

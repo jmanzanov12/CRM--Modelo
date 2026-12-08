@@ -12,10 +12,32 @@ from .utils import ahora
 
 
 def excel(nombre_archivo, titulo_hoja, encabezados, filas):
-    """Arma un .xlsx con encabezados en negrita, filtros y columnas ajustadas, y lo envía."""
+    """Arma un .xlsx de una hoja con encabezados en negrita, filtros y columnas ajustadas, y lo envía."""
+    return libro(nombre_archivo, [(titulo_hoja, encabezados, filas)])
+
+
+def libro(nombre_archivo, hojas):
+    """Arma un .xlsx con varias hojas. `hojas` = [(título, encabezados, filas), ...]."""
     wb = Workbook()
-    ws = wb.active
-    ws.title = titulo_hoja[:31]
+    wb.remove(wb.active)
+    usados = set()
+    for titulo, encabezados, filas in hojas:
+        nombre = titulo[:31]
+        while nombre in usados:
+            nombre = nombre[:28] + f"_{len(usados)}"
+        usados.add(nombre)
+        _hoja(wb.create_sheet(nombre), encabezados, filas)
+    salida = BytesIO()
+    wb.save(salida)
+    salida.seek(0)
+    return send_file(
+        salida, as_attachment=True,
+        download_name=f"{nombre_archivo}_{ahora():%Y%m%d_%H%M}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+def _hoja(ws, encabezados, filas):
     ws.append(encabezados)
     for celda in ws[1]:
         celda.font = Font(bold=True, color="FFFFFF")
@@ -28,7 +50,8 @@ def excel(nombre_archivo, titulo_hoja, encabezados, filas):
             if isinstance(v, Decimal):
                 v = float(v)
             valores.append(v)
-            anchos[i] = max(anchos[i], min(len(str(v)) if v is not None else 0, 60))
+            if i < len(anchos):
+                anchos[i] = max(anchos[i], min(len(str(v)) if v is not None else 0, 60))
         ws.append(valores)
     for i, ancho in enumerate(anchos, start=1):
         ws.column_dimensions[get_column_letter(i)].width = ancho + 2
@@ -41,15 +64,8 @@ def excel(nombre_archivo, titulo_hoja, encabezados, filas):
             elif isinstance(c.value, float):
                 c.number_format = "#,##0.00"
     ws.freeze_panes = "A2"
-    ws.auto_filter.ref = ws.dimensions
-    salida = BytesIO()
-    wb.save(salida)
-    salida.seek(0)
-    return send_file(
-        salida, as_attachment=True,
-        download_name=f"{nombre_archivo}_{ahora():%Y%m%d_%H%M}.xlsx",
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+    if filas:
+        ws.auto_filter.ref = ws.dimensions
 
 
 PLANTILLA_COLUMNAS = [

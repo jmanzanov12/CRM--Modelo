@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% block titulo %}Tablero de indicadores{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+<style>
+  /* Paleta validada para gráficos (daltonismo): serie 1 azul, serie 2 naranja. */
+  .viz-root { --serie-1: #257de0; --serie-2: #f47230; --texto: #191919; --texto-2: #666666; --rejilla: #e9ecef; }
+  .grafico { position: relative; height: 280px; }
+  .kpi .sub { font-size: .8rem; color: #6c757d; }
+  .nav-tablero .nav-link { font-weight: 600; }
+  @media print { .no-imprimir { display: none !important; } .tab-pane { display: block !important; opacity: 1 !important; } .grafico { height: 220px; } }
+</style>
+<div class="viz-root">
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-speedometer2"></i> Tablero de indicadores
+    <small class="text-muted fs-6">{{ flt.desde|fecha }} al {{ flt.hasta|fecha }}</small></h1>
+  <div class="d-flex flex-wrap gap-2 no-imprimir">
+    <a class="btn btn-success" href="{{ url_for('tablero.exportar_tablero', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
+    <div class="btn-group">
+      <button class="btn btn-outline-success dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-database-down"></i> Exportar histórico</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="{{ url_for('tablero.exportar_historico', **a) }}">Movimientos del periodo (con estos filtros)</a></li>
+        <li><a class="dropdown-item" href="{{ url_for('tablero.exportar_historico', todo=1, **a) }}">Todo el histórico (con estos filtros, sin fechas)</a></li>
+      </ul>
+    </div>
+    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir / PDF</button>
+  </div>
+</div>
+
+<form class="card card-body mb-3 py-2 no-imprimir"><div class="row g-2 align-items-end">
+  <input type="hidden" name="seccion" value="{{ seccion }}" id="seccionInput">
+  <div class="col-md-2"><label class="form-label">Desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ flt.desde.isoformat() }}"></div>
+  <div class="col-md-2"><label class="form-label">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ flt.hasta.isoformat() }}"></div>
+  <div class="col-md-2"><label class="form-label">Cartera</label><select name="tipo" class="form-select form-select-sm"><option value="">Toda</option>{% for k, v in TIPOS_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if flt.tipo == k }}>{{ v }}</option>{% endfor %}</select></div>
+  {% if usuarios %}<div class="col-md-3"><label class="form-label">Responsable</label><select name="responsable" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if flt.responsable == u.id }}>{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}</select></div>{% endif %}
+  <div class="col-md-2"><label class="form-label">Agencia</label><select name="agencia" class="form-select form-select-sm"><option value="">Todas</option>{% for ag in agencias %}<option {{ 'selected' if flt.agencia == ag }}>{{ ag }}</option>{% endfor %}</select></div>
+  <div class="col-md-auto"><button class="btn btn-primary btn-sm">Aplicar</button></div>
+  <div class="col-12 small">
+    Rápido:
+    {% set h = hoy() %}
+    <a href="{{ url_for('tablero.tablero', desde=h.isoformat(), hasta=h.isoformat()) }}">Hoy</a> ·
+    <a href="{{ url_for('tablero.tablero', desde=(h - timedelta(days=7)).isoformat(), hasta=h.isoformat()) }}">Últimos 7 días</a> ·
+    <a href="{{ url_for('tablero.tablero', desde=(h - timedelta(days=30)).isoformat(), hasta=h.isoformat()) }}">Últimos 30 días</a> ·
+    <a href="{{ url_for('tablero.tablero', desde=h.replace(day=1).isoformat(), hasta=h.isoformat()) }}">Este mes</a> ·
+    <a href="{{ url_for('tablero.tablero', desde=h.replace(month=1, day=1).isoformat(), hasta=h.isoformat()) }}">Este año</a>
+  </div>
+</div></form>
+
+{# Indicadores principales #}
+<div class="row g-3 mb-3">
+  {% set tiles = [
+    ('Cartera activa', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ d.socios_activos ~ ' socios'),
+    ('Recuperación', d.recuperado|dinero, 'Tasa ' ~ d.tasa_recuperacion ~ '% · pagos registrados ' ~ (d.pagos|dinero)),
+    ('Casos con acuerdo vigente', d.casos_con_acuerdo, d.vigentes_en_riesgo ~ ' con cuotas vencidas'),
+    ('Cumplimiento de promesas', d.tasa_promesas ~ '%', d.promesas_cumplidas ~ ' de ' ~ (d.promesas_cumplidas + d.promesas_incumplidas) ~ ' vencidas'),
+    ('Gestiones', d.gestiones, 'Cobertura ' ~ d.cobertura ~ '% · contactabilidad ' ~ d.contactabilidad ~ '%'),
+  ] %}
+  {% for t, v, sub in tiles %}
+  <div class="col-6 col-xl"><div class="card kpi h-100"><div class="card-body">
+    <div class="etiqueta">{{ t }}</div><div class="valor">{{ v }}</div><div class="sub">{{ sub }}</div></div></div></div>
+  {% endfor %}
+</div>
+
+<ul class="nav nav-tabs nav-tablero mb-3 no-imprimir" role="tablist">
+  <li class="nav-item"><button class="nav-link {{ 'active' if seccion != 'gestion' }}" data-bs-toggle="tab" data-bs-target="#recuperacion" data-seccion="recuperacion"><i class="bi bi-graph-down-arrow"></i> Recuperación</button></li>
+  <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'gestion' }}" data-bs-toggle="tab" data-bs-target="#gestion" data-seccion="gestion"><i class="bi bi-telephone"></i> Gestión</button></li>
+</ul>
+
+<div class="tab-content">
+{# ======================= RECUPERACIÓN ======================= #}
+<div class="tab-pane fade {{ 'show active' if seccion != 'gestion' }}" id="recuperacion">
+  <div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Baja de saldo</div><div class="valor fs-4">{{ d.reduccion|dinero }}</div><div class="sub">{{ d.n_bajaron }} operaciones bajaron su saldo entre cargas</div></div></div></div>
+    <div class="col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Salidas de cartera</div><div class="valor fs-4">{{ d.retirado|dinero }}</div><div class="sub">{{ d.n_retiradas }} operaciones dejaron de venir (canceladas u otras)</div></div></div></div>
+    <div class="col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Aumento de saldo</div><div class="valor fs-4">{{ d.aumento|dinero }}</div><div class="sub">{{ d.n_subieron }} operaciones subieron su saldo</div></div></div></div>
+    <div class="col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Pagos registrados</div><div class="valor fs-4">{{ d.pagos|dinero }}</div><div class="sub">Ingresados en el CRM o informados por el core</div></div></div></div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-lg-7"><div class="card h-100"><div class="card-header">Evolución del saldo de la cartera (cargas completas)</div><div class="card-body">
+      {% if d.evolucion %}<div class="grafico"><canvas id="gEvolucion" role="img" aria-label="Evolución del saldo por carga"></canvas></div>
+      {% else %}<p class="text-muted mb-0">Aún no hay cargas completas para mostrar la evolución.</p>{% endif %}
+    </div></div></div>
+    <div class="col-lg-5"><div class="card h-100"><div class="card-header">Saldo activo por días de mora</div><div class="card-body">
+      <div class="grafico"><canvas id="gMora" role="img" aria-label="Saldo por tramo de mora"></canvas></div>
+      <table class="table table-sm tabla-compacta mt-2 mb-0"><thead><tr><th>Días de mora</th><th class="text-end">Operaciones</th><th class="text-end">Saldo</th></tr></thead>
+        <tbody>{% for t in d.tramos_mora %}<tr><td>{{ t.tramo }}</td><td class="text-end">{{ t.operaciones }}</td><td class="text-end">{{ t.saldo|dinero }}</td></tr>{% endfor %}</tbody></table>
+    </div></div></div>
+  </div>
+
+  <div class="card mb-3"><div class="card-header">Recuperación por responsable</div>
+    <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+      <thead><tr><th>Responsable</th><th class="text-end">Operaciones activas</th><th class="text-end">Saldo activo</th><th class="text-end">Baja de saldo</th><th class="text-end">Salidas</th><th class="text-end">Recuperación</th><th class="text-end">Pagos registrados</th><th class="text-end">Tasa</th></tr></thead>
+      <tbody>{% for x in d.recuperacion_responsable %}
+        <tr><td>{{ x.responsable }}</td><td class="text-end">{{ x.operaciones }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.reduccion|dinero }}</td><td class="text-end">{{ x.retirado|dinero }}</td><td class="text-end fw-semibold">{{ x.recuperado|dinero }}</td><td class="text-end">{{ x.pagos|dinero }}</td><td class="text-end">{{ x.tasa }}%</td></tr>
+      {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin datos en el periodo.</td></tr>{% endfor %}</tbody></table></div></div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Acuerdos de pago y actas transaccionales del periodo</div><div class="card-body">
+      <div class="row text-center g-2 mb-3">
+        {% for estado, color in [('vigente', 'success'), ('cumplido', 'primary'), ('incumplido', 'danger'), ('anulado', 'secondary')] %}
+        <div class="col-3"><a class="text-decoration-none" href="{{ url_for('main.acuerdos', estado=estado) }}"><div class="border rounded py-2"><div class="fs-4 fw-bold text-body">{{ d.acuerdos_estado[estado] }}</div><span class="badge bg-{{ color }}">{{ estado|capitalize }}s</span></div></a></div>
+        {% endfor %}
+      </div>
+      <table class="table table-sm tabla-compacta mb-0"><tbody>
+        <tr><td>Acuerdos y actas registrados</td><td class="text-end">{{ d.acuerdos_periodo }}</td></tr>
+        <tr><td>Monto acordado</td><td class="text-end">{{ d.acuerdos_monto|dinero }}</td></tr>
+        <tr><td>Pagado de esos acuerdos</td><td class="text-end">{{ d.acuerdos_pagado|dinero }}</td></tr>
+        <tr><td>Actas transaccionales</td><td class="text-end">{{ d.actas }} · {{ d.actas_monto|dinero }}</td></tr>
+        <tr><td>Cumplimiento (cumplidos ÷ cumplidos + incumplidos)</td><td class="text-end fw-semibold">{{ d.tasa_cumplimiento_acuerdos }}%</td></tr>
+        <tr><td>Acuerdos vigentes con cuotas vencidas <span class="text-muted small">(hoy)</span></td><td class="text-end {{ 'text-danger fw-bold' if d.vigentes_en_riesgo }}">{{ d.vigentes_en_riesgo }} de {{ d.vigentes_total }}</td></tr>
+      </tbody></table>
+    </div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Promesas de pago del periodo</div><div class="card-body">
+      <div class="row text-center g-2 mb-3">
+        <div class="col-4"><div class="border rounded py-2"><div class="fs-4 fw-bold">{{ d.promesas_cumplidas }}</div><span class="badge bg-success">Cumplidas</span></div></div>
+        <div class="col-4"><div class="border rounded py-2"><div class="fs-4 fw-bold">{{ d.promesas_incumplidas }}</div><span class="badge bg-danger">Incumplidas</span></div></div>
+        <div class="col-4"><div class="border rounded py-2"><div class="fs-4 fw-bold">{{ d.promesas_pendientes }}</div><span class="badge bg-light text-dark border">Por vencer</span></div></div>
+      </div>
+      <table class="table table-sm tabla-compacta mb-0"><tbody>
+        <tr><td>Promesas registradas</td><td class="text-end">{{ d.promesas }}</td></tr>
+        <tr><td>Monto prometido</td><td class="text-end">{{ d.monto_prometido|dinero }}</td></tr>
+        <tr><td>Cumplimiento de promesas vencidas</td><td class="text-end fw-semibold">{{ d.tasa_promesas }}%</td></tr>
+      </tbody></table>
+      <p class="small text-muted mt-2 mb-0">Una promesa se considera cumplida si después de registrarla hubo un pago o bajó el saldo en una carga.</p>
+    </div></div></div>
+  </div>
+</div>
+
+{# ======================= GESTIÓN ======================= #}
+<div class="tab-pane fade {{ 'show active' if seccion == 'gestion' }}" id="gestion">
+  <div class="row g-3 mb-3">
+    {% set g_tiles = [
+      ('Operaciones gestionadas', d.ops_gestionadas, 'de ' ~ d.activas ~ ' activas (' ~ d.cobertura ~ '%)'),
+      ('Contactos efectivos', d.contactos_efectivos, 'Contactabilidad ' ~ d.contactabilidad ~ '%'),
+      ('Información nueva del socio', d.socios_datos_nuevos, d.datos_nuevos ~ ' actualizaciones de datos'),
+      ('Sin gestión reciente', d.sin_gestion, 'operaciones activas'),
+    ] %}
+    {% for t, v, sub in g_tiles %}
+    <div class="col-6 col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">{{ t }}</div><div class="valor fs-4">{{ v }}</div><div class="sub">{{ sub }}</div></div></div></div>
+    {% endfor %}
+  </div>
+  <div class="row g-3 mb-3">
+    <div class="col-lg-12"><div class="card"><div class="card-header">Gestiones por día</div><div class="card-body">
+      {% if d.gestiones_dia %}<div class="grafico" style="height:220px"><canvas id="gDia" role="img" aria-label="Gestiones por día"></canvas></div>
+      {% else %}<p class="text-muted mb-0">No hay gestiones en el periodo.</p>{% endif %}</div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Gestiones por tipo</div><div class="card-body">
+      {% if d.gestiones_tipo %}<div class="grafico"><canvas id="gTipo" role="img" aria-label="Gestiones por tipo"></canvas></div>{% else %}<p class="text-muted mb-0">Sin datos.</p>{% endif %}</div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Resultados de las gestiones prejudiciales</div><div class="card-body">
+      {% if d.gestiones_resultado %}<div class="grafico"><canvas id="gResultado" role="img" aria-label="Resultados de las gestiones"></canvas></div>{% else %}<p class="text-muted mb-0">Sin datos.</p>{% endif %}</div></div></div>
+  </div>
+  <div class="card mb-3"><div class="card-header">Gestión por responsable</div>
+    <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+      <thead><tr><th>Responsable</th><th class="text-end">Gestiones</th><th class="text-end">Operaciones gestionadas</th><th class="text-end">Asignadas</th><th class="text-end">Cobertura</th><th class="text-end">Contactabilidad</th><th class="text-end">Promesas</th><th class="text-end">Acuerdos</th></tr></thead>
+      <tbody>{% for x in d.gestion_responsable %}
+        <tr><td>{{ x.responsable }}</td><td class="text-end">{{ x.gestiones }}</td><td class="text-end">{{ x.operaciones }}</td><td class="text-end">{{ x.asignadas }}</td><td class="text-end">{{ (x.cobertura ~ '%') if x.cobertura is not none else '—' }}</td><td class="text-end">{{ x.contactabilidad }}%</td><td class="text-end">{{ x.promesas }}</td><td class="text-end">{{ x.acuerdos }}</td></tr>
+      {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin gestiones en el periodo.</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="row g-3 mb-3">
+    <div class="col-lg-7"><div class="card h-100"><div class="card-header">Avance procesal: operaciones judiciales por etapa</div><div class="card-body">
+      {% if d.etapas_procesales %}<div class="grafico" style="height: {{ [220, 34 * d.etapas_procesales|length]|max }}px"><canvas id="gEtapas" role="img" aria-label="Operaciones judiciales por etapa procesal"></canvas></div>
+      {% else %}<p class="text-muted mb-0">No hay operaciones judiciales activas.</p>{% endif %}</div></div></div>
+    <div class="col-lg-5"><div class="card h-100"><div class="card-header">Indicadores judiciales</div><div class="card-body">
+      <table class="table table-sm tabla-compacta mb-0"><tbody>
+        <tr><td>Operaciones judiciales activas</td><td class="text-end">{{ d.judicial }}</td></tr>
+        <tr><td>Avances procesales registrados en el periodo</td><td class="text-end">{{ d.avances_procesales }}</td></tr>
+        <tr><td>Juicios sin avance en los últimos 60 días</td><td class="text-end {{ 'text-danger fw-bold' if d.juicios_sin_avance }}">{{ d.juicios_sin_avance }}</td></tr>
+        <tr><td>Juicios con acuerdo vigente</td><td class="text-end">{{ d.juicios_con_acuerdo }}</td></tr>
+      </tbody></table>
+      <table class="table table-sm tabla-compacta mt-3 mb-0"><thead><tr><th>Etapa</th><th class="text-end">Operaciones</th></tr></thead>
+        <tbody>{% for e in d.etapas_procesales %}<tr><td><a href="{{ url_for('main.cartera', tipo='judicial', estado_procesal=e.estado) }}">{{ e.estado }}</a></td><td class="text-end">{{ e.operaciones }}</td></tr>{% endfor %}</tbody></table>
+    </div></div></div>
+  </div>
+</div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+const css = getComputedStyle(document.querySelector('.viz-root'));
+const C1 = css.getPropertyValue('--serie-1').trim(), C2 = css.getPropertyValue('--serie-2').trim();
+const TXT = css.getPropertyValue('--texto-2').trim(), GRID = css.getPropertyValue('--rejilla').trim();
+Chart.defaults.color = TXT;
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+const dinero = v => '$ ' + Number(v).toLocaleString('es-EC', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const ejes = (horizontal, esDinero) => {
+  const valor = {beginAtZero: true, grid: {color: GRID}, border: {display: false},
+                 ticks: {callback: v => esDinero ? dinero(v).replace(',00', '') : v, precision: 0}};
+  const cat = {grid: {display: false}, border: {color: GRID}};
+  return horizontal ? {x: valor, y: cat} : {x: cat, y: valor};
+};
+function barras(id, etiquetas, valores, opciones = {}) {
+  const el = document.getElementById(id); if (!el) return;
+  new Chart(el, {type: 'bar', data: {labels: etiquetas, datasets: [{data: valores, backgroundColor: C1,
+      borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, categoryPercentage: .8}]},
+    options: {indexAxis: opciones.horizontal ? 'y' : 'x', maintainAspectRatio: false,
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => opciones.dinero ? dinero(c.raw) : c.raw + ' ' + (opciones.unidad || '')}}},
+      scales: ejes(opciones.horizontal, opciones.dinero)}});
+}
+const fechaTxt = s => { const [y, m, d] = s.split('T')[0].split('-'); return `${d}/${m}/${y}`; };
+
+// Evolución del saldo: una serie por tipo de cartera (una sola escala).
+const evol = {{ d.evolucion|map(attribute='fecha')|map('fecha')|list|tojson }};
+const evolTipo = {{ d.evolucion|map(attribute='tipo')|list|tojson }};
+const evolSaldo = {{ d.evolucion|map(attribute='saldo')|map('float')|list|tojson }};
+if (document.getElementById('gEvolucion')) {
+  const tipos = [...new Set(evolTipo)];
+  const nombres = {judicial: 'Judicial', extrajudicial: 'Extrajudicial'};
+  const colores = {extrajudicial: C1, judicial: C2};
+  new Chart(document.getElementById('gEvolucion'), {type: 'line',
+    data: {datasets: tipos.map(t => ({label: nombres[t], borderColor: colores[t], backgroundColor: colores[t],
+      borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, tension: 0,
+      data: evol.map((f, i) => evolTipo[i] === t ? {x: f, y: evolSaldo[i]} : null).filter(Boolean)}))},
+    options: {maintainAspectRatio: false, interaction: {mode: 'nearest', intersect: false},
+      plugins: {legend: {display: tipos.length > 1, position: 'top', align: 'start', labels: {usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8}},
+        tooltip: {callbacks: {label: c => `${c.dataset.label}: ${dinero(c.parsed.y)}`}}},
+      scales: {x: {type: 'category', labels: [...new Set(evol)], grid: {display: false}},
+               y: {beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {callback: v => dinero(v).replace(',00', '')}}}}});
+}
+barras('gMora', {{ d.tramos_mora|map(attribute='tramo')|list|tojson }}, {{ d.tramos_mora|map(attribute='saldo')|map('float')|list|tojson }}, {dinero: true});
+// Gestiones por día: una serie
+if (document.getElementById('gDia')) {
+  new Chart(document.getElementById('gDia'), {type: 'line',
+    data: {labels: {{ d.gestiones_dia|map(attribute='fecha')|map('string')|list|tojson }}.map(fechaTxt),
+      datasets: [{data: {{ d.gestiones_dia|map(attribute='gestiones')|list|tojson }}, borderColor: C1, backgroundColor: C1, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6}]},
+    options: {maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => c.raw + ' gestiones'}}}, scales: ejes(false, false)}});
+}
+barras('gTipo', {{ d.gestiones_tipo|map(attribute='tipo')|list|tojson }}, {{ d.gestiones_tipo|map(attribute='gestiones')|list|tojson }}, {horizontal: true, unidad: 'gestiones'});
+barras('gResultado', {{ d.gestiones_resultado|map(attribute='resultado')|list|tojson }}, {{ d.gestiones_resultado|map(attribute='gestiones')|list|tojson }}, {horizontal: true, unidad: 'gestiones'});
+barras('gEtapas', {{ d.etapas_procesales|map(attribute='estado')|list|tojson }}, {{ d.etapas_procesales|map(attribute='operaciones')|list|tojson }}, {horizontal: true, unidad: 'operaciones'});
+
+// Recordar la pestaña activa al aplicar filtros
+document.querySelectorAll('[data-seccion]').forEach(b => b.addEventListener('shown.bs.tab', () => {
+  document.getElementById('seccionInput').value = b.dataset.seccion;
+  const u = new URL(location); u.searchParams.set('seccion', b.dataset.seccion); history.replaceState(null, '', u);
+}));
+</script>
+{% endblock %}

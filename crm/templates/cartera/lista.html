@@ -19,7 +19,12 @@
   <div class="col-md-1"><label class="form-label">Mora desde</label><input name="mora_min" type="number" class="form-control form-control-sm" value="{{ a.get('mora_min', '') }}"></div>
   <div class="col-md-2"><label class="form-label">Estado procesal</label><select name="estado_procesal" class="form-select form-select-sm"><option value="">Todos</option>{% for e in estados_procesales %}<option {{ 'selected' if a.get('estado_procesal') == e }}>{{ e }}</option>{% endfor %}</select></div>
   <div class="col-md-2"><label class="form-label">Ordenar por</label><select name="orden" class="form-select form-select-sm">
-    {% for k, v in [('mora', 'Mayor mora'), ('saldo', 'Mayor saldo'), ('gestion', 'Sin gestión primero'), ('nombre', 'Nombre')] %}<option value="{{ k }}" {{ 'selected' if a.get('orden') == k }}>{{ v }}</option>{% endfor %}</select></div>
+    {% for k, v in [('mora', 'Mayor mora'), ('saldo', 'Mayor saldo'), ('variacion', 'Mayor baja de saldo'), ('gestion', 'Sin gestión primero'), ('nombre', 'Nombre')] %}<option value="{{ k }}" {{ 'selected' if a.get('orden') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label">Desde la carga anterior</label><select name="variacion" class="form-select form-select-sm">
+    {% for k, v in [('', 'Todas'), ('bajo', 'Bajó el saldo (pagó)'), ('igual', 'Saldo sin cambio'), ('subio', 'Subió el saldo'), ('mas_mora', 'Aumentó la mora')] %}<option value="{{ k }}" {{ 'selected' if a.get('variacion', '') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label">Acuerdo</label><select name="acuerdo" class="form-select form-select-sm">
+    {% for k, v in [('', 'Todos'), ('con', 'Con acuerdo vigente'), ('sin', 'Sin acuerdo vigente')] %}<option value="{{ k }}" {{ 'selected' if a.get('acuerdo', '') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><div class="form-check"><input class="form-check-input" type="checkbox" name="nuevas" value="1" id="nv" {{ 'checked' if a.get('nuevas') }}><label class="form-check-label small" for="nv">Solo asignadas en la última carga</label></div></div>
   <div class="col-md-2"><div class="form-check"><input class="form-check-input" type="checkbox" name="sin_gestion" value="1" id="sg" {{ 'checked' if a.get('sin_gestion') }}><label class="form-check-label small" for="sg">Solo sin gestión reciente</label></div></div>
   <div class="col-md-auto"><button class="btn btn-primary btn-sm">Filtrar</button> <a class="btn btn-light btn-sm" href="{{ url_for('main.cartera') }}">Limpiar</a></div>
 </div></form>
@@ -27,18 +32,20 @@
 <form method="post" action="{{ url_for('main.reasignar_lote') }}">{{ csrf() }}
 <div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
   <thead><tr>{% if puede_reasignar %}<th><input type="checkbox" class="form-check-input" onclick="document.querySelectorAll('.sel').forEach(c => c.checked = this.checked)"></th>{% endif %}
-    <th>Socio</th><th>Operación</th><th>Cartera</th><th class="text-end">Saldo total</th><th>Mora</th><th>Estado procesal</th><th>Responsable</th><th>Última gestión</th></tr></thead>
+    <th>Socio</th><th>Operación</th><th>Cartera</th><th class="text-end">Saldo total</th><th class="text-end">Vs. carga anterior</th><th>Mora</th><th>Estado procesal</th><th>Responsable</th><th>Última gestión</th></tr></thead>
   <tbody>
   {% for op in pagina.items %}
     <tr>{% if puede_reasignar %}<td><input type="checkbox" class="form-check-input sel" name="ids" value="{{ op.id }}"></td>{% endif %}
       <td><a href="{{ url_for('main.ficha', socio_id=op.socio_id) }}" class="fw-semibold">{{ op.socio.nombre }}</a><div class="small text-muted">{{ op.socio.cedula }}</div></td>
       <td>{{ op.numero }}<div class="small text-muted">{{ op.agencia or '' }}</div></td>
       <td>{{ badge_tipo(op.tipo_cartera) }}{% if op.estado != 'activa' %} <span class="badge bg-secondary">Retirada</span>{% endif %}</td>
-      <td class="text-end">{{ op.saldo_total|dinero }}</td><td>{{ mora(op.dias_mora) }}</td>
+      <td class="text-end">{{ op.saldo_total|dinero }}</td>
+      <td class="text-end small">{% set v = op.variacion_saldo %}{% if v is none %}<span class="text-muted">—</span>{% elif v < 0 %}<span class="text-success fw-semibold"><i class="bi bi-arrow-down"></i> {{ (-v)|dinero }}</span>{% elif v > 0 %}<span class="text-danger"><i class="bi bi-arrow-up"></i> {{ v|dinero }}</span>{% else %}<span class="text-muted">Sin cambio</span>{% endif %}</td>
+      <td>{{ mora(op.dias_mora) }}</td>
       <td class="small">{{ op.estado_procesal or '' }}</td>
       <td class="small">{{ op.asignado_a.nombre if op.asignado_a else '—' }}</td>
       <td class="small">{% if op.ultima_gestion %}{{ op.ultima_gestion|fecha }}{% else %}<span class="text-danger">Nunca</span>{% endif %}</td></tr>
-  {% else %}<tr><td colspan="9" class="text-center text-muted py-4">No hay operaciones con estos filtros.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="10" class="text-center text-muted py-4">No hay operaciones con estos filtros.</td></tr>{% endfor %}
   </tbody></table></div></div>
 {% if puede_reasignar and pagina.items %}
 <div class="d-flex gap-2 mt-2 align-items-center"><span class="small">Reasignar seleccionadas a:</span>

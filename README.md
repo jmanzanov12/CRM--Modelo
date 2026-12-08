@@ -8,7 +8,11 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 
 | Función | Dónde está |
 |---|---|
-| **Carga de cartera** judicial o extrajudicial desde Excel (o desde el core por API). Detecta nuevos, continúan, reingresos, cambios de tipo y retirados respecto de la carga anterior. | Menú *Cargar Excel* |
+| **Carga de cartera** judicial o extrajudicial desde Excel (o desde el core por API), **masiva o por usuario**. Detecta nuevos, continúan, reingresos, cambios de tipo y retirados respecto de la carga anterior, y guarda el saldo anterior para ver quién pagó. | Menú *Cargar Excel* |
+| **¿Pagó o no pagó?** Cada operación muestra cuánto bajó o subió su saldo desde la carga anterior; la cartera se filtra por "bajó el saldo", "subió", "aumentó la mora" o "asignadas en la última carga". | *Cartera* y ficha del socio |
+| **Tablero de indicadores** de recuperación y de gestión (tasa de recuperación, acuerdos cumplidos e incumplidos, actas, promesas, cobertura, contactabilidad, etapas procesales, información nueva del socio, productividad), exportable a Excel e imprimible a PDF. | Menú *Tablero* |
+| **Histórico exportable**: todo el histórico (socios, operaciones, gestiones, acuerdos, cuotas, pagos, documentos, asignaciones y saldos por carga) de toda la cartera o de un solo socio. | *Tablero → Exportar histórico* y botón *Histórico* en la ficha |
+| **Información nueva del socio** (teléfonos, direcciones) registrada en el historial y protegida de las cargas del core. | Botón *Datos nuevos* en la ficha |
 | **Asignación automática** y equilibrada en cada carga. Respeta al responsable anterior, mantiene un solo responsable por socio y los oficiales solo reciben de su agencia. Permite reasignar a mano o en lote. | Automático; *Cartera* para reasignar |
 | **Ficha del socio en una sola pantalla**: datos de contacto, acuerdo vigente (en verde, o en rojo si tiene cuotas vencidas), operaciones, historial completo, acuerdos, documentos y el formulario para registrar la gestión. | Buscador superior |
 | **Gestiones prejudiciales** (llamadas, WhatsApp, visitas…) con resultado, promesa de pago y próxima acción. **Gestiones judiciales** con estado procesal, número de juicio y juzgado. No se pueden borrar. | Ficha del socio |
@@ -90,6 +94,7 @@ crm/
   importer.py       Lectura del Excel, comparación con la carga anterior y asignación automática
   servicios.py      Reglas de negocio: registrar gestión, crear acuerdo con cuotas, aplicar pagos
   alertas.py        Cálculo de alertas
+  tablero.py        Indicadores del tablero y exportación del histórico
   views.py          Pantallas principales (inicio, búsqueda, ficha, cartera, cargas, gestiones, acuerdos)
   admin.py          Usuarios, catálogos, llaves de API, bitácora
   api.py            API para el core financiero
@@ -100,9 +105,10 @@ crm/
   static/           Estilos y librerías (Bootstrap, iconos), sin depender de internet
 tests/              Pruebas automáticas
 docs/API.md         Guía de integración para el equipo de sistemas
+docs/COMPARATIVO.md Comparativo con CRM de cobranza del mercado e ideas para siguientes versiones
 ```
 
-Tecnologías: Python 3, Flask, SQLAlchemy (SQLite o PostgreSQL), Bootstrap 5 y openpyxl. Son
+Tecnologías: Python 3, Flask, SQLAlchemy (SQLite o PostgreSQL), Bootstrap 5, Chart.js y openpyxl. Son
 herramientas gratuitas, muy usadas y documentadas, así que cualquier programador puede mantenerlo.
 
 ## Cómo hacer ajustes
@@ -120,6 +126,10 @@ Cambios típicos en el código:
   `COLUMNAS` (`crm/importer.py`).
 - **Cambiar la regla de asignación**: clase `Repartidor` en `crm/importer.py`.
 - **Nueva alerta**: función `calcular_alertas` en `crm/alertas.py`.
+- **Nuevo indicador del tablero**: función `indicadores` en `crm/tablero.py` y la plantilla `crm/templates/tablero.html`.
+
+**Si ya tenía una base de datos de una versión anterior**, después de actualizar el código ejecute
+`flask --app app actualizar-db` para agregar las columnas nuevas sin perder datos.
 
 Después de cualquier cambio en el código, ejecute las pruebas: `pytest -q`.
 

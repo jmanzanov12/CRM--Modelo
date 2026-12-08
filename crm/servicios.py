@@ -5,6 +5,10 @@ from decimal import Decimal
 from .models import Acuerdo, CuotaAcuerdo, Gestion, Pago, db
 from .utils import a_decimal, ahora, auditar, hoy
 
+TIPO_ACTUALIZACION_DATOS = "Actualización de datos"
+# Resultados que cuentan como contacto efectivo con el socio (indicador de contactabilidad).
+PALABRAS_CONTACTO = ("Promesa", "Contactado", "Pagó", "Acepta")
+
 
 def registrar_gestion(operacion, usuario, **datos):
     """Guarda una gestión y actualiza la operación (última gestión y estado procesal)."""
