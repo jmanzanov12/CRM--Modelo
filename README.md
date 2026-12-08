@@ -42,7 +42,7 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | Rol | Ve | Puede |
 |---|---|---|
 | Administrador | Todo | Todo: usuarios, catálogos, cargas, API |
-| Supervisor | Todo | Cargar cartera, reasignar, ver productividad y bitácora |
+| Líder | Todo | Cargar cartera, reasignar, ver productividad y bitácora |
 | Jefe de agencia | Cartera de su agencia | Crear y administrar oficiales de crédito de su agencia |
 | Abogado | Su cartera asignada (judicial por defecto) | Registrar gestiones, acuerdos, pagos y documentos |
 | Empresa de cobranza / Gestor / Oficial de crédito | Su cartera asignada (extrajudicial por defecto) | Igual que el abogado |
@@ -70,7 +70,7 @@ Si olvida la clave del administrador: `flask --app app crear-admin` genera una n
 
 ## Primeros pasos
 
-1. **Usuarios:** cree los abogados, empresas, gestores, supervisores y jefes de agencia
+1. **Usuarios:** cree los abogados, empresas, gestores, líderes y jefes de agencia
    (uno por uno o *Crear varios desde Excel*). Los jefes de agencia crean a sus oficiales.
 2. **Cargar Excel:** descargue la plantilla o use directamente el reporte del core
    (se reconocen nombres de columna habituales como *Identificación*, *Crédito*, *Saldo*, *Oficina*).
@@ -78,7 +78,7 @@ Si olvida la clave del administrador: `flask --app app crear-admin` genera una n
    toda la cartera vigente de ese tipo.
 3. Cada usuario entra y ve **su cartera y sus alertas**. Busca al socio, registra la gestión
    en la misma pantalla y, si corresponde, registra el acuerdo o el acta.
-4. Supervisores y administración exportan a Excel lo que necesiten.
+4. Líderes y administración exportan a Excel lo que necesiten.
 
 ## Trabajar con varias entidades (en reserva)
 

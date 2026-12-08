@@ -12,8 +12,12 @@ PALABRAS_CONTACTO = ("Promesa", "Contactado", "Pagó", "Acepta")
 
 def registrar_gestion(operacion, usuario, **datos):
     """Guarda una gestión y actualiza la operación (última gestión y estado procesal)."""
+    from .cumplimiento import medio_de
+
     gestion = Gestion(operacion_id=operacion.id, socio_id=operacion.socio_id, usuario_id=usuario.id, **datos)
     gestion.fecha = gestion.fecha or ahora()
+    if gestion.categoria != "judicial" and not gestion.medio:
+        gestion.medio = medio_de(gestion.tipo)
     db.session.add(gestion)
     operacion.ultima_gestion = gestion.fecha
     if gestion.categoria == "judicial" and gestion.estado_procesal:

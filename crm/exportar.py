@@ -30,6 +30,7 @@ def libro(nombre_archivo, hojas):
     salida = BytesIO()
     wb.save(salida)
     salida.seek(0)
+    _auditar_exportacion(nombre_archivo, sum(len(h[2]) for h in hojas))
     return send_file(
         salida, as_attachment=True,
         download_name=f"{nombre_archivo}_{ahora():%Y%m%d_%H%M}.xlsx",
@@ -115,3 +116,15 @@ def plantilla_cartera():
     salida.seek(0)
     return send_file(salida, as_attachment=True, download_name="plantilla_cartera.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def _auditar_exportacion(nombre, filas):
+    """Bitácora de accesos (LOPDP): quién descargó qué información."""
+    from flask import has_request_context
+
+    from .models import db
+    from .utils import auditar
+
+    if has_request_context():
+        auditar("Exportación a Excel", f"{nombre}: {filas} fila(s)")
+        db.session.commit()

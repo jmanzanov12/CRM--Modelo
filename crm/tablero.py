@@ -272,7 +272,7 @@ def tablero():
     flt = _filtros()
     datos = indicadores(flt)
     usuarios = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre).all() \
-        if current_user.rol in ("admin", "supervisor", "jefe_agencia") else []
+        if current_user.rol in ("admin", "lider", "jefe_agencia") else []
     agencias = [a for (a,) in db.session.query(Operacion.agencia).distinct().order_by(Operacion.agencia) if a]
     return render_template("tablero.html", d=datos, flt=flt, usuarios=usuarios, agencias=agencias,
                            seccion=request.args.get("seccion", "recuperacion"))

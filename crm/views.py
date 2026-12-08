@@ -15,7 +15,8 @@ from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
 from .importer import RESULTADOS, CargaError, asignar, leer_excel, leer_plan_excel, procesar_carga
-from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
+from .cumplimiento import INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados, revisar_gestion
+from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      HistorialAsignacion, Operacion, Pago, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
 from .reclamos import caso_reservado, exigir_no_reservado
@@ -60,7 +61,7 @@ def inicio():
         if current_user.ve_todo else 0,
     }
     productividad = []
-    if current_user.rol in ("admin", "supervisor", "jefe_agencia"):
+    if current_user.rol in ("admin", "lider", "jefe_agencia"):
         desde = h - timedelta(days=7)
         q = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna")
         if current_user.rol == "jefe_agencia":
@@ -115,6 +116,7 @@ def ficha(socio_id):
     socio = db.get_or_404(Socio, socio_id)
     if not puede_ver_socio(current_user, socio):
         abort(403)
+    _registrar_consulta(socio)
     if current_user.ve_todo:
         operaciones = socio.operaciones.order_by(Operacion.estado, Operacion.numero).all()
     else:
@@ -147,7 +149,8 @@ def ficha(socio_id):
                      .order_by(Plantilla.tipo, Plantilla.nombre) if any(m.aplica_a(o.tipo_cartera) for o in operaciones)],
         alertas=alertas_de_socio(current_user, socio.id),
         tipos_prejudicial=Catalogo.valores("gestion_prejudicial"), resultados=Catalogo.valores("resultado"),
-        etapas=Catalogo.etapas(), TIPOS_PROCESO=TIPOS_PROCESO, tipos_documento=Catalogo.valores("tipo_documento"),
+        etapas=Catalogo.etapas(), TIPOS_PROCESO=TIPOS_PROCESO, INTERLOCUTORES=INTERLOCUTORES, MEDIOS=MEDIOS,
+        norma_hoy=avisos_de_hoy(socio, ahora()), medio_de=medio_de, bloqueados=medios_bloqueados(socio), tipos_documento=Catalogo.valores("tipo_documento"),
         usuarios_asignables=_usuarios_asignables() if puede_reasignar(current_user) else [],
         puede_reasignar=puede_reasignar(current_user),
         ultima_gestion=gestiones.first(),
@@ -159,6 +162,17 @@ def _operacion_permitida(op_id):
     if not puede_ver_operacion(current_user, op):
         abort(403)
     return op
+
+
+def _registrar_consulta(socio):
+    """Bitácora de accesos (LOPDP): quién abrió la ficha del socio. Una vez cada 10 minutos por usuario."""
+    detalle = f"{socio.cedula} {socio.nombre}"[:500]
+    reciente = Auditoria.query.filter(Auditoria.usuario_id == current_user.id, Auditoria.accion == "Consulta de ficha",
+                                      Auditoria.detalle == detalle,
+                                      Auditoria.fecha >= ahora() - timedelta(minutes=10)).first()
+    if not reciente:
+        auditar("Consulta de ficha", detalle)
+        db.session.commit()
 
 
 def _agregar_etapa(nombre, categoria):
@@ -211,6 +225,7 @@ def nueva_gestion():
             raise ValueError("Seleccione el estado procesal.")
         if not observacion and not request.form.get("resultado") and categoria != "judicial":
             raise ValueError("Indique el resultado o una observación.")
+        norma = revisar_gestion(op.socio, tipo, request.form, ahora()) if categoria == "prejudicial" else {}
         registrar_gestion(
             op, current_user, categoria=categoria, tipo=tipo,
             resultado=request.form.get("resultado") or None,
@@ -224,6 +239,7 @@ def nueva_gestion():
             latitud=_coordenada(request.form.get("latitud"), 90),
             longitud=_coordenada(request.form.get("longitud"), 180),
             origen="movil" if request.form.get("movil") == "1" else "web",
+            **norma,
         )
         foto = request.files.get("foto")
         if foto and foto.filename:
@@ -435,7 +451,7 @@ def nuevo_pago():
 
 
 @bp.route("/operacion/<int:op_id>/reasignar", methods=["POST"])
-@rol_requerido("admin", "supervisor")
+@rol_requerido("admin", "lider")
 def reasignar(op_id):
     op = db.get_or_404(Operacion, op_id)
     nuevo = db.get_or_404(User, request.form.get("usuario_id", type=int))
@@ -449,7 +465,7 @@ def reasignar(op_id):
 
 
 @bp.route("/cartera/reasignar", methods=["POST"])
-@rol_requerido("admin", "supervisor")
+@rol_requerido("admin", "lider")
 def reasignar_lote():
     nuevo = db.get_or_404(User, request.form.get("usuario_id", type=int))
     ids = request.form.getlist("ids", type=int)
@@ -582,7 +598,7 @@ def cartera():
     totales = q.with_entities(func.count(Operacion.id), func.coalesce(func.sum(Operacion.saldo_total), 0)).first()
     return render_template(
         "cartera/lista.html", pagina=pagina, agencias=agencias, totales=totales,
-        usuarios=_usuarios_asignables() if current_user.rol in ("admin", "supervisor", "jefe_agencia") else [],
+        usuarios=_usuarios_asignables() if current_user.rol in ("admin", "lider", "jefe_agencia") else [],
         estados_procesales=Catalogo.valores("estado_procesal"), puede_reasignar=puede_reasignar(current_user),
     )
 
@@ -720,7 +736,7 @@ def gestiones():
     q, desde, hasta = _filtrar_gestiones()
     pagina = (q).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
     usuarios = User.query.filter(User.activo.is_(True)).order_by(User.nombre).all() \
-        if current_user.rol in ("admin", "supervisor", "jefe_agencia") else []
+        if current_user.rol in ("admin", "lider", "jefe_agencia") else []
     return render_template("gestiones/lista.html", pagina=pagina, desde=desde, hasta=hasta, usuarios=usuarios,
                            tipos=Catalogo.valores("gestion_prejudicial") + ["Actuación procesal"],
                            resultados=Catalogo.valores("resultado"))
@@ -839,7 +855,7 @@ def nuevo_socio():
                 resp = {o.asignado_a.nombre for o in existente.operaciones if o.asignado_a and o.estado == "activa"}
                 raise ValueError(f"El socio con cédula {cedula} ya está en el CRM"
                                  + (f", asignado a {', '.join(sorted(resp))}" if resp else "")
-                                 + ". Pida al administrador o supervisor que le asigne el caso.")
+                                 + ". Pida al administrador o líder que le asigne el caso.")
             if existente:
                 flash(f"El socio con cédula {cedula} ya existe. Se abrió su ficha.", "info")
                 return redirect(url_for("main.ficha", socio_id=existente.id))

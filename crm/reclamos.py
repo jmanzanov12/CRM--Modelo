@@ -18,7 +18,7 @@ from .utils import a_fecha, auditar, fecha_txt
 
 bp = Blueprint("reclamos", __name__)
 
-ROLES_RECLAMOS = ("admin", "supervisor")
+ROLES_RECLAMOS = ("admin", "lider")
 
 
 # --------------------------------------------------------------------------

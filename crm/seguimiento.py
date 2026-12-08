@@ -1,6 +1,6 @@
 """Seguimiento de casos: una sola lista para ver qué casos tienen acuerdo, cuáles tienen pagos
 vencidos o próximos y cuáles no tienen gestión. Cada usuario ve sus casos; el administrador y el
-supervisor ven toda la cartera (el jefe de agencia, la de su agencia)."""
+líder ven toda la cartera (el jefe de agencia, la de su agencia)."""
 from datetime import timedelta
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
@@ -102,7 +102,7 @@ def lista():
     por_pagina = 50
     total_paginas = max((len(filas) + por_pagina - 1) // por_pagina, 1)
     usuarios = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre).all() \
-        if current_user.rol in ("admin", "supervisor", "jefe_agencia") else []
+        if current_user.rol in ("admin", "lider", "jefe_agencia") else []
     con_correo = sum(1 for c in filas if c["socio"].email)
     modelos_correo = Plantilla.query.filter_by(tipo="correo", activo=True).order_by(Plantilla.nombre).all()
     return render_template("seguimiento.html", vista=vista, VISTAS=VISTAS, conteos=conteos,
@@ -148,7 +148,7 @@ def notificar():
     vista = request.args.get("vista", "todos")
     modelo = db.get_or_404(Plantilla, request.form.get("modelo_id", type=int))
     casos, h = _casos()
-    enviados = sin_correo = repetidos = errores = con_reclamo = 0
+    enviados = sin_correo = repetidos = errores = con_reclamo = por_norma = 0
     for c in _filtrar(casos, vista if vista in VISTAS else "todos", h)[:1000]:
         op = c["op"]
         if c["reclamo"] and c["reclamo"].calificacion != "infundado":
@@ -165,6 +165,8 @@ def notificar():
         reg = enviar_al_socio(op, asunto, cuerpo, current_user, clave=clave)
         if reg.estado == "enviado":
             enviados += 1
+        elif reg.estado == "norma":
+            por_norma += 1
         else:
             errores += 1
             if reg.estado == "no_configurado":
@@ -177,6 +179,9 @@ def notificar():
         partes.append(f"{sin_correo} socio(s) sin correo registrado")
     if con_reclamo:
         partes.append(f"{con_reclamo} omitido(s) por tener reclamo ante el ente de control")
+    if por_norma:
+        partes.append(f"{por_norma} no enviado(s) por la norma de contacto (horario, límite diario o el socio pidió "
+                      "no recibir correos)")
     if repetidos:
         partes.append(f"{repetidos} ya lo habían recibido hoy")
     if errores:

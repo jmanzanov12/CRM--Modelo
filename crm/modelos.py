@@ -28,13 +28,13 @@ def _op(op_id):
 def lista():
     modelos = Plantilla.query.order_by(Plantilla.activo.desc(), Plantilla.tipo, Plantilla.nombre).all()
     return render_template("modelos/lista.html", modelos=modelos, TIPOS_MODELO=TIPOS_MODELO,
-                           puede_editar=current_user.rol in ("admin", "supervisor"))
+                           puede_editar=current_user.rol in ("admin", "lider"))
 
 
 @bp.route("/modelos/nuevo", methods=["GET", "POST"])
 @bp.route("/modelos/<int:modelo_id>", methods=["GET", "POST"])
 @login_required
-@rol_requerido("admin", "supervisor")
+@rol_requerido("admin", "lider")
 def editar(modelo_id=None):
     modelo = db.get_or_404(Plantilla, modelo_id) if modelo_id else Plantilla(tipo=request.args.get("tipo", "acta"),
                                                                               cartera="todas")
@@ -96,7 +96,7 @@ def editar(modelo_id=None):
 
 @bp.route("/modelos/<int:modelo_id>/estado", methods=["POST"])
 @login_required
-@rol_requerido("admin", "supervisor")
+@rol_requerido("admin", "lider")
 def cambiar_estado(modelo_id):
     modelo = db.get_or_404(Plantilla, modelo_id)
     modelo.activo = not modelo.activo

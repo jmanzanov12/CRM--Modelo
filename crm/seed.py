@@ -145,11 +145,11 @@ def cargar_demo():
     """Usuarios y cartera ficticia para probar. Clave de todos los usuarios demo: demo12345"""
     from .importer import procesar_carga
 
-    if User.query.filter_by(usuario="supervisor1").first():
+    if User.query.filter_by(usuario="lider1").first():
         return "Los datos de demostración ya existen."
     agencias = ["Matriz", "Norte", "Sur"]
     usuarios = [
-        ("supervisor1", "Supervisor Demo", "supervisor", None, "ninguna"),
+        ("lider1", "Líder Demo", "lider", None, "ninguna"),
         ("jefe.norte", "Jefe Agencia Norte", "jefe_agencia", "Norte", "ninguna"),
         ("abogado1", "Ab. Carlos Pérez", "abogado", None, "judicial"),
         ("abogado2", "Ab. María Torres", "abogado", None, "judicial"),

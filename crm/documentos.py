@@ -19,7 +19,7 @@ from html import escape
 from flask import current_app
 
 from .models import Documento, Plantilla, db
-from .utils import dinero, fecha_txt, hoy
+from .utils import ahora, dinero, fecha_txt, hoy
 
 CAMPO = re.compile(r"\{\{\s*([a-zA-Z_áéíóúñ]+)\s*\}\}")
 
@@ -649,13 +649,24 @@ def enviar_al_socio(operacion, asunto, cuerpo, usuario, para=None, clave=None):
     from .correo import enviar
     from .servicios import registrar_gestion
 
+    from .cumplimiento import verificar_contacto
+    from .models import EnvioCorreo
+
     para = (para or operacion.socio.email or "").strip()
+    problemas = verificar_contacto(operacion.socio, "correo", ahora(), "titular")
+    if problemas:  # LODC art. 49 / norma SPDP: no se envía, queda constancia del motivo
+        reg = EnvioCorreo(destinatario=para[:300], asunto=asunto[:300], tipo="socio", clave=clave,
+                          estado="norma", detalle=("No enviado por la norma de contacto: " + " ".join(problemas))[:500],
+                          socio_id=operacion.socio_id)
+        db.session.add(reg)
+        return reg
     reg = enviar([para] if para else [], asunto, texto_a_html(cuerpo), "socio", clave=clave, usuario=None)
     reg.socio_id = operacion.socio_id
     if reg.estado == "sin_correo":
         reg.detalle = "El socio no tiene correo registrado."
     if reg.estado == "enviado":
         registrar_gestion(operacion, usuario, categoria="prejudicial", tipo="Correo electrónico",
-                          resultado="Notificación enviada", contacto=para[:150],
+                          resultado="Notificación enviada", contacto=para[:150], medio="correo",
+                          interlocutor="titular", fecha_contacto=ahora(),
                           observacion=f"Asunto: {asunto}\n\n{cuerpo}"[:4000])
     return reg

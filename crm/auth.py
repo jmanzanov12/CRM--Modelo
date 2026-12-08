@@ -1,4 +1,5 @@
 """Ingreso, salida, cambio de clave y reglas de permisos por rol."""
+from datetime import timedelta
 from functools import wraps
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
@@ -33,7 +34,7 @@ def rol_requerido(*roles):
 def operaciones_visibles(usuario, query=None):
     """Filtra las operaciones que el usuario puede ver.
 
-    - Administrador y supervisor: toda la cartera.
+    - Administrador y líder: toda la cartera.
     - Jefe de agencia: la cartera de su agencia y la suya.
     - Abogados, empresas, gestores y oficiales: solo lo asignado a ellos.
     """
@@ -62,11 +63,11 @@ def puede_ver_socio(usuario, socio):
 
 
 def puede_cargar_cartera(usuario):
-    return usuario.rol in ("admin", "supervisor")
+    return usuario.rol in ("admin", "lider")
 
 
 def puede_reasignar(usuario):
-    return usuario.rol in ("admin", "supervisor")
+    return usuario.rol in ("admin", "lider")
 
 
 def puede_administrar_usuario(usuario, otro=None, rol=None):
@@ -86,6 +87,10 @@ def puede_administrar_usuario(usuario, otro=None, rol=None):
 # --------------------------------------------------------------------------
 # Vistas
 # --------------------------------------------------------------------------
+INTENTOS_MAXIMOS = 5
+MINUTOS_BLOQUEO = 15
+
+
 @bp.route("/ingresar", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
@@ -94,9 +99,15 @@ def login():
         usuario = (request.form.get("usuario") or "").strip().lower()
         clave = request.form.get("clave") or ""
         u = User.query.filter(func.lower(User.usuario) == usuario).first()
+        if u and u.bloqueado_hasta and u.bloqueado_hasta > ahora():
+            minutos = max(1, int((u.bloqueado_hasta - ahora()).total_seconds() // 60) + 1)
+            flash(f"Usuario bloqueado por intentos fallidos. Intente en {minutos} minuto(s) o pida al "
+                  "administrador que lo desbloquee.", "danger")
+            return render_template("auth/login.html"), 429
         if u and u.activo and u.check_password(clave):
             login_user(u)
             u.ultimo_ingreso = ahora()
+            u.intentos_fallidos, u.bloqueado_hasta = 0, None
             auditar("ingreso", "", u)
             db.session.commit()
             if u.debe_cambiar_clave:
@@ -106,6 +117,13 @@ def login():
             if destino and destino.startswith("/") and not destino.startswith("//"):
                 return redirect(destino)
             return redirect(url_for("main.inicio"))
+        if u:
+            u.intentos_fallidos = (u.intentos_fallidos or 0) + 1
+            if u.intentos_fallidos >= INTENTOS_MAXIMOS:
+                u.bloqueado_hasta = ahora() + timedelta(minutes=MINUTOS_BLOQUEO)
+                u.intentos_fallidos = 0
+                auditar("Usuario bloqueado", f"{u.usuario}: {INTENTOS_MAXIMOS} intentos fallidos", u)
+            db.session.commit()
         flash("Usuario o clave incorrectos, o el usuario está inactivo.", "danger")
     return render_template("auth/login.html")
 
@@ -126,8 +144,8 @@ def cambiar_clave():
         repetir = request.form.get("repetir") or ""
         if not current_user.check_password(actual):
             flash("La clave actual no es correcta.", "danger")
-        elif len(nueva) < 8:
-            flash("La clave nueva debe tener al menos 8 caracteres.", "danger")
+        elif len(nueva) < 10 or not any(ch.isdigit() for ch in nueva) or not any(ch.isalpha() for ch in nueva):
+            flash("La clave nueva debe tener al menos 10 caracteres, con letras y números.", "danger")
         elif nueva != repetir:
             flash("Las claves nuevas no coinciden.", "danger")
         else:

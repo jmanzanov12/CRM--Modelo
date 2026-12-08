@@ -54,6 +54,9 @@ def create_app(config_class=Config):
     app.register_blueprint(modelos_bp)
     app.register_blueprint(reclamos_bp)
     app.register_blueprint(movil_bp)
+    from .normativa import bp as normativa_bp
+
+    app.register_blueprint(normativa_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
@@ -175,6 +178,13 @@ def registrar_comandos(app):
         click.echo("Agregue esta línea al archivo .env del servidor (o como variable de entorno):")
         click.echo(f"CRM_CREADOR_CLAVE_HASH={generate_password_hash(clave)}")
 
+    @app.cli.command("respaldar")
+    def respaldar_cmd():
+        """Respalda ahora la base de datos y los documentos (también se hace solo cada día)."""
+        from .respaldos import respaldar
+
+        click.echo(f"Respaldo guardado en {respaldar(app)}")
+
     @app.cli.command("demo")
     def demo():
         """Carga usuarios y cartera de ejemplo para probar el sistema."""
@@ -207,5 +217,6 @@ def registrar_comandos(app):
                     agregadas.append(f"{tabla.name}.{col.name}")
         with db.engine.begin() as con:  # valores por defecto para registros antiguos
             con.execute(text("UPDATE cargas SET modo = 'completa' WHERE modo IS NULL"))
+            con.execute(text("UPDATE usuarios SET rol = 'lider' WHERE rol = 'supervisor'"))  # rol renombrado
         cargar_catalogos()
         click.echo("Columnas agregadas: " + (", ".join(agregadas) if agregadas else "ninguna"))

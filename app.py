@@ -35,9 +35,14 @@ if __name__ == "__main__":
 
     from crm.correo import iniciar_programador
 
+    from crm.respaldos import iniciar_respaldos
+
     if os.environ.get("CRM_SIN_CORREOS") != "1":
         for a in APPS.values():
             iniciar_programador(a)  # agenda diaria por correo a la hora CRM_HORA_CORREOS
+    if os.environ.get("CRM_SIN_RESPALDOS") != "1":
+        for a in APPS.values():
+            iniciar_respaldos(a)  # respaldo diario a la hora CRM_HORA_RESPALDO
 
     puerto = int(os.environ.get("PORT", "8000"))
     if ENTIDADES:

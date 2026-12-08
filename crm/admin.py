@@ -14,7 +14,7 @@ from .auth import puede_administrar_usuario, rol_requerido
 from .importer import Repartidor, asignar
 from .models import (CARTERA_POR_DEFECTO, CATEGORIAS_ETAPA, GRUPOS_CATALOGO, RECIBE_CARTERA, ROLES, ApiKey, Auditoria, Catalogo,
                      Operacion, User, db)
-from .utils import auditar, limpiar_texto, normalizar
+from .utils import a_decimal, auditar, limpiar_texto, normalizar
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -92,6 +92,9 @@ def usuario(user_id=None):
             CARTERA_POR_DEFECTO.get(rol, "ninguna")
         u.peso_asignacion = max(0, min(int(f.get("peso_asignacion") or 1), 10))
         u.activo = f.get("activo") == "1" if not nuevo else True
+        u.honorario_porcentaje = a_decimal(f.get("honorario_porcentaje")) if f.get("honorario_porcentaje") else None
+        if f.get("desbloquear") or f.get("restablecer"):
+            u.intentos_fallidos, u.bloqueado_hasta = 0, None
         clave = (f.get("clave") or "").strip()
         clave_generada = None
         if nuevo or f.get("restablecer"):
@@ -148,7 +151,7 @@ def importar_usuarios():
         flash("El archivo está vacío.", "danger")
         return redirect(url_for("admin.usuarios"))
     enc = [normalizar(c) for c in filas[0]]
-    roles_por_nombre = {normalizar(v): k for k, v in ROLES.items()} | {k: k for k in ROLES}
+    roles_por_nombre = {normalizar(v): k for k, v in ROLES.items()} | {k: k for k in ROLES} | {"supervisor": "lider"}
     resultado = []
     for fila in filas[1:]:
         d = {enc[i]: limpiar_texto(v) for i, v in enumerate(fila) if i < len(enc)}
@@ -241,10 +244,26 @@ def integracion():
 
 
 @bp.route("/bitacora")
-@rol_requerido("admin", "supervisor")
+@rol_requerido("admin", "lider")
 def bitacora():
-    pagina = (Auditoria.query.order_by(Auditoria.fecha.desc())).paginate(per_page=100, error_out=False)
-    return render_template("admin/bitacora.html", pagina=pagina)
+    """Bitácora de acciones y de accesos a datos personales (consultas de fichas, exportaciones, informes)."""
+    q = Auditoria.query
+    texto = (request.args.get("q") or "").strip()
+    accion = request.args.get("accion") or ""
+    if texto:
+        q = q.filter(Auditoria.detalle.ilike(f"%{texto}%"))
+    if accion:
+        q = q.filter(Auditoria.accion == accion)
+    if request.args.get("usuario_id", type=int):
+        q = q.filter(Auditoria.usuario_id == request.args.get("usuario_id", type=int))
+    if request.args.get("exportar"):
+        filas = [[r.fecha, r.usuario.nombre if r.usuario else "Sistema / API", r.accion, r.detalle]
+                 for r in q.order_by(Auditoria.fecha.desc()).limit(50000)]
+        return exportar.excel("bitacora", "Bitácora", ["Fecha", "Usuario", "Acción", "Detalle"], filas)
+    pagina = q.order_by(Auditoria.fecha.desc()).paginate(per_page=100, error_out=False)
+    acciones = [a for (a,) in db.session.query(Auditoria.accion).distinct().order_by(Auditoria.accion) if a]
+    return render_template("admin/bitacora.html", pagina=pagina, acciones=acciones, texto=texto, accion=accion,
+                           usuarios=User.query.order_by(User.nombre).all())
 
 
 # --------------------------------------------------------------------------

@@ -56,6 +56,21 @@ def a_entero(valor):
     return int(d) if d is not None else None
 
 
+def a_fecha_hora(valor):
+    """«2026-12-08T10:30» (campo datetime-local) o «08/12/2026 10:30» → datetime. Vacío → None."""
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, datetime):
+        return valor.replace(microsecond=0)
+    texto = str(valor).strip()
+    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(texto, fmt)
+        except ValueError:
+            continue
+    raise ValueError(f"fecha y hora no válida: {valor}")
+
+
 def a_fecha(valor):
     if valor is None or valor == "":
         return None

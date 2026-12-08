@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Cumplimiento normativo{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-shield-check"></i> Cumplimiento normativo</h1>
+<p class="text-muted">Reglas para contactar a los socios. El sistema las aplica a todos los usuarios, incluidas las empresas de cobranza externas, y deja constancia en el informe de gestiones para la SEPS.</p>
+<div class="row g-3">
+<div class="col-lg-7"><div class="card"><div class="card-header">Reglas de contacto</div><div class="card-body">
+<form method="post">{{ csrf() }}
+  <label class="form-label">Días permitidos</label>
+  <div class="d-flex flex-wrap gap-3 mb-3">{% for d in DIAS_SEMANA %}<div class="form-check">
+    <input class="form-check-input" type="checkbox" name="dias" value="{{ loop.index0 }}" id="d{{ loop.index0 }}" {{ 'checked' if loop.index0 in r.dias }}>
+    <label class="form-check-label" for="d{{ loop.index0 }}">{{ d }}</label></div>{% endfor %}</div>
+  <div class="row g-2 mb-3">
+    <div class="col-sm-4"><label class="form-label">Desde</label><input type="time" name="desde" class="form-control" value="{{ r.desde.strftime('%H:%M') }}"></div>
+    <div class="col-sm-4"><label class="form-label">Hasta</label><input type="time" name="hasta" class="form-control" value="{{ r.hasta.strftime('%H:%M') }}"></div>
+    <div class="col-sm-4"><label class="form-label">Gestiones por día y medio</label><input type="number" min="1" max="10" name="maximo" class="form-control" value="{{ r.maximo }}"></div>
+  </div>
+  <label class="form-label">Si un usuario intenta registrar una gestión fuera de estas reglas</label>
+  <div class="mb-3">
+    <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="bloquear" id="mB" {{ 'checked' if r.modo == 'bloquear' }}>
+      <label class="form-check-label" for="mB"><strong>Impedirlo</strong> (recomendado)</label></div>
+    <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="avisar" id="mA" {{ 'checked' if r.modo == 'avisar' }}>
+      <label class="form-check-label" for="mA">Permitirlo con justificación escrita, que aparece en el informe</label></div>
+    <div class="form-text">La negociación con un tercero siempre se impide. Los contactos que inicia el socio no cuentan.</div>
+  </div>
+  <label class="form-label">Feriados (uno por línea: AAAA-MM-DD descripción)</label>
+  <textarea name="feriados" class="form-control font-monospace small" rows="10">{{ r.feriados_texto }}</textarea>
+  <div class="form-text mb-3">El Gobierno traslada algunos feriados por decreto: revise cada año la lista oficial del Ministerio de Turismo y agregue los feriados locales de su cantón.</div>
+  <button class="btn btn-primary">Guardar reglas</button>
+</form>
+<form method="post" class="d-flex gap-2 mt-3 align-items-end">{{ csrf() }}<input type="hidden" name="accion" value="sugeridos">
+  <div><label class="form-label small mb-0">Agregar feriados nacionales del año</label><input type="number" name="anio" value="{{ anio }}" class="form-control form-control-sm" style="width:7rem"></div>
+  <button class="btn btn-sm btn-outline-primary">Agregar</button></form>
+</div></div></div>
+<div class="col-lg-5"><div class="card"><div class="card-header">Marco normativo</div><ul class="list-group list-group-flush">
+  {% for ley, texto in MARCO %}<li class="list-group-item"><strong>{{ ley }}</strong><br><small>{{ texto }}</small></li>{% endfor %}
+</ul><div class="card-body small text-muted">Valores por defecto: lunes a viernes de 07:00 a 20:00, una gestión diaria por medio (LODC art. 49). Confirme el horario con su asesor legal.
+<hr class="my-2">Además, el sistema:<ul class="mb-0">
+<li>pide en cada contacto con quién se habló (titular, codeudor, garante, tercero);</li>
+<li>respeta los medios por los que el socio pidió no ser contactado;</li>
+<li>no envía correos al socio fuera de las reglas;</li>
+<li>registra quién abrió cada ficha y quién exportó información (Bitácora);</li>
+<li>emite el informe de gestiones del socio para la SEPS (ficha → <em>Informe SEPS</em>).</li></ul></div></div></div>
+</div>
+{% endblock %}

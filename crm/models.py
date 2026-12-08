@@ -20,7 +20,7 @@ db = SQLAlchemy()
 # --------------------------------------------------------------------------
 ROLES = {
     "admin": "Administrador",
-    "supervisor": "Supervisor",
+    "lider": "Líder",
     "jefe_agencia": "Jefe de agencia",
     "abogado": "Abogado",
     "empresa": "Empresa de cobranza",
@@ -28,7 +28,7 @@ ROLES = {
     "oficial": "Oficial de crédito",
 }
 # Roles que ven toda la cartera.
-ROLES_VEN_TODO = {"admin", "supervisor"}
+ROLES_VEN_TODO = {"admin", "lider"}
 # Roles que pueden recibir cartera asignada y su tipo por defecto.
 CARTERA_POR_DEFECTO = {
     "abogado": "judicial",
@@ -58,6 +58,9 @@ class User(UserMixin, db.Model):
     debe_cambiar_clave = db.Column(db.Boolean, default=True)
     creado = db.Column(db.DateTime, default=ahora)
     ultimo_ingreso = db.Column(db.DateTime)
+    intentos_fallidos = db.Column(db.Integer, default=0)
+    bloqueado_hasta = db.Column(db.DateTime)
+    honorario_porcentaje = db.Column(db.Numeric(5, 2))  # % sobre lo recuperado (abogados y empresas)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -100,6 +103,8 @@ class Socio(db.Model):
     # Fecha en que un usuario registró datos de contacto nuevos. Desde entonces las cargas
     # del core ya no sobrescriben el contacto, para no perder la información conseguida.
     fecha_actualizacion_datos = db.Column(db.DateTime)
+    # Medios por los que el socio pidió no ser contactado (llamada,mensaje,correo,visita,escrito)
+    no_contactar = db.Column(db.String(100))
     # "manual" = registrado a mano (p. ej. vino a la oficina y no estaba en la base). Cuando luego llega
     # en una carga masiva, la carga solo completa los datos que faltan y no cambia lo registrado a mano.
     origen = db.Column(db.String(10), default="carga")  # carga | manual
@@ -272,6 +277,12 @@ class Gestion(db.Model):
     latitud = db.Column(db.Float)
     longitud = db.Column(db.Float)
     origen = db.Column(db.String(20))  # web | movil | api
+    # Cumplimiento normativo (LODC art. 49, norma SPDP 2026): medio, con quién se habló, hora real del
+    # contacto y, si se registró pese a una observación, cuál fue y su justificación.
+    medio = db.Column(db.String(15), index=True)  # ver cumplimiento.MEDIOS
+    interlocutor = db.Column(db.String(15))  # ver cumplimiento.INTERLOCUTORES
+    fecha_contacto = db.Column(db.DateTime)
+    cumplimiento = db.Column(db.String(600))
 
     @property
     def mapa_url(self):
@@ -383,10 +394,13 @@ class Pago(db.Model):
     origen = db.Column(db.String(20), default="manual")  # manual | core
     referencia = db.Column(db.String(100))
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    # Responsable del caso cuando entró el pago (para honorarios y metas)
+    responsable_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
     creado = db.Column(db.DateTime, default=ahora)
 
     operacion = db.relationship("Operacion")
-    usuario = db.relationship("User")
+    usuario = db.relationship("User", foreign_keys=[usuario_id])
+    responsable = db.relationship("User", foreign_keys=[responsable_id])
 
 
 class Documento(db.Model):
@@ -638,3 +652,58 @@ class Configuracion(db.Model):
     @staticmethod
     def valores():
         return {c.clave: c.valor for c in Configuracion.query.all()}
+
+
+class Plazo(db.Model):
+    """Audiencias, términos y diligencias de un juicio, con su vencimiento."""
+
+    __tablename__ = "plazos"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False, index=True)
+    tipo = db.Column(db.String(20), default="termino")  # audiencia | termino | diligencia
+    descripcion = db.Column(db.String(200), nullable=False)
+    fecha_inicio = db.Column(db.Date)  # notificación desde la que corre el término
+    dias = db.Column(db.Integer)  # días del término
+    habiles = db.Column(db.Boolean, default=True)
+    vence = db.Column(db.DateTime, nullable=False, index=True)  # fecha y hora de la audiencia o vencimiento
+    lugar = db.Column(db.String(200))
+    cumplido = db.Column(db.Boolean, default=False, index=True)
+    fecha_cumplido = db.Column(db.DateTime)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+
+    operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+
+
+class GastoJudicial(db.Model):
+    """Gastos de un juicio (citación, peritos, publicaciones, copias…)."""
+
+    __tablename__ = "gastos_judiciales"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False, index=True)
+    fecha = db.Column(db.Date, default=hoy, index=True)
+    concepto = db.Column(db.String(150), nullable=False)
+    valor = db.Column(db.Numeric(14, 2), nullable=False)
+    comprobante = db.Column(db.String(100))
+    reembolsable = db.Column(db.Boolean, default=True)  # se cobra al socio
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+
+    operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+
+
+class Meta(db.Model):
+    """Meta mensual de un responsable (abogado, empresa, gestor u oficial)."""
+
+    __tablename__ = "metas"
+    id = db.Column(db.Integer, primary_key=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False, index=True)
+    mes = db.Column(db.String(7), nullable=False, index=True)  # AAAA-MM
+    recuperacion = db.Column(db.Numeric(14, 2))
+    acuerdos = db.Column(db.Integer)
+    gestiones = db.Column(db.Integer)
+
+    usuario = db.relationship("User")
+    __table_args__ = (db.UniqueConstraint("usuario_id", "mes"),)

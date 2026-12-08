@@ -23,7 +23,7 @@ def app(tmp_path):
     with app.app_context():
         cargar_catalogos()
         for login, rol, recibe, agencia in [
-            ("admin", "admin", "ninguna", None), ("sup", "supervisor", "ninguna", None),
+            ("admin", "admin", "ninguna", None), ("sup", "lider", "ninguna", None),
             ("ab1", "abogado", "judicial", None), ("ab2", "abogado", "judicial", None),
             ("g1", "gestor", "extrajudicial", "Matriz"), ("g2", "gestor", "extrajudicial", "Norte"),
             ("jefe", "jefe_agencia", "ninguna", "Norte"),
@@ -32,8 +32,17 @@ def app(tmp_path):
                      debe_cambiar_clave=False)
             u.set_password("clave12345")
             db.session.add(u)
+        # Las pruebas corren a cualquier hora: reglas de contacto amplias (la prueba de la norma las ajusta)
+        abrir_reglas_de_contacto()
         db.session.commit()
     yield app
+
+
+def abrir_reglas_de_contacto():
+    from crm.models import Configuracion
+    for k, v in {"cumplimiento_dias": "0,1,2,3,4,5,6", "cumplimiento_desde": "00:00",
+                 "cumplimiento_hasta": "23:59", "cumplimiento_maximo_diario": "20"}.items():
+        db.session.merge(Configuracion(clave=k, valor=v))
 
 
 def login(client, usuario):
@@ -130,7 +139,7 @@ def test_ficha_gestion_acuerdo_pago_y_alertas(app):
     assert r.status_code == 302
     # Gestión con promesa vencida -> alerta
     ayer = (hoy() - timedelta(days=1)).isoformat()
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
                                    "resultado": "Promesa de pago", "monto_promesa": "100", "fecha_promesa": ayer,
                                    "observacion": "Pagará mañana"})
     html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
@@ -311,7 +320,7 @@ def test_tablero_e_historicos(app):
     with app.app_context():
         op = Operacion.query.one()
         op_id, socio_id = op.id, op.socio_id
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
                                    "resultado": "Promesa de pago", "monto_promesa": "100",
                                    "fecha_promesa": hoy().isoformat(), "observacion": "x"})
     c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acta", "monto_total": "600",
@@ -603,7 +612,7 @@ def test_reclamos_ante_ente_de_control(app):
     login(c, resp)
     texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
     assert "solo la administración lo gestiona" in texto
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
                                    "observacion": "x"})
     with app.app_context():
         assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 0
@@ -612,7 +621,7 @@ def test_reclamos_ante_ente_de_control(app):
     login(c, "admin")
     c.post(f"/reclamo/{rid}", data={"tipo": "reclamo", "calificacion": "infundado", "solo_administracion": "1"})
     login(c, resp)
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
                                    "observacion": "x"})
     with app.app_context():
         assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 1
@@ -636,7 +645,7 @@ def test_movil_gps_foto_y_api_de_gestiones(app):
         db.session.add(key)
         db.session.commit()
     # Gestión de campo con GPS y foto
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Visita domiciliaria",
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Visita domiciliaria",
                                    "resultado": "Promesa de pago", "observacion": "Visita", "latitud": "-2.900128",
                                    "longitud": "-79.004531", "movil": "1",
                                    "foto": (BytesIO(b"\xff\xd8\xff\xe0foto"), "visita.jpg")},
@@ -967,3 +976,127 @@ def test_etapas_procesales_por_proceso_y_agregadas_por_usuarios(app):
         assert (e.categoria, e.nota, e.creado_por.usuario) == ("monitorio", "Práctica", "admin")
     html = c.get("/admin/catalogos").get_data(as_text=True)
     assert "Agregada por" in html and "Monitorio" in html
+
+
+def test_norma_de_contacto_e_informe_seps(app):
+    from datetime import datetime
+
+    from docx import Document
+
+    from crm.cumplimiento import evaluar_historial, feriados_sugeridos, problemas_de_horario
+    from crm.models import Auditoria, Configuracion, Socio
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPN", "Matriz", 900, 40)])
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OPN").one()
+        op_id, socio_id, resp = op.id, op.socio_id, op.asignado_a.usuario
+        # Reglas por defecto (LODC art. 49): lunes a viernes 07:00-20:00, una por día y medio
+        for k in ("cumplimiento_dias", "cumplimiento_desde", "cumplimiento_hasta", "cumplimiento_maximo_diario"):
+            db.session.delete(db.session.get(Configuracion, k))
+        db.session.add(Configuracion(clave="cumplimiento_feriados", valor="2026-12-25 Navidad"))
+        db.session.commit()
+        assert problemas_de_horario(datetime(2026, 12, 7, 10, 0)) == []  # lunes
+        assert "sábado" in problemas_de_horario(datetime(2026, 12, 5, 10, 0))[0]
+        assert "horario" in problemas_de_horario(datetime(2026, 12, 7, 21, 0))[0]
+        assert "feriado" in problemas_de_horario(datetime(2026, 12, 25, 10, 0))[0]
+        assert feriados_sugeridos(2027)[datetime(2027, 3, 26).date()] == "Viernes Santo"
+
+    login(c, resp)
+    base = {"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica", "resultado": "No contesta"}
+    # Sin indicar con quién se habló, no se registra
+    r = c.post("/gestion/nueva", data={**base, "fecha_contacto": "2026-12-07T10:00"}, follow_redirects=True)
+    assert "con quién se habló" in r.get_data(as_text=True)
+    # Lunes 10:00: se registra
+    c.post("/gestion/nueva", data={**base, "interlocutor": "nadie", "fecha_contacto": "2026-12-07T10:00"})
+    # Segunda llamada el mismo día: bloqueada; por WhatsApp sí se puede
+    r = c.post("/gestion/nueva", data={**base, "interlocutor": "titular", "fecha_contacto": "2026-12-07T15:00"},
+               follow_redirects=True)
+    assert "Ya hubo 1 gestión" in r.get_data(as_text=True)
+    c.post("/gestion/nueva", data={**base, "tipo": "Mensaje de WhatsApp", "interlocutor": "titular",
+                                   "fecha_contacto": "2026-12-07T15:00"})
+    # Sábado: bloqueada. Con un tercero no se negocia
+    r = c.post("/gestion/nueva", data={**base, "interlocutor": "titular", "fecha_contacto": "2026-12-05T10:00"},
+               follow_redirects=True)
+    assert "sábado" in r.get_data(as_text=True)
+    r = c.post("/gestion/nueva", data={**base, "interlocutor": "tercero", "resultado": "Promesa de pago",
+                                       "fecha_contacto": "2026-12-08T10:00"}, follow_redirects=True)
+    assert "tercero" in r.get_data(as_text=True)
+    # El socio llamó por su cuenta el sábado: se registra sin observación
+    c.post("/gestion/nueva", data={**base, "interlocutor": "titular", "iniciativa_socio": "1",
+                                   "resultado": "Promesa de pago", "fecha_contacto": "2026-12-05T10:00"})
+    # Modo «avisar»: se registra con justificación
+    with app.app_context():
+        db.session.add(Configuracion(clave="cumplimiento_modo", valor="avisar"))
+        db.session.commit()
+    r = c.post("/gestion/nueva", data={**base, "interlocutor": "titular", "fecha_contacto": "2026-12-07T21:30"},
+               follow_redirects=True)
+    assert "Escriba la justificación" in r.get_data(as_text=True)
+    c.post("/gestion/nueva", data={**base, "tipo": "Correo electrónico", "interlocutor": "titular",
+                                   "fecha_contacto": "2026-12-07T21:30", "justificacion": "El socio pidió que le escriban de noche"})
+    with app.app_context():
+        gs = Gestion.query.filter_by(socio_id=socio_id).order_by(Gestion.id).all()
+        assert [g.medio for g in gs] == ["llamada", "mensaje", "llamada", "correo"]
+        assert gs[2].cumplimiento.startswith("Contacto iniciado")
+        assert "Justificación: El socio pidió" in gs[3].cumplimiento
+        assert all(not v for k, v in evaluar_historial(gs[:3]).items())
+
+    # El socio pide no ser contactado por correo: no se le envían correos
+    c.post(f"/socio/{socio_id}/medios", data={"no_contactar": ["correo"], "motivo": "Oficio del socio"})
+    with app.app_context():
+        assert db.session.get(Socio, socio_id).no_contactar == "correo"
+        db.session.merge(Configuracion(clave="cumplimiento_modo", valor="bloquear"))
+        db.session.commit()
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "No contactar por: Correo electrónico" in html
+    r = c.post("/gestion/nueva", data={**base, "tipo": "Correo electrónico", "interlocutor": "titular",
+                                       "fecha_contacto": "2026-12-04T10:00"}, follow_redirects=True)
+    assert "pidió no ser contactado" in r.get_data(as_text=True)
+
+    # Informe para la SEPS (solo administración y líderes) y bitácora de accesos
+    assert c.get(f"/socio/{socio_id}/informe-seps").status_code == 403
+    login(c, "sup")
+    r = c.get(f"/socio/{socio_id}/informe-seps")
+    assert r.status_code == 200
+    doc = Document(BytesIO(r.data))
+    texto = "\n".join(p.text for p in doc.paragraphs) + "\n".join(
+        cel.text for t in doc.tables for fila in t.rows for cel in fila.cells)
+    assert "PEREZ JUAN" in texto and "Ley Orgánica de Defensa del Consumidor, art. 49" in texto
+    assert "Contacto iniciado por el socio" in texto and "Justificación: El socio pidió" in texto
+    assert "Correo electrónico" in texto and "Dentro de la norma" in texto
+    r = c.get(f"/socio/{socio_id}/informe-seps?formato=xlsx")
+    wb = load_workbook(BytesIO(r.data))
+    assert wb["Gestiones"].max_row == 5 and "Cumplimiento" in wb["Gestiones"]["O1"].value
+    with app.app_context():
+        acciones = {a.accion for a in Auditoria.query.all()}
+        assert {"Consulta de ficha", "Informe de gestiones para la SEPS", "Exportación a Excel",
+                "Medios de contacto del socio"} <= acciones
+
+
+def test_bloqueo_por_intentos_y_respaldo(app, tmp_path, monkeypatch):
+    c = app.test_client()
+    for _ in range(5):
+        c.post("/ingresar", data={"usuario": "g1", "clave": "mala"})
+    r = c.post("/ingresar", data={"usuario": "g1", "clave": "clave12345"})
+    assert r.status_code == 429 and "bloqueado" in r.get_data(as_text=True)
+    with app.app_context():
+        u = User.query.filter_by(usuario="g1").one()
+        assert u.bloqueado_hasta is not None
+        u.bloqueado_hasta = None
+        db.session.commit()
+    login(c, "g1")
+
+    import sqlite3
+
+    from crm.respaldos import respaldar
+    monkeypatch.setenv("CRM_CARPETA_RESPALDOS", str(tmp_path / "resp"))
+    dbfile = tmp_path / "base.db"
+    sqlite3.connect(dbfile).execute("create table t (x)").connection.commit()
+    app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{dbfile}"
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    (tmp_path / "docs" / "a.txt").write_text("hola")
+    app.config["UPLOAD_FOLDER"] = str(tmp_path / "docs")
+    destino = respaldar(app)
+    import os
+    assert os.path.exists(os.path.join(destino, "crm.db")) and os.path.exists(os.path.join(destino, "documentos.zip"))

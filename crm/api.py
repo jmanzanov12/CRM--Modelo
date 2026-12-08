@@ -75,6 +75,8 @@ def _gestion_json(g):
         "estado_procesal": g.estado_procesal, "observacion": g.observacion, "monto_promesa": _num(g.monto_promesa),
         "fecha_promesa": _f(g.fecha_promesa), "usuario": g.usuario.usuario,
         "latitud": g.latitud, "longitud": g.longitud, "origen": g.origen or "web",
+        "medio": g.medio, "interlocutor": g.interlocutor, "fecha_contacto": _f(g.fecha_contacto),
+        "observacion_norma": g.cumplimiento,
     }
 
 
@@ -202,9 +204,19 @@ def nueva_gestion():
         return jsonify(error="Indique 'usuario' (el caso no tiene responsable)."), 400
     if not d.get("tipo"):
         return jsonify(error="Falta 'tipo' (ej.: Llamada telefónica)."), 400
+    from .cumplimiento import INTERLOCUTORES, medio_de, verificar_contacto
+    from .utils import a_fecha_hora
+
     try:
+        categoria = "judicial" if d.get("categoria") == "judicial" else "prejudicial"
+        momento = a_fecha_hora(d.get("fecha_contacto")) or ahora()
+        interlocutor = d.get("interlocutor") if d.get("interlocutor") in INTERLOCUTORES else None
+        medio = medio_de(d["tipo"]) if categoria == "prejudicial" else None
+        # La API no rechaza (el contacto ya ocurrió en otro sistema), pero deja la observación de la norma.
+        problemas = verificar_contacto(op.socio, medio, momento, interlocutor, d.get("resultado"))
         g = registrar_gestion(
-            op, usuario, categoria=d.get("categoria") if d.get("categoria") == "judicial" else "prejudicial",
+            op, usuario, categoria=categoria, medio=medio, interlocutor=interlocutor, fecha_contacto=momento,
+            cumplimiento=(" ".join(problemas)[:600] or None),
             tipo=str(d["tipo"])[:80], resultado=(d.get("resultado") or None), observacion=d.get("observacion"),
             contacto=d.get("contacto"), monto_promesa=a_decimal(d.get("monto_promesa")),
             fecha_promesa=a_fecha(d.get("fecha_promesa")), fecha_proxima_accion=a_fecha(d.get("fecha_proxima_accion")),

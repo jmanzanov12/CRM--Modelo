@@ -70,6 +70,13 @@ o el core. Queda en el historial del socio con origen "api".
 En lugar de `numero_operacion` puede enviar `cedula`. Si no envía `usuario`, se registra a nombre del
 responsable del caso. Respuesta 201 con la gestión creada.
 
+**Norma de contacto (LODC art. 49, norma SPDP 2026).** Envíe también `interlocutor` (`titular`,
+`codeudor`, `garante`, `tercero` o `nadie`) y `fecha_contacto` (`2026-12-08T10:30`, hora real del
+contacto). La API no rechaza la gestión, porque el contacto ya ocurrió en el otro sistema, pero si
+estuvo fuera del horario o de los días permitidos, superó el máximo diario por medio o el socio pidió no
+ser contactado por ese medio, lo devuelve en `observacion_norma` y aparece en el informe de
+cumplimiento. El sistema que llama debe aplicar las mismas reglas antes de contactar.
+
 ## GET /reclamos?estado=abiertos
 Reclamos y denuncias ante el ente de control, con su calificación (`fundado`, `infundado`,
 `en_tramite`) y si el caso está reservado a la administración. Use `estado=todos` para incluir los cerrados.

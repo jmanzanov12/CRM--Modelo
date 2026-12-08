@@ -7,7 +7,7 @@ Para el administrador de la institución. Explica cómo trabaja el CRM por dentr
 1. **Ingrese** con el usuario de administrador y la clave temporal que recibió; cree su clave propia.
 2. **Datos de la institución:** razón social, RUC, domicilio, gerente general, procurador judicial,
    correos y **logo**. Estos datos llenan las actas y documentos.
-3. **Usuarios:** cree abogados, empresas de cobranza, gestores, supervisores y jefes de agencia, uno a
+3. **Usuarios:** cree abogados, empresas de cobranza, gestores, líderes y jefes de agencia, uno a
    uno o *Crear varios desde Excel*. Para cada uno indique:
    - **Rol** (qué puede hacer).
    - **Agencia** (los oficiales solo reciben casos de su agencia).
@@ -23,7 +23,7 @@ Para el administrador de la institución. Explica cómo trabaja el CRM por dentr
 | Rol | Ve | Puede |
 |---|---|---|
 | Administrador | Toda la cartera | Todo: usuarios, catálogos, cargas, modelos, API, configuración |
-| Supervisor | Toda la cartera | Cargar cartera, reasignar, tablero, bitácora |
+| Líder | Toda la cartera | Cargar cartera, reasignar, tablero, bitácora |
 | Jefe de agencia | Cartera de su agencia | Crear y administrar a sus oficiales |
 | Abogado | Su cartera (judicial) | Gestiones, acuerdos, pagos, documentos |
 | Empresa de cobranza, gestor, oficial | Su cartera (extrajudicial) | Igual que el abogado |

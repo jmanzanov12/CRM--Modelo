@@ -1,6 +1,6 @@
 # Guía práctica de uso
 
-Para abogados, gestores, empresas de cobranza, oficiales de crédito, jefes de agencia y supervisores.
+Para abogados, gestores, empresas de cobranza, oficiales de crédito, jefes de agencia y líderes.
 
 ## 1. Ingresar
 
@@ -109,7 +109,7 @@ Los acuerdos que nacen de un reclamo quedan marcados.
 Cada lista tiene un **botón verde** para descargar en Excel lo que está viendo, con los filtros que
 aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
 
-## 12. Para supervisores y jefes de agencia
+## 12. Para líderes y jefes de agencia
 
 - **Tablero:** recuperación, acuerdos cumplidos e incumplidos, actas, promesas, contactabilidad,
   avances procesales y productividad por usuario. Exportable e imprimible.
@@ -121,6 +121,6 @@ aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
 
 **Olvidé mi clave.** Pida al administrador de su institución una clave temporal.
 
-**No veo un caso.** Solo ve los casos asignados a usted. Si debería tenerlo, avise al supervisor.
+**No veo un caso.** Solo ve los casos asignados a usted. Si debería tenerlo, avise a su líder.
 
 **Me equivoqué en una gestión.** Registre otra gestión aclarando el error; las gestiones no se borran.

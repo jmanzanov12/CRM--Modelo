@@ -32,12 +32,12 @@
     <li><a class="nav-link {% if ep == 'main.nuevo_socio' %}active{% endif %}" href="{{ url_for('main.nuevo_socio') }}"><i class="bi bi-person-plus"></i> Registrar socio</a></li>
     <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
     <li><a class="nav-link {% if ep.startswith('modelos.') %}active{% endif %}" href="{{ url_for('modelos.lista') }}"><i class="bi bi-file-earmark-text"></i> Modelos de documentos</a></li>
-    {% if current_user.rol in ('admin', 'supervisor') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
-    {% if current_user.rol in ('admin', 'supervisor') %}
+    {% if current_user.rol in ('admin', 'lider') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
+    {% if current_user.rol in ('admin', 'lider') %}
     <div class="seccion">Carga de cartera</div>
     <li><a class="nav-link {% if ep.startswith('main.cargas') or ep == 'main.detalle_carga' %}active{% endif %}" href="{{ url_for('main.cargas') }}"><i class="bi bi-cloud-upload"></i> Cargar Excel</a></li>
     {% endif %}
-    {% if current_user.rol in ('admin', 'jefe_agencia', 'supervisor') %}
+    {% if current_user.rol in ('admin', 'jefe_agencia', 'lider') %}
     <div class="seccion">Administración</div>
     {% endif %}
     {% if current_user.rol in ('admin', 'jefe_agencia') %}
@@ -45,11 +45,12 @@
     {% endif %}
     {% if current_user.rol == 'admin' %}
     <li><a class="nav-link {% if ep == 'admin.catalogos' %}active{% endif %}" href="{{ url_for('admin.catalogos') }}"><i class="bi bi-list-check"></i> Listas y catálogos</a></li>
+    <li><a class="nav-link {% if ep == 'normativa.configurar' %}active{% endif %}" href="{{ url_for('normativa.configurar') }}"><i class="bi bi-shield-check"></i> Cumplimiento normativo</a></li>
     <li><a class="nav-link {% if ep == 'admin.institucion' %}active{% endif %}" href="{{ url_for('admin.institucion') }}"><i class="bi bi-building"></i> Datos de la institución</a></li>
     <li><a class="nav-link {% if ep == 'admin.correos' %}active{% endif %}" href="{{ url_for('admin.correos') }}"><i class="bi bi-envelope"></i> Alertas por correo</a></li>
     <li><a class="nav-link {% if ep == 'admin.integracion' %}active{% endif %}" href="{{ url_for('admin.integracion') }}"><i class="bi bi-plug"></i> Integración (API)</a></li>
     {% endif %}
-    {% if current_user.rol in ('admin', 'supervisor') %}
+    {% if current_user.rol in ('admin', 'lider') %}
     <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
     {% endif %}
   </ul>

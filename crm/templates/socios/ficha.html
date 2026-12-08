@@ -15,7 +15,7 @@
     {% if r.solo_administracion %}<strong>Solo la administración gestiona este caso.</strong>{% endif %}</div>
     {% if r.instrucciones %}<div class="mt-1"><i class="bi bi-info-circle"></i> {{ r.instrucciones }}</div>{% endif %}
   </div>
-  {% if current_user.rol in ('admin', 'supervisor') %}<a class="btn btn-sm btn-outline-dark no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Ver / calificar</a>{% endif %}
+  {% if current_user.rol in ('admin', 'lider') %}<a class="btn btn-sm btn-outline-dark no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Ver / calificar</a>{% endif %}
 </div>
 {% endfor %}
 
@@ -44,6 +44,18 @@
         {% if socio.direccion %}<span><i class="bi bi-geo-alt"></i> {{ socio.direccion }}</span>{% endif %}
         {% if socio.direccion_trabajo %}<span><i class="bi bi-building"></i> {{ socio.direccion_trabajo }}</span>{% endif %}
       </div>
+      <div class="mt-1 small no-imprimir">
+        {% if bloqueados %}<span class="text-danger"><i class="bi bi-slash-circle"></i> No contactar por: {% for m in bloqueados|sort %}{{ MEDIOS[m] }}{{ ', ' if not loop.last }}{% endfor %}.</span>
+        {% else %}<span class="text-muted"><i class="bi bi-shield-check"></i> Medios de contacto autorizados</span>{% endif %}
+        <a href="#" data-bs-toggle="collapse" data-bs-target="#panelMedios" class="ms-1">Cambiar</a>
+        <form method="post" action="{{ url_for('normativa.medios', socio_id=socio.id) }}" class="collapse border rounded p-2 mt-1 bg-light" id="panelMedios">{{ csrf() }}
+          <div class="mb-1">El socio pidió <strong>no</strong> ser contactado por:</div>
+          <div class="d-flex flex-wrap gap-3 mb-2">{% for k, v in MEDIOS.items() %}<div class="form-check">
+            <input class="form-check-input" type="checkbox" name="no_contactar" value="{{ k }}" id="nc{{ k }}" {{ 'checked' if k in bloqueados }}>
+            <label class="form-check-label" for="nc{{ k }}">{{ v }}</label></div>{% endfor %}</div>
+          <div class="d-flex gap-2"><input name="motivo" class="form-control form-control-sm" placeholder="Cómo lo pidió (llamada, oficio, correo…)">
+          <button class="btn btn-sm btn-primary">Guardar</button></div></form>
+      </div>
     </div>
     <div class="d-flex flex-wrap gap-2 no-imprimir">
       <a href="#form-gestion" class="btn btn-primary"><i class="bi bi-plus-circle"></i> Registrar gestión</a>
@@ -52,9 +64,11 @@
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
       <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
       <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
-      {% if current_user.rol in ('admin', 'supervisor') %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
+      {% if current_user.rol in ('admin', 'lider') %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
       {% if socio.origen == 'manual' %}<a class="btn btn-outline-secondary" href="{{ url_for('main.completar_socio', socio_id=socio.id) }}"><i class="bi bi-pencil-square"></i> Completar datos</a>{% endif %}
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
+      {% if current_user.rol in ('admin', 'lider') %}<div class="btn-group"><a class="btn btn-outline-dark" href="{{ url_for('normativa.informe', socio_id=socio.id) }}" title="Informe de gestiones histórico y actual, enmarcado en la norma, para responder a la SEPS"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</a>
+        <a class="btn btn-outline-dark" href="{{ url_for('normativa.informe', socio_id=socio.id, formato='xlsx') }}" title="Anexo en Excel"><i class="bi bi-file-earmark-excel"></i></a></div>{% endif %}
       <a class="btn btn-outline-success" href="{{ url_for('tablero.exportar_socio', socio_id=socio.id) }}" title="Descargar todo el histórico del socio en Excel"><i class="bi bi-file-earmark-excel"></i> Histórico</a>
       <button class="btn btn-outline-secondary" onclick="window.print()" title="Imprimir ficha"><i class="bi bi-printer"></i></button>
     </div>
@@ -195,7 +209,7 @@
             {% if r.motivo %}<div class="small mt-1"><strong>Motivo:</strong> {{ r.motivo }}</div>{% endif %}
             {% if r.resolucion %}<div class="small"><strong>Resolución:</strong> {{ r.resolucion }}</div>{% endif %}
             {% if r.instrucciones %}<div class="small"><strong>Trato a seguir:</strong> {{ r.instrucciones }}</div>{% endif %}</div>
-          {% if current_user.rol in ('admin', 'supervisor') %}<a class="btn btn-sm btn-outline-secondary no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Editar</a>{% endif %}
+          {% if current_user.rol in ('admin', 'lider') %}<a class="btn btn-sm btn-outline-secondary no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Editar</a>{% endif %}
         </li>{% endfor %}</ul>
     </div>
     {% endif %}
@@ -249,8 +263,22 @@
             </select></div>
           <div class="solo-pre">
             <div class="mb-2"><label class="form-label">Tipo de gestión</label>
-              <select name="tipo" class="form-select"><option value="">Seleccione…</option>
-                {% for t in tipos_prejudicial %}<option>{{ t }}</option>{% endfor %}</select></div>
+              <select name="tipo" class="form-select" id="gTipo"><option value="">Seleccione…</option>
+                {% for t in tipos_prejudicial %}<option data-medio="{{ medio_de(t) or '' }}">{{ t }}</option>{% endfor %}</select></div>
+            <div id="bloqueNorma" style="display:none">
+              <div class="mb-2"><label class="form-label">¿Con quién se habló?</label>
+                <select name="interlocutor" class="form-select" id="gInterlocutor"><option value="">Seleccione…</option>
+                  {% for k, v in INTERLOCUTORES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+                <div class="form-text text-danger" id="avisoTercero" style="display:none"><i class="bi bi-exclamation-triangle"></i>
+                  Con un tercero no se informa ni negocia la deuda (norma SPDP 2026): solo deje recado para que el socio se comunique.</div></div>
+              <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="iniciativa_socio" value="1" id="gIniciativa">
+                <label class="form-check-label small" for="gIniciativa">El socio se comunicó por su cuenta (no cuenta para el límite diario ni el horario)</label></div>
+              <details class="mb-2 small"><summary>¿El contacto fue a otra hora?</summary>
+                <input type="datetime-local" name="fecha_contacto" class="form-control form-control-sm mt-1"></details>
+              <div class="alert alert-warning py-2 small mb-2" id="avisoNorma" style="display:none"></div>
+              <div class="mb-2" id="bloqueJustificacion" style="display:none"><label class="form-label small">Justificación (queda en el informe de cumplimiento)</label>
+                <textarea name="justificacion" class="form-control form-control-sm" rows="2"></textarea></div>
+            </div>
           </div>
           <div class="solo-jud">
             <div class="mb-2"><label class="form-label">Tipo de proceso</label>
@@ -363,7 +391,7 @@
   </form>
 </div></div></div>
 
-{% if current_user.rol in ('admin', 'supervisor') %}
+{% if current_user.rol in ('admin', 'lider') %}
 <div class="modal fade" id="modalReclamo" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
   <form method="post" action="{{ url_for('reclamos.editar', socio_id=socio.id) }}" enctype="multipart/form-data">{{ csrf() }}
   <div class="modal-header"><h5 class="modal-title"><i class="bi bi-shield-exclamation"></i> Registrar reclamo o denuncia</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
@@ -476,6 +504,26 @@ function actualizarCategoria() {
   document.querySelectorAll('.solo-pre').forEach(e => e.style.display = judicial ? 'none' : '');
 }
 document.querySelectorAll('input[name=categoria]').forEach(r => r.addEventListener('change', actualizarCategoria));
+// Norma de contacto (LODC art. 49 y norma SPDP): avisos para el medio elegido
+const NORMA_HOY = {{ norma_hoy[0]|tojson }}, MODO_NORMA = {{ norma_hoy[1]|tojson }};
+function revisarNorma() {
+  const t = document.getElementById('gTipo'); if (!t) return;
+  const medio = t.selectedOptions[0]?.dataset.medio || '';
+  const pre = document.getElementById('catPre')?.checked;
+  document.getElementById('bloqueNorma').style.display = medio && pre ? '' : 'none';
+  document.getElementById('gInterlocutor').required = !!(medio && pre);
+  const ini = document.getElementById('gIniciativa').checked;
+  const avisos = medio && !ini ? (NORMA_HOY[medio] || []) : [];
+  const caja = document.getElementById('avisoNorma');
+  caja.style.display = avisos.length ? '' : 'none';
+  caja.innerHTML = avisos.length ? '<i class="bi bi-shield-exclamation"></i> ' + avisos.join(' ') +
+    (MODO_NORMA === 'bloquear' ? ' <strong>No se podrá registrar.</strong>' : ' Si la registra, escriba la justificación.') : '';
+  document.getElementById('bloqueJustificacion').style.display = avisos.length && MODO_NORMA === 'avisar' ? '' : 'none';
+  document.getElementById('avisoTercero').style.display = document.getElementById('gInterlocutor').value === 'tercero' ? '' : 'none';
+}
+['gTipo', 'gInterlocutor', 'gIniciativa'].forEach(id => document.getElementById(id)?.addEventListener('change', revisarNorma));
+document.querySelectorAll('input[name=categoria]').forEach(r => r.addEventListener('change', revisarNorma));
+revisarNorma();
 // Etapas procesales: solo las comunes y las del tipo de proceso elegido
 function filtrarEtapas() {
   const proc = document.getElementById('gProceso')?.value, sel = document.getElementById('gEtapa');
