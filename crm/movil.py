@@ -1,0 +1,56 @@
+"""Aplicación para el celular (PWA): se instala desde el navegador, sin tiendas de aplicaciones.
+
+Android (Chrome): menú ⋮ → "Instalar aplicación".  iPhone (Safari): Compartir → "Agregar a inicio".
+Requiere que el CRM esté publicado con HTTPS (en la red local o en la nube)."""
+from flask import Blueprint, current_app, jsonify, make_response, render_template, url_for
+
+bp = Blueprint("movil", __name__)
+
+VERSION_CACHE = "crm-v1"
+
+
+@bp.route("/manifest.webmanifest")
+def manifest():
+    nombre = current_app.config.get("NOMBRE_INSTITUCION", "Cooperativa")
+    resp = jsonify({
+        "name": f"CRM Cobranza · {nombre}", "short_name": "CRM Cobranza", "lang": "es",
+        "start_url": url_for("main.inicio"), "scope": "/", "display": "standalone",
+        "background_color": "#ffffff", "theme_color": "#1f4e79",
+        "icons": [
+            {"src": url_for("static", filename="iconos/icono-192.png"), "sizes": "192x192", "type": "image/png"},
+            {"src": url_for("static", filename="iconos/icono-512.png"), "sizes": "512x512", "type": "image/png",
+             "purpose": "any maskable"},
+        ],
+        "shortcuts": [
+            {"name": "Seguimiento", "url": url_for("seguimiento.lista")},
+            {"name": "Mi cartera", "url": url_for("main.cartera")},
+            {"name": "Alertas", "url": url_for("alertas.lista")},
+        ],
+    })
+    resp.mimetype = "application/manifest+json"
+    return resp
+
+
+@bp.route("/sw.js")
+def service_worker():
+    """Guarda en el celular los archivos fijos (estilos, iconos) para que abra rápido y muestra un
+    aviso si no hay conexión. Los datos de cartera NO se guardan en el teléfono, por seguridad."""
+    estaticos = [url_for("static", filename=f) for f in (
+        "vendor/bootstrap.min.css", "vendor/bootstrap-icons.min.css", "estilo.css", "vendor/bootstrap.bundle.min.js",
+        "iconos/icono-192.png")]
+    js = render_template("movil/sw.js", version=VERSION_CACHE, estaticos=estaticos, offline=url_for("movil.sin_conexion"))
+    resp = make_response(js)
+    resp.mimetype = "application/javascript"
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+@bp.route("/sin-conexion")
+def sin_conexion():
+    return render_template("movil/sin_conexion.html")
+
+
+@bp.route("/instalar")
+def instalar():
+    return render_template("movil/instalar.html")

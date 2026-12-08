@@ -3,7 +3,7 @@ import os
 import uuid
 from datetime import datetime, time, timedelta
 
-from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_from_directory,
+from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_from_directory,
                    url_for)
 from flask_login import current_user, login_required
 from sqlalchemy import func, or_
@@ -15,9 +15,10 @@ from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
 from .importer import RESULTADOS, CargaError, asignar, leer_excel, leer_plan_excel, procesar_carga
-from .models import (TIPOS_CARTERA, Acuerdo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
+from .models import (TIPOS_CARTERA, Acuerdo, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      HistorialAsignacion, Operacion, Pago, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
+from .reclamos import caso_reservado, exigir_no_reservado
 from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, modificar_plan, registrar_gestion
 from .utils import a_decimal, a_fecha, ahora, auditar, hoy, limpiar_cedula
 
@@ -140,6 +141,10 @@ def ficha(socio_id):
         "socios/ficha.html", socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
         documentos=documentos.all(), historial_asig=historial_asig,
+        reclamos=Reclamo.query.filter_by(socio_id=socio.id).order_by(Reclamo.cerrado, Reclamo.fecha.desc()).all(),
+        reservado=any(caso_reservado(current_user, o) for o in operaciones if o.estado == "activa"),
+        modelos_doc=[m for m in Plantilla.query.filter(Plantilla.activo.is_(True), Plantilla.tipo != "correo")
+                     .order_by(Plantilla.tipo, Plantilla.nombre) if any(m.aplica_a(o.tipo_cartera) for o in operaciones)],
         alertas=alertas_de_socio(current_user, socio.id),
         tipos_prejudicial=Catalogo.valores("gestion_prejudicial"), resultados=Catalogo.valores("resultado"),
         estados_procesales=Catalogo.valores("estado_procesal"), tipos_documento=Catalogo.valores("tipo_documento"),
@@ -156,10 +161,21 @@ def _operacion_permitida(op_id):
     return op
 
 
+def _coordenada(valor, limite):
+    try:
+        v = float(valor)
+    except (TypeError, ValueError):
+        return None
+    return v if -limite <= v <= limite else None
+
+
 @bp.route("/gestion/nueva", methods=["POST"])
 @login_required
 def nueva_gestion():
     op = _operacion_permitida(request.form.get("operacion_id", type=int))
+    if caso_reservado(current_user, op):
+        flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
+        return redirect(url_for("main.ficha", socio_id=op.socio_id))
     categoria = request.form.get("categoria", "prejudicial")
     tipo = request.form.get("tipo") or ("Actuación procesal" if categoria == "judicial" else "")
     observacion = (request.form.get("observacion") or "").strip()
@@ -180,7 +196,13 @@ def nueva_gestion():
             fecha_promesa=a_fecha(request.form.get("fecha_promesa")),
             fecha_proxima_accion=a_fecha(request.form.get("fecha_proxima_accion")),
             proxima_accion=(request.form.get("proxima_accion") or "").strip() or None,
+            latitud=_coordenada(request.form.get("latitud"), 90),
+            longitud=_coordenada(request.form.get("longitud"), 180),
+            origen="movil" if request.form.get("movil") == "1" else "web",
         )
+        foto = request.files.get("foto")
+        if foto and foto.filename:
+            _guardar_documento(foto, op.socio_id, op.id, "Fotografía de visita", f"{tipo} · {hoy().strftime('%d/%m/%Y')}")
         if categoria == "judicial":
             if request.form.get("numero_juicio"):
                 op.numero_juicio = request.form["numero_juicio"].strip()
@@ -232,6 +254,12 @@ def actualizar_datos(socio_id):
 def nuevo_acuerdo():
     op = _operacion_permitida(request.form.get("operacion_id", type=int))
     try:
+        exigir_no_reservado(op)
+        reclamo = None
+        if request.form.get("reclamo_id", type=int):
+            reclamo = db.get_or_404(Reclamo, request.form.get("reclamo_id", type=int))
+            if reclamo.socio_id != op.socio_id:
+                abort(400)
         plan = _plan_del_formulario() if request.form.get("modo_plan") == "personalizado" else None
         acuerdo = crear_acuerdo(
             op, current_user, plan=plan, tipo=request.form.get("tipo", "acuerdo"),
@@ -240,14 +268,24 @@ def nuevo_acuerdo():
             fecha=a_fecha(request.form.get("fecha")), fecha_primera_cuota=a_fecha(request.form.get("fecha_primera_cuota")),
             observacion=request.form.get("observacion", ""),
         )
+        if reclamo:
+            acuerdo.reclamo_id = reclamo.id
         archivo = request.files.get("archivo")
         if archivo and archivo.filename:
             _guardar_documento(archivo, op.socio_id, op.id, acuerdo.tipo_nombre, f"{acuerdo.tipo_nombre} firmado",
                                acuerdo_id=acuerdo.id)
+        doc = None
+        if request.form.get("modelo_doc", type=int):
+            from .documentos import generar_documento
+            doc = generar_documento(db.get_or_404(Plantilla, request.form.get("modelo_doc", type=int)), op,
+                                    current_user, acuerdo=acuerdo)
         notificar_acuerdo(acuerdo, current_user)
         db.session.commit()
         flash(f"{acuerdo.tipo_nombre} registrado con {len(acuerdo.cuotas)} pago(s) programado(s). "
-              "El responsable recibirá alertas por correo en cada fecha de pago.", "success")
+              "El responsable recibirá alertas por correo en cada fecha de pago."
+              + (" El documento se generó y quedó guardado en Documentos." if doc else ""), "success")
+        if doc:
+            return redirect(url_for("main.ficha", socio_id=op.socio_id, descargar_doc=doc.id) + "#acuerdos")
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
@@ -268,12 +306,41 @@ def _plan_del_formulario():
     return plan
 
 
+@bp.route("/plan/leer", methods=["POST"])
+@login_required
+def leer_plan():
+    """Lee una tabla de pagos (Excel) y la devuelve para mostrarla en el editor antes de guardar."""
+    archivo = request.files.get("archivo")
+    if not archivo or not archivo.filename:
+        return jsonify(error="Seleccione el archivo Excel con la tabla de pagos."), 400
+    try:
+        plan = leer_plan_excel(archivo)
+        if not plan:
+            raise ValueError("La tabla no tiene filas con fecha y valor.")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(plan=[[f.isoformat(), float(v), d] for f, v, d in plan])
+
+
+@bp.route("/plan/ejemplo")
+@login_required
+def ejemplo_plan():
+    """Excel de ejemplo para armar o simular una tabla de pagos."""
+    from datetime import date
+    filas = [[date(2027, 1, 5), 500, "Cuota"], [date(2027, 2, 5), 500, "Cuota"],
+             [date(2027, 2, 20), 2000, "Abono extraordinario"], [date(2027, 3, 5), 500, "Cuota"]]
+    return exportar.excel("tabla_de_pagos_ejemplo", "Tabla de pagos", ["Fecha", "Valor", "Concepto"], filas)
+
+
 @bp.route("/acuerdo/<int:acuerdo_id>/plan", methods=["GET", "POST"])
 @login_required
 def editar_plan(acuerdo_id):
     """Cambia fechas y valores de las cuotas pendientes (p. ej. un abono extra o una cuota distinta)."""
     acuerdo = db.get_or_404(Acuerdo, acuerdo_id)
     _operacion_permitida(acuerdo.operacion_id)
+    if caso_reservado(current_user, acuerdo.operacion):
+        flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
+        return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
     if acuerdo.estado not in ("vigente", "incumplido"):
         flash("Solo se puede modificar el plan de acuerdos vigentes o incumplidos.", "warning")
         return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
@@ -302,6 +369,9 @@ def editar_plan(acuerdo_id):
 def estado_acuerdo(acuerdo_id):
     acuerdo = db.get_or_404(Acuerdo, acuerdo_id)
     _operacion_permitida(acuerdo.operacion_id)
+    if caso_reservado(current_user, acuerdo.operacion):
+        flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
+        return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
     nuevo = request.form.get("estado")
     if nuevo not in ("vigente", "cumplido", "incumplido", "anulado"):
         abort(400)

@@ -42,6 +42,28 @@
       filas.forEach(f => cuerpo.appendChild(f));
     }
     raiz.querySelector('.plan-ordenar')?.addEventListener('click', ordenar);
+    // Tabla de pagos simulada en Excel: se lee en el servidor y se muestra aquí para revisarla antes de guardar.
+    const archivo = raiz.querySelector('.plan-archivo');
+    archivo?.addEventListener('change', async () => {
+      const msg = raiz.querySelector('.plan-mensaje');
+      if (!archivo.files.length) return;
+      const datos = new FormData();
+      datos.append('archivo', archivo.files[0]);
+      datos.append('_csrf', archivo.dataset.csrf);
+      msg.className = 'small plan-mensaje text-muted'; msg.textContent = 'Leyendo la tabla…';
+      try {
+        const r = await fetch(archivo.dataset.url, {method: 'POST', body: datos});
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || 'No se pudo leer el archivo.');
+        cuerpo.innerHTML = '';
+        j.plan.forEach(c => agregar(c[0], c[1].toFixed(2), c[2]));
+        msg.className = 'small plan-mensaje text-success';
+        msg.textContent = `Se cargaron ${j.plan.length} pagos. Revíselos abajo; puede cambiar cualquier fecha o valor.`;
+      } catch (e) {
+        msg.className = 'small plan-mensaje text-danger'; msg.textContent = e.message;
+      }
+      archivo.value = '';
+    });
     (JSON.parse(raiz.dataset.inicial || '[]')).forEach(c => agregar(c[0], c[1], c[2]));
     recalcular();
   };

@@ -458,3 +458,200 @@ def test_seguimiento(app):
     login(c, "g2")  # solo ve lo suyo (OP2)
     html = c.get("/seguimiento?vista=todos").get_data(as_text=True)
     assert "LOPEZ ANA" in html and "PEREZ JUAN" not in html
+
+
+def test_modelos_documentos_y_correo_al_socio(app):
+    from docx import Document as Docx
+
+    from crm.documentos import numero_a_letras, valor_en_letras
+    from crm.models import Documento, EnvioCorreo, Plantilla, Socio
+
+    assert numero_a_letras(1500) == "mil quinientos"
+    assert numero_a_letras(21000) == "veintiún mil"
+    assert numero_a_letras(101) == "ciento un" and numero_a_letras(1_250_021) == "un millón doscientos cincuenta mil veintiún"
+    with app.app_context():
+        assert valor_en_letras(2000.5).startswith("DOS MIL CON 50/100")
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    h = hoy()
+    # Tabla de pagos simulada (con columnas de capital, interés y fila de totales) vista antes de guardar
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["N°", "Fecha de vencimiento", "Capital", "Interés", "Dividendo", "Saldo"])
+    ws.append([1, h + timedelta(days=5), 450, 50, 500, 1500])
+    ws.append([2, h + timedelta(days=35), 1900, 100, 2000, 0])
+    ws.append(["TOTAL", None, 2350, 150, 2500, None])
+    b = BytesIO()
+    wb.save(b)
+    b.seek(0)
+    r = c.post("/plan/leer", data={"archivo": (b, "simulacion.xlsx")}, content_type="multipart/form-data")
+    assert r.status_code == 200 and [x[1] for x in r.get_json()["plan"]] == [500, 2000]
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+        acta = Plantilla.query.filter_by(tipo="acta").first()
+        correo = Plantilla.query.filter_by(tipo="correo").first()
+        acta_id, correo_id = acta.id, correo.id
+    # Acuerdo + acta generada en el mismo paso
+    r = c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acta", "modo_plan": "personalizado",
+                                       "plan_fecha": [(h + timedelta(days=5)).isoformat(),
+                                                      (h + timedelta(days=35)).isoformat()],
+                                       "plan_valor": ["500", "2000"], "plan_desc": ["Cuota", "Abono extraordinario"],
+                                       "modelo_doc": acta_id})
+    assert "descargar_doc=" in r.headers["Location"]
+    with app.app_context():
+        d = Documento.query.one()
+        ruta = f"{app.config['UPLOAD_FOLDER']}/{d.socio_id}/{d.archivo}"
+        doc = Docx(ruta)
+        texto = "\n".join(p.text for p in doc.paragraphs)
+        assert "PEREZ JUAN" in texto and "0401234567" in texto and "{{" not in texto
+        assert "DOS MIL QUINIENTOS CON 00/100" in texto  # total en letras
+        assert len(doc.tables) == 1 and len(doc.tables[0].rows) == 4  # encabezado + 2 pagos + total
+    # Modelo propio en Word, con campos partidos en varios "runs"
+    w = Docx()
+    p = w.add_paragraph("Señor ")
+    p.add_run("{{nom")
+    p.add_run("bre}}, saldo {{saldo_total}}")
+    w.add_paragraph("{{tabla_pagos}}")
+    b = BytesIO()
+    w.save(b)
+    b.seek(0)
+    r = c.post("/modelos/nuevo", data={"nombre": "Mi carta", "tipo": "notificacion", "cartera": "todas",
+                                       "contenido": "", "archivo": (b, "carta.docx")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "Modelo guardado" in r.get_data(as_text=True)
+    with app.app_context():
+        mid = Plantilla.query.filter_by(nombre="Mi carta").one().id
+    r = c.post(f"/operacion/{op_id}/generar", data={"modelo_id": mid})
+    assert r.status_code == 302
+    with app.app_context():
+        d = Documento.query.order_by(Documento.id.desc()).first()
+        doc = Docx(f"{app.config['UPLOAD_FOLDER']}/{d.socio_id}/{d.archivo}")
+        assert doc.paragraphs[0].text.startswith("Señor PEREZ JUAN, saldo $ 10,000.00")
+        assert len(doc.tables) == 1
+    # Campo inexistente: se avisa
+    r = c.post("/modelos/nuevo", data={"nombre": "X", "tipo": "correo", "asunto": "Hola", "contenido": "{{nombr}}"},
+               follow_redirects=True)
+    assert "{{nombr}}" in r.get_data(as_text=True)
+    # Correo al socio: vista previa con datos y envío
+    r = c.get(f"/socio/{socio_id}/correo?modelo_id={correo_id}")
+    assert "PEREZ JUAN" in r.get_data(as_text=True)
+    r = c.post(f"/socio/{socio_id}/correo", data={"operacion_id": op_id, "para": "juan@correo.com",
+                                                   "guardar_email": "1", "asunto": "Recordatorio",
+                                                   "cuerpo": "Hola Juan"}, follow_redirects=True)
+    assert "Correo enviado" in r.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(Socio, socio_id).email == "juan@correo.com"
+        assert Gestion.query.filter_by(tipo="Correo electrónico", resultado="Notificación enviada").count() == 1
+    # Envío masivo desde Seguimiento (no repite el mismo día)
+    r = c.post("/seguimiento/notificar?vista=todos", data={"modelo_id": correo_id}, follow_redirects=True)
+    assert "1 correo(s) enviado(s)" in r.get_data(as_text=True)
+    r = c.post("/seguimiento/notificar?vista=todos", data={"modelo_id": correo_id}, follow_redirects=True)
+    assert "ya lo habían recibido hoy" in r.get_data(as_text=True)
+    with app.app_context():
+        assert EnvioCorreo.query.filter_by(tipo="socio", estado="enviado").count() == 2
+    for url in ("/modelos", f"/modelos/{acta_id}", f"/modelos/{acta_id}/word", f"/socio/{socio_id}", "/seguimiento"):
+        assert c.get(url).status_code == 200, url
+    login(c, "g1")
+    assert c.get("/modelos/nuevo").status_code == 403
+
+
+def test_reclamos_ante_ente_de_control(app):
+    from crm.models import Reclamo
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40),
+              ("0402222222", "LOPEZ ANA", "OP2", "Matriz", 500, 10)])
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OP1").one()
+        op_id, socio_id, resp = op.id, op.socio_id, op.asignado_a.usuario
+        op2_id = Operacion.query.filter_by(numero="OP2").one().id
+    # Reclamo fundado, solo administración
+    r = c.post(f"/socio/{socio_id}/reclamo", data={
+        "tipo": "reclamo", "origen": "Superintendencia (SEPS)", "numero_tramite": "SEPS-1", "motivo": "Cobro indebido",
+        "calificacion": "fundado", "solo_administracion": "1", "instrucciones": "No cobrar mora"},
+        follow_redirects=True)
+    texto = r.get_data(as_text=True)
+    assert "negociación especial" in texto and "No cobrar mora" in texto
+    with app.app_context():
+        rid = Reclamo.query.one().id
+        assert Gestion.query.filter_by(tipo="Reclamo ante ente de control").count() == 1
+    # Acuerdo derivado del reclamo
+    h = hoy()
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
+                                   "plan_fecha": [(h + timedelta(days=5)).isoformat()], "plan_valor": ["800"],
+                                   "plan_desc": ["Cuota"], "reclamo_id": rid})
+    with app.app_context():
+        assert Acuerdo.query.one().reclamo_id == rid
+    assert "Derivado de reclamo (fundado)" in c.get("/acuerdos").get_data(as_text=True)
+    assert "Reclamo fundado" in c.get("/seguimiento?vista=reclamos").get_data(as_text=True)
+    assert "SEPS-1" in c.get("/reclamos").get_data(as_text=True)
+    assert c.get("/reclamos/exportar").status_code == 200
+    assert c.get(f"/reclamo/{rid}").status_code == 200
+    # Los masivos omiten el caso con reclamo
+    with app.app_context():
+        from crm.models import Plantilla, Socio
+        for s in Socio.query:
+            s.email = "x@correo.com"
+        db.session.commit()
+        correo_id = Plantilla.query.filter_by(tipo="correo").first().id
+    r = c.post("/seguimiento/notificar?vista=todos", data={"modelo_id": correo_id}, follow_redirects=True)
+    assert "1 omitido(s) por tener reclamo" in r.get_data(as_text=True)
+    # El responsable ve el aviso y no puede gestionar
+    login(c, resp)
+    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "solo la administración lo gestiona" in texto
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+                                   "observacion": "x"})
+    with app.app_context():
+        assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 0
+    assert c.get("/reclamos").status_code == 403
+    # Calificado sin fundamento: vuelve la gestión normal
+    login(c, "admin")
+    c.post(f"/reclamo/{rid}", data={"tipo": "reclamo", "calificacion": "infundado", "solo_administracion": "1"})
+    login(c, resp)
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Llamada telefónica",
+                                   "observacion": "x"})
+    with app.app_context():
+        assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 1
+    assert "Reclamo sin fundamento" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+
+
+def test_movil_gps_foto_y_api_de_gestiones(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    # Aplicación instalable
+    m = c.get("/manifest.webmanifest")
+    assert m.status_code == 200 and m.get_json()["display"] == "standalone"
+    assert "serviceWorker" in c.get("/").get_data(as_text=True)
+    assert c.get("/sw.js").mimetype == "application/javascript"
+    assert c.get("/sin-conexion").status_code == 200 and c.get("/instalar").status_code == 200
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+        key, token = ApiKey.generar("pruebas")
+        db.session.add(key)
+        db.session.commit()
+    # Gestión de campo con GPS y foto
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "tipo": "Visita domiciliaria",
+                                   "resultado": "Promesa de pago", "observacion": "Visita", "latitud": "-2.900128",
+                                   "longitud": "-79.004531", "movil": "1",
+                                   "foto": (BytesIO(b"\xff\xd8\xff\xe0foto"), "visita.jpg")},
+           content_type="multipart/form-data")
+    with app.app_context():
+        from crm.models import Documento
+        g = Gestion.query.filter_by(tipo="Visita domiciliaria").one()
+        assert g.latitud == -2.900128 and g.origen == "movil" and "google.com/maps" in g.mapa_url
+        assert Documento.query.filter_by(tipo="Fotografía de visita").count() == 1
+    assert "Ver ubicación" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    # Otro sistema registra una gestión por API
+    h = {"X-API-Key": token}
+    r = c.post("/api/v1/gestiones", json={"numero_operacion": "OP1", "tipo": "Mensaje de WhatsApp",
+                                          "resultado": "Contactado - sin compromiso", "observacion": "bot"}, headers=h)
+    assert r.status_code == 201 and r.get_json()["gestion"]["origen"] == "api"
+    assert c.post("/api/v1/gestiones", json={"numero_operacion": "NO"}, headers=h).status_code == 404
+    assert c.get("/api/v1/reclamos", headers=h).get_json() == {"reclamos": []}
+    assert "reclamos" in c.get("/api/v1/socios/0401234567", headers=h).get_json()

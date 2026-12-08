@@ -3,7 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="{{ url_for('static', filename='iconos/icono-192.png') }}">
+  <link rel="manifest" href="{{ url_for('movil.manifest') }}">
+  <meta name="theme-color" content="#1f4e79">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="CRM Cobranza">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='iconos/apple-touch-icon.png') }}">
   <title>{% block titulo %}CRM Cobranza{% endblock %} · {{ institucion }}</title>
   <link href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}" rel="stylesheet">
@@ -12,6 +18,7 @@
 <body>
 {% if current_user.is_authenticated %}
 {% set ep = request.endpoint or '' %}
+<div class="fondo-menu" onclick="document.body.classList.remove('menu-abierto')"></div>
 <nav class="lateral d-flex flex-column">
   <div class="marca"><i class="bi bi-briefcase-fill me-1"></i> CRM Cobranza<small>{{ institucion }}</small></div>
   <ul class="nav flex-column mt-2">
@@ -23,6 +30,8 @@
     <li><a class="nav-link {% if ep == 'main.cartera' %}active{% endif %}" href="{{ url_for('main.cartera') }}"><i class="bi bi-folder2-open"></i> {% if current_user.ve_todo %}Cartera{% else %}Mi cartera{% endif %}</a></li>
     <li><a class="nav-link {% if ep == 'main.gestiones' %}active{% endif %}" href="{{ url_for('main.gestiones') }}"><i class="bi bi-telephone"></i> Gestiones</a></li>
     <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
+    <li><a class="nav-link {% if ep.startswith('modelos.') %}active{% endif %}" href="{{ url_for('modelos.lista') }}"><i class="bi bi-file-earmark-text"></i> Modelos de documentos</a></li>
+    {% if current_user.rol in ('admin', 'supervisor') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'supervisor') %}
     <div class="seccion">Carga de cartera</div>
     <li><a class="nav-link {% if ep.startswith('main.cargas') or ep == 'main.detalle_carga' %}active{% endif %}" href="{{ url_for('main.cargas') }}"><i class="bi bi-cloud-upload"></i> Cargar Excel</a></li>
@@ -42,6 +51,7 @@
     <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
     {% endif %}
   </ul>
+  <a class="nav-link small mt-2 {% if ep == 'movil.instalar' %}active{% endif %}" href="{{ url_for('movil.instalar') }}"><i class="bi bi-phone"></i> Instalar en el celular</a>
   <div class="mt-auto p-3 small border-top border-secondary">
     <div class="fw-semibold">{{ current_user.nombre }}</div>
     <div class="opacity-75">{{ current_user.rol_nombre }}{% if current_user.agencia %} · {{ current_user.agencia }}{% endif %}</div>
@@ -50,12 +60,13 @@
   </div>
 </nav>
 <div class="contenido">
-  <div class="barra-superior d-flex align-items-center gap-3 no-imprimir">
+  <div class="barra-superior d-flex align-items-center gap-2 no-imprimir">
+    <button class="btn btn-outline-secondary d-lg-none boton-menu" type="button" aria-label="Menú" onclick="document.body.classList.add('menu-abierto')"><i class="bi bi-list fs-5"></i></button>
     <form class="buscador flex-grow-1" action="{{ url_for('main.buscar') }}">
       <div class="input-group">
         <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-        <input class="form-control" name="q" value="{{ request.args.get('q', '') if ep == 'main.buscar' else '' }}"
-               placeholder="Buscar socio por cédula, nombre, operación o juicio…" autocomplete="off">
+        <input class="form-control" name="q" value="{{ request.args.get('q', '') if ep == 'main.buscar' else '' }}" id="buscadorGlobal"
+               placeholder="Cédula, nombre, operación o juicio…" autocomplete="off" inputmode="search">
         <button class="btn btn-primary">Buscar</button>
       </div>
     </form>
@@ -71,6 +82,14 @@
     {% block contenido %}{% endblock %}
   </main>
 </div>
+{# Barra inferior para el celular #}
+<nav class="barra-movil d-lg-none no-imprimir">
+  <a href="{{ url_for('main.inicio') }}" class="{{ 'activo' if ep == 'main.inicio' }}"><i class="bi bi-house"></i><span>Inicio</span></a>
+  <a href="{{ url_for('seguimiento.lista') }}" class="{{ 'activo' if ep.startswith('seguimiento.') }}"><i class="bi bi-clipboard-check"></i><span>Seguimiento</span></a>
+  <a href="#" onclick="window.scrollTo(0,0);document.getElementById('buscadorGlobal').focus();return false;"><i class="bi bi-search"></i><span>Buscar</span></a>
+  <a href="{{ url_for('alertas.lista') }}" class="{{ 'activo' if ep == 'alertas.lista' }}"><i class="bi bi-bell"></i><span>Alertas{% if total_alertas %} <b class="badge bg-warning text-dark">{{ total_alertas }}</b>{% endif %}</span></a>
+  <a href="{{ url_for('main.cartera') }}" class="{{ 'activo' if ep == 'main.cartera' }}"><i class="bi bi-folder2-open"></i><span>Cartera</span></a>
+</nav>
 {% else %}
   {% block publico %}{% endblock %}
 {% endif %}
@@ -80,6 +99,16 @@
   document.querySelectorAll('[data-confirmar]').forEach(el => el.addEventListener('click', e => {
     if (!confirm(el.dataset.confirmar)) e.preventDefault();
   }));
+</script>
+<script>
+  // Aplicación instalable en el celular
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('{{ url_for('movil.service_worker') }}', {scope: '/'}).catch(() => {});
+  let avisoInstalar = null;
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault(); avisoInstalar = e;
+    document.getElementById('btnInstalarAhora')?.classList.remove('d-none');
+  });
+  document.getElementById('btnInstalarAhora')?.addEventListener('click', () => avisoInstalar && avisoInstalar.prompt());
 </script>
 {% block scripts %}{% endblock %}
 </body>

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Correo al socio{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-3"><a href="{{ url_for('main.ficha', socio_id=socio.id) }}" class="text-decoration-none"><i class="bi bi-arrow-left"></i></a>
+  <i class="bi bi-envelope"></i> Enviar correo a {{ socio.nombre }}</h1>
+{% if reclamo and reclamo.calificacion != 'infundado' %}<div class="alert alert-warning"><i class="bi bi-shield-exclamation"></i> <strong>Caso con {{ reclamo.tipo_nombre|lower }} ({{ reclamo.calificacion_nombre }}).</strong> {{ reclamo.instrucciones or 'Revise el trato acordado antes de escribir al socio.' }}</div>{% endif %}
+<form method="get" class="card mb-3"><div class="card-body row g-2 align-items-end">
+  <div class="col-md-4"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" onchange="this.form.submit()">{% for o in ops %}<option value="{{ o.id }}" {{ 'selected' if o.id == op.id }}>{{ o.numero }} · {{ o.tipo_nombre }} · {{ o.saldo_total|dinero }}</option>{% endfor %}</select></div>
+  <div class="col-md-6"><label class="form-label">Modelo</label><select name="modelo_id" class="form-select" onchange="this.form.submit()">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if modelo and m.id == modelo.id }}>{{ m.nombre }}</option>{% else %}<option value="">No hay modelos de correo</option>{% endfor %}</select></div>
+  <div class="col-md-2"><button class="btn btn-outline-secondary w-100">Usar modelo</button></div>
+</div></form>
+<form method="post" class="card"><div class="card-body">{{ csrf() }}<input type="hidden" name="operacion_id" value="{{ op.id }}">
+  <div class="row g-2 mb-2">
+    <div class="col-md-6"><label class="form-label">Para (correo del socio)</label><input type="email" name="para" class="form-control" required value="{{ para }}" placeholder="socio@correo.com">
+      {% if not socio.email %}<div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="guardar_email" value="1" id="ge" checked><label class="form-check-label small" for="ge">Guardar este correo en los datos del socio</label></div>{% endif %}</div>
+    <div class="col-md-6"><label class="form-label">Asunto</label><input name="asunto" class="form-control" required value="{{ asunto }}"></div>
+  </div>
+  <label class="form-label">Mensaje <small class="text-muted">(ya tiene los datos del caso; puede cambiarlo antes de enviar)</small></label>
+  <textarea name="cuerpo" rows="14" class="form-control" required>{{ cuerpo }}</textarea>
+  <div class="mt-3 d-flex gap-2 align-items-center"><button class="btn btn-primary"><i class="bi bi-send"></i> Enviar correo</button>
+    <span class="small text-muted">El envío queda registrado como gestión en el historial del socio.</span></div>
+</div></form>
+{% endblock %}

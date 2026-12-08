@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Modelo de documento{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-3"><a href="{{ url_for('modelos.lista') }}" class="text-decoration-none"><i class="bi bi-arrow-left"></i></a> {{ 'Editar modelo' if modelo.id else 'Nuevo modelo' }}</h1>
+<div class="row g-3">
+<div class="col-lg-8">
+<form method="post" enctype="multipart/form-data" class="card"><div class="card-body">{{ csrf() }}
+  <div class="row g-2 mb-2">
+    <div class="col-md-6"><label class="form-label">Nombre del modelo</label><input name="nombre" class="form-control" required value="{{ modelo.nombre or '' }}" placeholder="Ej.: Acta transaccional juicio ejecutivo"></div>
+    <div class="col-md-3"><label class="form-label">Tipo</label><select name="tipo" id="tipoModelo" class="form-select">{% for k, v in TIPOS_MODELO.items() %}<option value="{{ k }}" {{ 'selected' if modelo.tipo == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-3"><label class="form-label">Para la cartera</label><select name="cartera" class="form-select"><option value="todas">Toda</option>{% for k, v in TIPOS_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if modelo.cartera == k }}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="mb-2 solo-correo"><label class="form-label">Asunto del correo</label><input name="asunto" class="form-control" value="{{ modelo.asunto or '' }}" placeholder="Ej.: Recordatorio de pago - {{ '{{operacion}}' }}"></div>
+  <div class="mb-2 solo-word p-2 bg-light rounded">
+    <label class="form-label mb-1"><i class="bi bi-file-earmark-word text-primary"></i> Usar mi propio formato en Word (opcional)</label>
+    <input type="file" name="archivo" accept=".docx" class="form-control form-control-sm">
+    <div class="form-text">Escriba en su documento Word los campos entre llaves, por ejemplo <code>{{ '{{nombre}}' }}</code>. El sistema respeta su membrete, logos y formato. Ponga <code>{{ '{{tabla_pagos}}' }}</code> solo en una línea para insertar la tabla de pagos.</div>
+    {% if modelo.archivo %}<div class="small mt-1">Archivo actual: <a href="{{ url_for('modelos.descargar_word', modelo_id=modelo.id) }}">{{ modelo.nombre_archivo }}</a>
+      <label class="ms-2"><input type="checkbox" name="quitar_word" value="1"> quitar y usar el texto de abajo</label></div>{% endif %}
+  </div>
+  <label class="form-label">Texto del modelo <span class="text-muted small solo-word">(si no sube un Word, con este texto se genera el documento; una línea que empieza con <code># </code> es un título)</span></label>
+  <textarea name="contenido" id="contenido" rows="18" class="form-control font-monospace small">{{ modelo.contenido or '' }}</textarea>
+  <div class="mt-3 d-flex gap-2"><button class="btn btn-primary">Guardar modelo</button><a class="btn btn-link" href="{{ url_for('modelos.lista') }}">Cancelar</a></div>
+</div></form>
+</div>
+<div class="col-lg-4">
+<div class="card position-sticky" style="top:1rem"><div class="card-header">Campos disponibles <small class="text-muted">(clic para insertar)</small></div>
+<div class="card-body small" style="max-height:75vh;overflow:auto">
+  {% for grupo, campos in CAMPOS %}
+  <div class="fw-semibold mt-2 mb-1">{{ grupo }}</div>
+  {% for clave, desc in campos %}
+  <button type="button" class="btn btn-sm btn-outline-secondary mb-1 campo" data-campo="{{ '{{' ~ clave ~ '}}' }}" title="{{ desc }}">{{ desc }}</button>
+  {% endfor %}{% endfor %}
+</div></div>
+</div>
+</div>
+<script>
+document.querySelectorAll('.campo').forEach(b => b.addEventListener('click', () => {
+  const t = document.getElementById('contenido');
+  const i = t.selectionStart ?? t.value.length;
+  t.value = t.value.slice(0, i) + b.dataset.campo + t.value.slice(t.selectionEnd ?? i);
+  t.focus(); t.selectionStart = t.selectionEnd = i + b.dataset.campo.length;
+}));
+function verTipo() {
+  const correo = document.getElementById('tipoModelo').value === 'correo';
+  document.querySelectorAll('.solo-correo').forEach(e => e.style.display = correo ? '' : 'none');
+  document.querySelectorAll('.solo-word').forEach(e => e.style.display = correo ? 'none' : '');
+}
+document.getElementById('tipoModelo').addEventListener('change', verTipo); verTipo();
+</script>
+{% endblock %}

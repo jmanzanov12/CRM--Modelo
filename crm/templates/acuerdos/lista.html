@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import paginacion, badge_estado_acuerdo %}
+{% from "macros.html" import paginacion, badge_estado_acuerdo, badge_reclamo %}
 {% block titulo %}Acuerdos{% endblock %}
 {% block contenido %}
 {% set a = request.args %}
@@ -17,7 +17,7 @@
   <thead><tr><th>Fecha</th><th>Socio</th><th>Tipo</th><th class="text-end">Total</th><th class="text-end">Pagado</th><th class="text-end">Saldo</th><th>Próxima cuota</th><th>Estado</th><th>Registró</th></tr></thead>
   <tbody>{% for ac in pagina.items %}{% set prox = ac.proxima_cuota %}{% set venc = ac.cuotas_vencidas %}
     <tr><td class="small">{{ ac.fecha|fecha }}</td>
-      <td><a href="{{ url_for('main.ficha', socio_id=ac.socio_id) }}#acuerdos">{{ ac.socio.nombre }}</a><div class="small text-muted">{{ ac.socio.cedula }} · Op. {{ ac.operacion.numero }}</div></td>
+      <td><a href="{{ url_for('main.ficha', socio_id=ac.socio_id) }}#acuerdos">{{ ac.socio.nombre }}</a>{% if ac.reclamo %} {{ badge_reclamo(ac.reclamo, acuerdo=True) }}{% endif %}<div class="small text-muted">{{ ac.socio.cedula }} · Op. {{ ac.operacion.numero }}</div></td>
       <td class="small">{{ ac.tipo_nombre }}</td><td class="text-end">{{ ac.monto_total|dinero }}</td><td class="text-end">{{ ac.total_pagado|dinero }}</td><td class="text-end fw-semibold">{{ ac.saldo|dinero }}</td>
       <td class="small">{% if prox %}{{ prox.fecha_vencimiento|fecha }} · {{ prox.monto|dinero }}{% endif %}{% if venc and ac.estado == 'vigente' %} <span class="badge bg-danger">{{ venc|length }} vencida(s)</span>{% endif %}</td>
       <td>{{ badge_estado_acuerdo(ac.estado) }}</td><td class="small">{{ ac.usuario.nombre }}</td></tr>

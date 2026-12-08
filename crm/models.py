@@ -260,6 +260,16 @@ class Gestion(db.Model):
     fecha_promesa = db.Column(db.Date)
     fecha_proxima_accion = db.Column(db.Date, index=True)
     proxima_accion = db.Column(db.String(200))
+    # Ubicación GPS tomada desde el celular en visitas de campo
+    latitud = db.Column(db.Float)
+    longitud = db.Column(db.Float)
+    origen = db.Column(db.String(20))  # web | movil | api
+
+    @property
+    def mapa_url(self):
+        if self.latitud is None or self.longitud is None:
+            return None
+        return f"https://www.google.com/maps?q={self.latitud:.6f},{self.longitud:.6f}"
 
     operacion = db.relationship("Operacion")
     socio = db.relationship("Socio")
@@ -284,10 +294,12 @@ class Acuerdo(db.Model):
     estado = db.Column(db.String(15), default="vigente", index=True)  # vigente | cumplido | incumplido | anulado
     observacion = db.Column(db.Text)
     creado = db.Column(db.DateTime, default=ahora)
+    reclamo_id = db.Column(db.Integer, db.ForeignKey("reclamos.id"), index=True)  # acuerdo derivado de un reclamo
 
     operacion = db.relationship("Operacion")
     socio = db.relationship("Socio")
     usuario = db.relationship("User")
+    reclamo = db.relationship("Reclamo")
     cuotas = db.relationship(
         "CuotaAcuerdo", back_populates="acuerdo",
         order_by="(CuotaAcuerdo.fecha_vencimiento, CuotaAcuerdo.numero)", cascade="all, delete-orphan"
@@ -452,6 +464,45 @@ class Auditoria(db.Model):
     usuario = db.relationship("User")
 
 
+TIPOS_MODELO = {
+    "acta": "Acta transaccional",
+    "acuerdo": "Acuerdo de pago",
+    "notificacion": "Notificación / carta",
+    "correo": "Correo al socio",
+}
+
+
+class Plantilla(db.Model):
+    """Modelo de documento (acta, acuerdo, notificación) o de correo al socio.
+
+    El texto (o el archivo Word) lleva campos entre llaves dobles, por ejemplo {{nombre}} o
+    {{tabla_pagos}}, que el sistema reemplaza con los datos del caso y del acuerdo."""
+
+    __tablename__ = "plantillas"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(150), nullable=False)
+    tipo = db.Column(db.String(20), nullable=False, default="notificacion")  # ver TIPOS_MODELO
+    cartera = db.Column(db.String(15), default="todas")  # todas | judicial | extrajudicial
+    asunto = db.Column(db.String(200))  # solo correos
+    contenido = db.Column(db.Text)  # texto con campos {{...}}
+    archivo = db.Column(db.String(255))  # modelo Word (.docx) guardado en la carpeta de documentos
+    nombre_archivo = db.Column(db.String(255))
+    activo = db.Column(db.Boolean, default=True)
+    creado = db.Column(db.DateTime, default=ahora)
+    actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
+
+    @property
+    def tipo_nombre(self):
+        return TIPOS_MODELO.get(self.tipo, self.tipo)
+
+    @property
+    def es_correo(self):
+        return self.tipo == "correo"
+
+    def aplica_a(self, tipo_cartera):
+        return self.cartera in (None, "", "todas") or self.cartera == tipo_cartera
+
+
 class EnvioCorreo(db.Model):
     """Registro de cada correo de alerta (evita duplicados y permite revisar errores)."""
 
@@ -465,5 +516,65 @@ class EnvioCorreo(db.Model):
     clave = db.Column(db.String(120), index=True)  # identifica el aviso para no repetirlo
     estado = db.Column(db.String(20))  # enviado | error | sin_correo | no_configurado
     detalle = db.Column(db.String(500))
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), index=True)  # correos enviados al socio
 
     usuario = db.relationship("User")
+    socio = db.relationship("Socio")
+
+
+ORIGENES_RECLAMO = ["Superintendencia (SEPS)", "Defensor del socio / cliente", "Reclamo interno en la cooperativa",
+                    "Defensoría del Pueblo", "Otro"]
+CALIFICACIONES_RECLAMO = {
+    "en_tramite": "En trámite (sin calificar)",
+    "fundado": "Fundado: el socio tiene la razón",
+    "infundado": "Sin fundamento: gestión normal",
+}
+
+
+class Reclamo(db.Model):
+    """Reclamo o denuncia del socio ante el ente de control (SEPS) u otra instancia.
+
+    Lo registra y califica la administración. Un reclamo FUNDADO (el socio tiene la razón o la
+    Superintendencia se la dio) marca el caso como de negociación especial: todos los usuarios lo
+    ven resaltado y, si se indica, solo la administración puede gestionarlo. Un reclamo SIN FUNDAMENTO
+    queda en el historial, pero el caso sigue con la gestión normal."""
+
+    __tablename__ = "reclamos"
+    id = db.Column(db.Integer, primary_key=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)  # vacío = todas
+    tipo = db.Column(db.String(20), default="reclamo")  # reclamo | denuncia
+    origen = db.Column(db.String(80))
+    numero_tramite = db.Column(db.String(80))
+    fecha = db.Column(db.Date, default=hoy)
+    motivo = db.Column(db.Text)  # de qué se queja el socio
+    respuesta = db.Column(db.Text)  # lo que contestó la cooperativa
+    resolucion = db.Column(db.Text)  # lo que resolvió la Superintendencia
+    fecha_resolucion = db.Column(db.Date)
+    calificacion = db.Column(db.String(15), default="en_tramite", index=True)  # ver CALIFICACIONES_RECLAMO
+    solo_administracion = db.Column(db.Boolean, default=False)  # los demás usuarios no gestionan el caso
+    instrucciones = db.Column(db.Text)  # trato a seguir, visible para todos
+    cerrado = db.Column(db.Boolean, default=False, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+    actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
+
+    socio = db.relationship("Socio")
+    operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+
+    @property
+    def calificacion_nombre(self):
+        return CALIFICACIONES_RECLAMO.get(self.calificacion, self.calificacion)
+
+    @property
+    def tipo_nombre(self):
+        return "Denuncia" if self.tipo == "denuncia" else "Reclamo"
+
+    @property
+    def trato_especial(self):
+        """Fundado o aún en trámite: los usuarios deben tratar el caso con cuidado."""
+        return not self.cerrado and self.calificacion in ("fundado", "en_tramite")
+
+    def afecta(self, operacion_id):
+        return self.operacion_id in (None, operacion_id)

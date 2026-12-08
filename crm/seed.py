@@ -25,7 +25,7 @@ CATALOGOS = {
     "tipo_documento": [
         "Demanda", "Providencia / auto", "Razón de citación", "Sentencia", "Acuerdo de pago firmado",
         "Acta transaccional", "Comprobante de pago", "Pagaré", "Notificación", "Fotografía de visita",
-        "Cédula", "Otro",
+        "Cédula", "Reclamo / resolución SEPS", "Otro",
     ],
 }
 
@@ -38,6 +38,9 @@ def cargar_catalogos():
             for i, v in enumerate(valores):
                 db.session.add(Catalogo(grupo=grupo, valor=v, orden=i))
     db.session.commit()
+    from .documentos import cargar_modelos_base
+
+    cargar_modelos_base()
 
 
 def cargar_demo():

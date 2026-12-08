@@ -1,8 +1,23 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge_estado_acuerdo, badge_tipo, mora %}
+{% from "macros.html" import csrf, badge_estado_acuerdo, badge_tipo, mora, badge_reclamo %}
 {% block titulo %}{{ socio.nombre }}{% endblock %}
 {% block contenido %}
 {% set activas = operaciones|selectattr('estado', 'equalto', 'activa')|list %}
+
+{# ---------- Aviso de reclamo ante el ente de control ---------- #}
+{% set rec_abiertos = reclamos|rejectattr('cerrado')|list %}
+{% for r in rec_abiertos if r.calificacion != 'infundado' %}
+<div class="alert mb-3 d-flex gap-3 align-items-start" style="{{ 'background:#f3ecfd;border:2px solid #6f42c1' if r.calificacion == 'fundado' else 'background:#fff8e1;border:2px solid #ffc107' }}">
+  <i class="bi bi-shield-exclamation fs-2" style="color:{{ '#6f42c1' if r.calificacion == 'fundado' else '#b58100' }}"></i>
+  <div class="flex-grow-1">
+    <div class="fw-bold">{{ r.tipo_nombre }} ante {{ r.origen or 'el ente de control' }}{% if r.numero_tramite %} · Trámite {{ r.numero_tramite }}{% endif %} — {{ r.calificacion_nombre }}</div>
+    {% if r.calificacion == 'fundado' %}<div>Caso de <strong>negociación especial</strong>: el socio tiene la razón. {% else %}<div>Reclamo en trámite: trate el caso con cuidado hasta que se califique. {% endif %}
+    {% if r.solo_administracion %}<strong>Solo la administración gestiona este caso.</strong>{% endif %}</div>
+    {% if r.instrucciones %}<div class="mt-1"><i class="bi bi-info-circle"></i> {{ r.instrucciones }}</div>{% endif %}
+  </div>
+  {% if current_user.rol in ('admin', 'supervisor') %}<a class="btn btn-sm btn-outline-dark no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Ver / calificar</a>{% endif %}
+</div>
+{% endfor %}
 
 {# ---------- Cabecera del socio ---------- #}
 <div class="card mb-3 ficha-cabecera">
@@ -16,6 +31,7 @@
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-bank"></i> Sin juicio</span>{% endif %}
         {% if acuerdo_vigente %}<span class="badge bg-success-subtle text-success-emphasis fs-6 fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-file-earmark"></i> Sin acuerdo</span>{% endif %}
+        {% for r in rec_abiertos if r.calificacion == 'infundado' %}<span class="fs-6">{{ badge_reclamo(r) }}</span>{% endfor %}
         {% if socio.fecha_actualizacion_datos %}<span class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal"><i class="bi bi-person-check"></i> Datos actualizados {{ socio.fecha_actualizacion_datos|fecha }}</span>{% endif %}
       </div>
       <div class="mt-2 d-flex flex-wrap gap-3 small">
@@ -30,9 +46,12 @@
     </div>
     <div class="d-flex flex-wrap gap-2 no-imprimir">
       <a href="#form-gestion" class="btn btn-primary"><i class="bi bi-plus-circle"></i> Registrar gestión</a>
-      <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo"><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
+      <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }}><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
       <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
+      <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
+      <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
+      {% if current_user.rol in ('admin', 'supervisor') %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
       <a class="btn btn-outline-success" href="{{ url_for('tablero.exportar_socio', socio_id=socio.id) }}" title="Descargar todo el histórico del socio en Excel"><i class="bi bi-file-earmark-excel"></i> Histórico</a>
       <button class="btn btn-outline-secondary" onclick="window.print()" title="Imprimir ficha"><i class="bi bi-printer"></i></button>
@@ -113,7 +132,7 @@
           <li><span class="icono bg-{{ color }}"><i class="bi bi-{{ 'bank' if o.categoria == 'judicial' else ('telephone' if 'Llamada' in o.tipo else ('whatsapp' if 'WhatsApp' in o.tipo else ('house' if 'Visita' in o.tipo else 'chat-dots'))) }}"></i></span>
             <div class="d-flex justify-content-between flex-wrap"><strong>{{ o.tipo }}{% if o.estado_procesal %}: {{ o.estado_procesal }}{% endif %}{% if o.resultado %} <span class="fw-normal">· {{ o.resultado }}</span>{% endif %}</strong>
               <small class="text-muted">{{ o.fecha|fecha }}</small></div>
-            <div class="small text-muted">{{ o.usuario.nombre }} ({{ o.usuario.rol_nombre }}){% if o.operacion %} · Op. {{ o.operacion.numero }}{% endif %}{% if o.contacto %} · {{ o.contacto }}{% endif %}</div>
+            <div class="small text-muted">{{ o.usuario.nombre }} ({{ o.usuario.rol_nombre }}){% if o.operacion %} · Op. {{ o.operacion.numero }}{% endif %}{% if o.contacto %} · {{ o.contacto }}{% endif %}{% if o.mapa_url %} · <a href="{{ o.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a>{% endif %}{% if o.origen == 'movil' %} · <i class="bi bi-phone" title="Registrada desde el celular"></i>{% endif %}</div>
             {% if o.observacion %}<div class="mt-1" style="white-space: pre-line">{{ o.observacion }}</div>{% endif %}
             {% if o.monto_promesa or o.fecha_promesa %}<div class="small mt-1"><span class="badge bg-success-subtle text-success-emphasis">Promesa: {{ o.monto_promesa|dinero }} para el {{ o.fecha_promesa|fecha }}</span></div>{% endif %}
             {% if o.fecha_proxima_accion %}<div class="small mt-1"><span class="badge bg-warning-subtle text-warning-emphasis">Próxima acción {{ o.fecha_proxima_accion|fecha }}{% if o.proxima_accion %}: {{ o.proxima_accion }}{% endif %}</span></div>{% endif %}
@@ -131,7 +150,7 @@
       {% for a in acuerdos %}
         <div class="border rounded p-2 mb-2">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div><strong>{{ a.tipo_nombre }}</strong> {{ badge_estado_acuerdo(a.estado) }} <span class="small text-muted">{{ a.fecha|fecha }} · Op. {{ a.operacion.numero }} · {{ a.usuario.nombre }}</span></div>
+            <div><strong>{{ a.tipo_nombre }}</strong> {{ badge_estado_acuerdo(a.estado) }}{% if a.reclamo %} {{ badge_reclamo(a.reclamo, acuerdo=True) }}{% endif %} <span class="small text-muted">{{ a.fecha|fecha }} · Op. {{ a.operacion.numero }} · {{ a.usuario.nombre }}</span></div>
             <div class="small">Total {{ a.monto_total|dinero }} · Pagado {{ a.total_pagado|dinero }} · <strong>Saldo {{ a.saldo|dinero }}</strong></div>
             <button class="btn btn-sm btn-outline-secondary no-imprimir" data-bs-toggle="collapse" data-bs-target="#cuotas{{ a.id }}">Cuotas ({{ a.cuotas|length }})</button>
           </div>
@@ -144,7 +163,12 @@
                   <td>{% if c.pagada %}<span class="badge bg-success">Pagada {{ c.fecha_pago|fecha }}</span>{% elif c.fecha_vencimiento < hoy() %}<span class="badge bg-danger">Vencida</span>{% else %}<span class="badge bg-light text-dark border">Pendiente</span>{% endif %}</td></tr>
               {% endfor %}</tbody>
             </table>
-            {% if a.estado in ('vigente', 'incumplido') %}<a class="btn btn-sm btn-outline-primary mb-2 no-imprimir" href="{{ url_for('main.editar_plan', acuerdo_id=a.id) }}"><i class="bi bi-calendar-week"></i> Modificar plan de pagos</a>{% endif %}
+            <div class="d-flex flex-wrap gap-2 mb-2 no-imprimir">
+            {% if a.estado in ('vigente', 'incumplido') %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.editar_plan', acuerdo_id=a.id) }}"><i class="bi bi-calendar-week"></i> Modificar plan de pagos</a>{% endif %}
+            {% if modelos_doc %}<form method="post" action="{{ url_for('modelos.generar', op_id=a.operacion_id) }}" class="d-flex gap-1" onsubmit="setTimeout(()=>location.reload(), 1500)">{{ csrf() }}<input type="hidden" name="acuerdo_id" value="{{ a.id }}">
+              <select name="modelo_id" class="form-select form-select-sm w-auto">{% for m in modelos_doc %}<option value="{{ m.id }}" {{ 'selected' if m.tipo == a.tipo }}>{{ m.nombre }}</option>{% endfor %}</select>
+              <button class="btn btn-sm btn-outline-primary text-nowrap"><i class="bi bi-file-earmark-word"></i> Generar documento</button></form>{% endif %}
+            </div>
             {% if a.estado == 'vigente' %}
             <form method="post" action="{{ url_for('main.estado_acuerdo', acuerdo_id=a.id) }}" class="d-flex flex-wrap gap-2 no-imprimir">{{ csrf() }}
               <select name="estado" class="form-select form-select-sm w-auto"><option value="incumplido">Marcar incumplido</option><option value="cumplido">Marcar cumplido</option><option value="anulado">Anular</option></select>
@@ -158,10 +182,27 @@
       </div>
     </div>
 
+    {# ---------- Reclamos ---------- #}
+    {% if reclamos %}
+    <div class="card mb-3" id="reclamos">
+      <div class="card-header"><i class="bi bi-shield-exclamation"></i> Reclamos y denuncias ({{ reclamos|length }})</div>
+      <ul class="list-group list-group-flush">{% for r in reclamos %}
+        <li class="list-group-item d-flex justify-content-between align-items-start gap-2">
+          <div>{{ badge_reclamo(r) }} {% if r.cerrado %}<span class="badge bg-secondary">Cerrado</span>{% endif %}
+            <span class="small text-muted">{{ r.fecha|fecha }} · {{ r.origen or '' }}{% if r.numero_tramite %} · Trámite {{ r.numero_tramite }}{% endif %} · Op. {{ r.operacion.numero if r.operacion else 'todas' }}</span>
+            {% if r.motivo %}<div class="small mt-1"><strong>Motivo:</strong> {{ r.motivo }}</div>{% endif %}
+            {% if r.resolucion %}<div class="small"><strong>Resolución:</strong> {{ r.resolucion }}</div>{% endif %}
+            {% if r.instrucciones %}<div class="small"><strong>Trato a seguir:</strong> {{ r.instrucciones }}</div>{% endif %}</div>
+          {% if current_user.rol in ('admin', 'supervisor') %}<a class="btn btn-sm btn-outline-secondary no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Editar</a>{% endif %}
+        </li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
     {# ---------- Documentos ---------- #}
     <div class="card mb-3" id="documentos">
       <div class="card-header d-flex justify-content-between"><span><i class="bi bi-paperclip"></i> Documentos ({{ documentos|length }})</span>
-        <button class="btn btn-sm btn-outline-secondary no-imprimir" data-bs-toggle="modal" data-bs-target="#modalDocumento">Subir</button></div>
+        <span class="no-imprimir"><button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar">Generar</button>
+        <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento">Subir</button></span></div>
       <ul class="list-group list-group-flush">
       {% for d in documentos %}
         <li class="list-group-item d-flex justify-content-between align-items-center">
@@ -190,8 +231,9 @@
     <div class="card sticky-panel" id="form-gestion">
       <div class="card-header bg-primary text-white"><i class="bi bi-plus-circle"></i> Registrar gestión</div>
       <div class="card-body">
-      {% if not activas %}<p class="text-muted mb-0">Este socio no tiene operaciones activas.</p>{% else %}
-        <form method="post" action="{{ url_for('main.nueva_gestion') }}">{{ csrf() }}
+      {% if reservado %}<p class="mb-0"><i class="bi bi-shield-lock fs-4" style="color:#6f42c1"></i><br>Este caso tiene un reclamo ante el ente de control y <strong>solo la administración lo gestiona</strong>. No registre gestiones ni acuerdos; si el socio lo contacta, avise al administrador.</p>
+      {% elif not activas %}<p class="text-muted mb-0">Este socio no tiene operaciones activas.</p>{% else %}
+        <form method="post" action="{{ url_for('main.nueva_gestion') }}" enctype="multipart/form-data">{{ csrf() }}
           <div class="btn-group w-100 mb-3" role="group">
             {% set judicial_default = activas[0].tipo_cartera == 'judicial' %}
             <input type="radio" class="btn-check" name="categoria" value="prejudicial" id="catPre" {{ 'checked' if not judicial_default }}>
@@ -230,6 +272,14 @@
             <div class="col-5"><label class="form-label">Próxima acción</label><input name="fecha_proxima_accion" type="date" class="form-control"></div>
             <div class="col-7"><label class="form-label">&nbsp;</label><input name="proxima_accion" class="form-control" placeholder="Ej.: volver a llamar"></div>
           </div>
+          <div class="row g-2 mb-3 align-items-center">
+            <div class="col-sm-6"><input type="hidden" name="latitud" id="gLat"><input type="hidden" name="longitud" id="gLng"><input type="hidden" name="movil" id="gMovil">
+              <button type="button" class="btn btn-outline-secondary w-100" id="btnUbicacion"><i class="bi bi-geo-alt"></i> Agregar mi ubicación</button>
+              <div class="small mt-1" id="txtUbicacion"></div></div>
+            <div class="col-sm-6"><label class="btn btn-outline-secondary w-100 mb-0"><i class="bi bi-camera"></i> Foto de la visita
+              <input type="file" name="foto" accept="image/*" capture="environment" class="d-none" onchange="document.getElementById('txtFoto').textContent = this.files.length ? '✓ ' + this.files[0].name : ''"></label>
+              <div class="small mt-1 text-success" id="txtFoto"></div></div>
+          </div>
           <button class="btn btn-primary w-100 btn-lg"><i class="bi bi-check2-circle"></i> Guardar gestión</button>
           <p class="small text-muted mt-2 mb-0">Las gestiones quedan registradas con fecha, hora y usuario y no se pueden borrar.</p>
         </form>
@@ -249,6 +299,9 @@
       <div class="col-md-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select"><option value="acuerdo">Acuerdo de pago</option><option value="acta">Acta transaccional</option></select></div>
       <div class="col-md-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" id="acOp">
         {% for op in activas %}<option value="{{ op.id }}" data-saldo="{{ op.saldo_total or 0 }}">{{ op.numero }} · saldo {{ op.saldo_total|dinero }}</option>{% endfor %}</select></div>
+      {% if reclamos %}<div class="col-12"><label class="form-label"><i class="bi bi-shield-exclamation"></i> ¿El acuerdo sale de un reclamo?</label>
+        <select name="reclamo_id" class="form-select"><option value="">No, es un acuerdo normal</option>{% for r in reclamos %}<option value="{{ r.id }}" {{ 'selected' if not r.cerrado and r.calificacion == 'fundado' }}>Sí: {{ r.tipo_nombre }} {{ r.fecha|fecha }}{% if r.numero_tramite %} · {{ r.numero_tramite }}{% endif %} · {{ r.calificacion_nombre }}</option>{% endfor %}</select>
+        <div class="form-text">Así todos los usuarios sabrán que es un acuerdo derivado de un reclamo y que la negociación es diferente.</div></div>{% endif %}
       <div class="col-md-6"><label class="form-label">Fecha del acuerdo</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
       <div class="col-md-6"><label class="form-label">Forma de pago</label>
         <div class="btn-group w-100" role="group">
@@ -258,7 +311,6 @@
       <div class="col-12" id="bloquePers">
         <p class="small text-muted mb-2">Defina cada fecha y valor. Puede variar montos y agregar abonos extraordinarios (ej.: 500 los días 5, un abono de 2.000, luego 500).</p>
         {% set plan_inicial = [] %}{% include "_plan_pagos.html" %}
-        <div class="mt-2"><label class="form-label">O cargue el plan desde Excel (columnas Fecha, Valor y opcional Concepto)</label><input type="file" name="plan_excel" accept=".xlsx" class="form-control form-control-sm"></div>
       </div>
       <div class="col-12" id="bloqueIguales" style="display:none"><div class="row g-3">
         <div class="col-md-4"><label class="form-label">Monto total acordado</label><input name="monto_total" id="acMonto" type="number" step="0.01" min="0.01" class="form-control" value="{{ activas[0].saldo_total or '' }}"></div>
@@ -269,7 +321,10 @@
         <div class="col-12"><div class="alert alert-info py-2 mb-0 small" id="acResumen"></div></div>
       </div></div>
       <div class="col-12"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="2"></textarea></div>
-      <div class="col-12"><label class="form-label">Documento firmado (opcional)</label><input type="file" name="archivo" class="form-control"></div>
+      <div class="col-md-6"><label class="form-label"><i class="bi bi-file-earmark-word text-primary"></i> Generar el documento del acuerdo (opcional)</label>
+        <select name="modelo_doc" class="form-select"><option value="">No generar</option>{% for m in modelos_doc if m.tipo in ('acta', 'acuerdo') %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select>
+        <div class="form-text">Se llena solo con los datos del socio y el plan de pagos, y se guarda en Documentos.</div></div>
+      <div class="col-md-6"><label class="form-label">Documento firmado (opcional)</label><input type="file" name="archivo" class="form-control"></div>
     </div>
     <p class="small text-muted mt-2 mb-0">El responsable del caso recibirá por correo un aviso antes de cada fecha de pago, el mismo día y si se vence. Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
     {% endif %}
@@ -277,6 +332,30 @@
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Guardar acuerdo</button></div>
   </form>
 </div></div></div>
+
+<div class="modal fade" id="modalGenerar" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" id="formGenerar" action="">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Generar documento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% if not modelos_doc %}<p class="text-muted mb-0">No hay modelos activos. Créelos en <a href="{{ url_for('modelos.lista') }}">Modelos de documentos</a>.</p>{% else %}
+    <div class="mb-2"><label class="form-label">Operación</label><select class="form-select" id="genOp">{% for op in operaciones %}<option value="{{ url_for('modelos.generar', op_id=op.id) }}">{{ op.numero }} · {{ op.tipo_nombre }}</option>{% endfor %}</select></div>
+    <div class="mb-2"><label class="form-label">Modelo</label><select name="modelo_id" class="form-select">{% for m in modelos_doc %}<option value="{{ m.id }}">{{ m.tipo_nombre }} · {{ m.nombre }}</option>{% endfor %}</select></div>
+    <p class="small text-muted mb-0">Se llena con los datos del socio, de la operación y de su acuerdo vigente, se descarga en Word y queda guardado en Documentos.</p>
+    {% endif %}
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>{% if modelos_doc %}<button class="btn btn-primary" onclick="this.form.action=document.getElementById('genOp').value; setTimeout(()=>location.reload(), 1500)">Generar y descargar</button>{% endif %}</div>
+  </form>
+</div></div></div>
+
+{% if current_user.rol in ('admin', 'supervisor') %}
+<div class="modal fade" id="modalReclamo" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <form method="post" action="{{ url_for('reclamos.editar', socio_id=socio.id) }}" enctype="multipart/form-data">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-shield-exclamation"></i> Registrar reclamo o denuncia</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">{% set r = none %}{% include "reclamos/_campos.html" %}</div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-dark">Guardar reclamo</button></div>
+  </form>
+</div></div></div>
+{% endif %}
 
 <div class="modal fade" id="modalDatos" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" action="{{ url_for('main.actualizar_datos', socio_id=socio.id) }}">{{ csrf() }}
@@ -335,6 +414,21 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
 <script>
+// Ubicación GPS para visitas de campo (el celular pide permiso la primera vez)
+document.getElementById('btnUbicacion')?.addEventListener('click', () => {
+  const txt = document.getElementById('txtUbicacion');
+  if (!navigator.geolocation) { txt.textContent = 'Este dispositivo no permite tomar la ubicación.'; return; }
+  txt.className = 'small mt-1 text-muted'; txt.textContent = 'Obteniendo ubicación…';
+  navigator.geolocation.getCurrentPosition(p => {
+    document.getElementById('gLat').value = p.coords.latitude.toFixed(6);
+    document.getElementById('gLng').value = p.coords.longitude.toFixed(6);
+    txt.className = 'small mt-1 text-success';
+    txt.textContent = `✓ Ubicación agregada (precisión ${Math.round(p.coords.accuracy)} m)`;
+  }, e => { txt.className = 'small mt-1 text-danger'; txt.textContent = 'No se pudo obtener la ubicación: active el GPS y dé permiso al navegador.'; },
+  {enableHighAccuracy: true, timeout: 15000});
+});
+if (window.matchMedia('(max-width: 991px)').matches && document.getElementById('gMovil')) document.getElementById('gMovil').value = '1';
+{% if request.args.get('descargar_doc') %}window.location = "{{ url_for('main.ver_documento', doc_id=request.args.get('descargar_doc')|int, descargar=1) }}";{% endif %}
 document.querySelectorAll('input[name=modo_plan]').forEach(r => r.addEventListener('change', () => {
   const libre = document.getElementById('mpPers').checked;
   document.getElementById('bloquePers').style.display = libre ? '' : 'none';

@@ -9,7 +9,6 @@
     <form method="post" enctype="multipart/form-data">{{ csrf() }}
       <p class="small">Cambie fechas o valores, agregue abonos extraordinarios o quite cuotas. Ejemplo: 500 mensuales los días 5, un abono de 2.000 y luego otra vez 500.</p>
       {% include "_plan_pagos.html" %}
-      <div class="mt-3"><label class="form-label">O cargue el plan desde Excel (columnas Fecha, Valor y opcional Concepto)</label><input type="file" name="plan_excel" accept=".xlsx" class="form-control"></div>
       <div class="mt-3"><label class="form-label">Motivo del cambio</label><input name="motivo" class="form-control" placeholder="Ej.: el socio pidió cambiar la fecha de pago al día 5"></div>
       <div class="mt-3 d-flex gap-2"><button class="btn btn-primary">Guardar plan</button><a class="btn btn-light" href="{{ url_for('main.ficha', socio_id=acuerdo.socio_id) }}#acuerdos">Cancelar</a></div>
     </form>

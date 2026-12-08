@@ -1,5 +1,13 @@
 {# Editor reutilizable del plan de pagos. Variable opcional: plan_inicial = [[fecha_iso, valor, desc], ...] #}
 <div class="plan-pagos" data-inicial='{{ (plan_inicial or [])|tojson }}'>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2 p-2 border border-primary-subtle rounded">
+    <i class="bi bi-file-earmark-excel text-success fs-5"></i>
+    <span class="small fw-semibold">¿Ya tiene la tabla de pagos simulada? (opcional)</span>
+    <label class="btn btn-sm btn-success mb-0"><i class="bi bi-upload"></i> Cargar tabla de pagos (Excel)
+      <input type="file" accept=".xlsx" class="d-none plan-archivo" data-url="{{ url_for('main.leer_plan') }}" data-csrf="{{ csrf_token() }}"></label>
+    <a class="small" href="{{ url_for('main.ejemplo_plan') }}">Descargar ejemplo</a>
+    <span class="small plan-mensaje"></span>
+  </div>
   <div class="row g-2 align-items-end mb-2 p-2 bg-light rounded">
     <div class="col-12 small fw-semibold">Generar cuotas mensuales iguales (luego puede cambiar cualquier valor o fecha)</div>
     <div class="col-3"><label class="form-label">Valor cuota</label><input type="number" step="0.01" min="0" class="form-control form-control-sm gen-valor" placeholder="500"></div>

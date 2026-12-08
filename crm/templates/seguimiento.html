@@ -1,12 +1,15 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge_tipo, mora %}
+{% from "macros.html" import badge_tipo, mora, badge_reclamo %}
 {% block titulo %}Seguimiento de casos{% endblock %}
 {% block contenido %}
 {% set a = request.args %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <h1 class="h4 mb-0"><i class="bi bi-clipboard-check"></i> Seguimiento de casos
     <small class="text-muted fs-6">{{ 'toda la cartera' if current_user.ve_todo else ('agencia ' ~ current_user.agencia if current_user.rol == 'jefe_agencia' else 'mis casos') }}</small></h1>
-  <a class="btn btn-success" href="{{ url_for('seguimiento.exportar_lista', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar esta lista</a>
+  <div class="d-flex gap-2">
+    <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalNotificar"><i class="bi bi-envelope"></i> Enviar correo a esta lista</button>
+    <a class="btn btn-success" href="{{ url_for('seguimiento.exportar_lista', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar esta lista</a>
+  </div>
 </div>
 <ul class="nav nav-pills mb-3 flex-wrap gap-1">
   {% for k, v in VISTAS.items() %}
@@ -25,7 +28,8 @@
   <thead><tr><th>Socio</th><th>Operación</th><th class="text-end">Saldo</th><th>Acuerdo</th><th>Pagos vencidos</th><th>Próximo pago</th><th>Última gestión</th><th>Próxima acción</th>{% if usuarios %}<th>Responsable</th>{% endif %}</tr></thead>
   <tbody>{% for c in filas %}{% set op = c.op %}
     <tr>
-      <td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=c.socio.id) }}">{{ c.socio.nombre }}</a><div class="small text-muted">{{ c.socio.cedula }}{% if c.socio.celular %} · {{ c.socio.celular }}{% endif %}</div></td>
+      <td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=c.socio.id) }}">{{ c.socio.nombre }}</a>
+        {% if c.reclamo %}{{ badge_reclamo(c.reclamo) }}{% endif %}<div class="small text-muted">{{ c.socio.cedula }}{% if c.socio.celular %} · {{ c.socio.celular }}{% endif %}</div></td>
       <td>{{ op.numero }} {{ badge_tipo(op.tipo_cartera) }}<div class="small">{{ mora(op.dias_mora) }}{% if op.estado_procesal %} <span class="text-muted">{{ op.estado_procesal }}</span>{% endif %}</div></td>
       <td class="text-end">{{ op.saldo_total|dinero }}</td>
       <td class="small">{% if c.acuerdo %}<span class="badge bg-success">{{ c.acuerdo.tipo_nombre }}</span><div>{{ c.acuerdo.total_pagado|dinero }} de {{ c.acuerdo.monto_total|dinero }}</div>{% else %}<span class="text-muted">Sin acuerdo</span>{% endif %}</td>
@@ -45,4 +49,19 @@
 </ul></nav>
 {% endif %}
 <p class="small text-muted mt-2">"Sin gestión reciente" = más de {{ dias_sin }} días sin registrar una gestión. Los responsables reciben cada mañana por correo su agenda con los pagos del día, los vencidos y los próximos.</p>
+{% set args_n = a.to_dict() %}{% set _ = args_n.update(vista=vista) %}{% set _ = args_n.pop('page', None) %}
+<div class="modal fade" id="modalNotificar" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('seguimiento.notificar', **args_n) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="modal-header"><h5 class="modal-title">Enviar correo a los socios de esta lista</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p>Lista: <strong>{{ VISTAS[vista] }}</strong> · {{ total }} caso(s), <strong>{{ con_correo }}</strong> con correo.</p>
+    {% if modelos_correo %}
+    <label class="form-label">Modelo de correo</label>
+    <select name="modelo_id" class="form-select">{% for m in modelos_correo %}<option value="{{ m.id }}" {{ 'selected' if (vista == 'proximos' and 'preventivo' in m.nombre|lower) or (vista == 'vencidos' and 'acuerdo' in m.nombre|lower) }}>{{ m.nombre }}</option>{% endfor %}</select>
+    <p class="small text-muted mt-2 mb-0">Cada correo se arma con los datos del socio (saldo, próximo pago, plan de pagos…) y queda registrado como gestión en su historial. Los socios sin correo se omiten. Para revisar un mensaje antes de enviarlo, use <em>Correo al socio</em> en la ficha.</p>
+    {% else %}<p class="text-muted mb-0">No hay modelos de correo activos. Créelos en <a href="{{ url_for('modelos.lista') }}">Modelos de documentos</a>.</p>{% endif %}
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>{% if modelos_correo %}<button class="btn btn-primary" data-confirmar="¿Enviar el correo a los socios de esta lista?"><i class="bi bi-send"></i> Enviar</button>{% endif %}</div>
+  </form>
+</div></div></div>
 {% endblock %}

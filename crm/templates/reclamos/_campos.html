@@ -1,0 +1,27 @@
+{# Campos del reclamo. Variables: r (Reclamo o none), operaciones #}
+<div class="row g-2">
+  <div class="col-md-3"><label class="form-label">Tipo</label><select name="tipo" class="form-select">
+    <option value="reclamo">Reclamo</option><option value="denuncia" {{ 'selected' if r and r.tipo == 'denuncia' }}>Denuncia</option></select></div>
+  <div class="col-md-5"><label class="form-label">Presentado ante</label><select name="origen" class="form-select">
+    {% for o in ORIGENES_RECLAMO %}<option {{ 'selected' if r and r.origen == o }}>{{ o }}</option>{% endfor %}</select></div>
+  <div class="col-md-4"><label class="form-label">N° de trámite</label><input name="numero_tramite" class="form-control" value="{{ r.numero_tramite or '' if r else '' }}" placeholder="Ej.: SEPS-2026-0001"></div>
+  <div class="col-md-4"><label class="form-label">Fecha del reclamo</label><input type="date" name="fecha" class="form-control" value="{{ (r.fecha if r else hoy()).isoformat() }}"></div>
+  <div class="col-md-8"><label class="form-label">Operación</label><select name="operacion_id" class="form-select"><option value="">Todas las operaciones del socio</option>
+    {% for op in operaciones %}<option value="{{ op.id }}" {{ 'selected' if r and r.operacion_id == op.id }}>{{ op.numero }} · {{ op.tipo_nombre }}</option>{% endfor %}</select></div>
+  <div class="col-12"><label class="form-label">¿De qué reclama el socio?</label><textarea name="motivo" rows="2" class="form-control">{{ r.motivo or '' if r else '' }}</textarea></div>
+  <div class="col-md-6"><label class="form-label">Respuesta de la cooperativa</label><textarea name="respuesta" rows="2" class="form-control">{{ r.respuesta or '' if r else '' }}</textarea></div>
+  <div class="col-md-6"><label class="form-label">Resolución del ente de control</label><textarea name="resolucion" rows="2" class="form-control">{{ r.resolucion or '' if r else '' }}</textarea></div>
+  <div class="col-md-4"><label class="form-label">Fecha de la resolución</label><input type="date" name="fecha_resolucion" class="form-control" value="{{ r.fecha_resolucion.isoformat() if r and r.fecha_resolucion else '' }}"></div>
+  <div class="col-md-8"><label class="form-label">Adjuntar reclamo, respuesta o resolución (opcional)</label><input type="file" name="archivo" class="form-control"></div>
+  <div class="col-12 mt-3"><label class="form-label fw-semibold">Calificación</label>
+    <div class="d-flex flex-wrap gap-2">
+    {% for k, v in CALIFICACIONES_RECLAMO.items() %}
+      <input type="radio" class="btn-check" name="calificacion" value="{{ k }}" id="cal_{{ k }}_{{ r.id if r else 'n' }}" {{ 'checked' if (r.calificacion if r else 'en_tramite') == k }}>
+      <label class="btn {{ 'btn-outline-dark' if k == 'fundado' else ('btn-outline-warning' if k == 'en_tramite' else 'btn-outline-secondary') }}" for="cal_{{ k }}_{{ r.id if r else 'n' }}">{{ v }}</label>
+    {% endfor %}</div>
+    <div class="form-text">Fundado = el socio tiene la razón o la Superintendencia se la dio: el caso se marca como negociación especial. Sin fundamento = queda registrado, pero no hay trato preferencial.</div></div>
+  <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="solo_administracion" value="1" id="soloAdm_{{ r.id if r else 'n' }}" {{ 'checked' if r is none or r.solo_administracion }}>
+    <label class="form-check-label" for="soloAdm_{{ r.id if r else 'n' }}">Solo la administración gestiona este caso (los demás usuarios no registran gestiones, acuerdos ni correos)</label></div></div>
+  <div class="col-12"><label class="form-label">Trato a seguir (lo ven todos los usuarios)</label><input name="instrucciones" class="form-control" value="{{ r.instrucciones or '' if r else '' }}" placeholder="Ej.: No cobrar intereses de mora; respetar el acuerdo de la resolución SEPS."></div>
+  {% if r and r.id %}<div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="cerrado" value="1" id="cerr" {{ 'checked' if r.cerrado }}><label class="form-check-label" for="cerr">Reclamo cerrado (el caso vuelve a la gestión normal)</label></div></div>{% endif %}
+</div>

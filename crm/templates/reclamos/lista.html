@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge_reclamo, badge_estado_acuerdo %}
+{% block titulo %}Reclamos{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-shield-exclamation"></i> Reclamos y denuncias ante el ente de control</h1>
+  <a class="btn btn-success" href="{{ url_for('reclamos.exportar_lista', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Fundados (abiertos)</div><div class="fs-3 fw-semibold">{{ conteo.fundado }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">En trámite</div><div class="fs-3 fw-semibold">{{ conteo.en_tramite }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Sin fundamento (abiertos)</div><div class="fs-3 fw-semibold">{{ conteo.infundado }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Cerrados</div><div class="fs-3 fw-semibold">{{ conteo.cerrados }}</div></div></div></div>
+</div>
+<form class="d-flex flex-wrap gap-2 mb-3">
+  <input name="q" class="form-control form-control-sm w-auto" placeholder="Cédula, nombre o trámite" value="{{ a.get('q', '') }}">
+  <select name="calificacion" class="form-select form-select-sm w-auto"><option value="">Todas las calificaciones</option>{% for k, v in CALIF.items() %}<option value="{{ k }}" {{ 'selected' if a.get('calificacion') == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="estado" class="form-select form-select-sm w-auto">{% for k, v in [('abiertos', 'Abiertos'), ('cerrados', 'Cerrados'), ('todos', 'Todos')] %}<option value="{{ k }}" {{ 'selected' if a.get('estado', 'abiertos') == k }}>{{ v }}</option>{% endfor %}</select>
+  <button class="btn btn-sm btn-primary">Filtrar</button>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Socio</th><th>Reclamo</th><th>Motivo / resolución</th><th>Trato a seguir</th><th>Acuerdos derivados</th><th></th></tr></thead>
+  <tbody>{% for r in reclamos %}
+  <tr><td class="small">{{ r.fecha|fecha }}</td>
+    <td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=r.socio_id) }}#reclamos">{{ r.socio.nombre }}</a><div class="small text-muted">{{ r.socio.cedula }} · Op. {{ r.operacion.numero if r.operacion else 'todas' }}</div></td>
+    <td>{{ badge_reclamo(r) }}{% if r.cerrado %} <span class="badge bg-secondary">Cerrado</span>{% endif %}<div class="small text-muted">{{ r.origen or '' }}{% if r.numero_tramite %} · {{ r.numero_tramite }}{% endif %}</div></td>
+    <td class="small">{{ (r.motivo or '')|truncate(90) }}{% if r.resolucion %}<div class="text-muted">Resolución: {{ r.resolucion|truncate(90) }}</div>{% endif %}</td>
+    <td class="small">{{ r.instrucciones or '—' }}</td>
+    <td class="small">{% for ac in acuerdos.get(r.id, []) %}<div>{{ ac.tipo_nombre }} {{ badge_estado_acuerdo(ac.estado) }}</div>{% else %}—{% endfor %}</td>
+    <td><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Abrir</a></td></tr>
+  {% else %}<tr><td colspan="7" class="text-center text-muted py-4">No hay reclamos con estos filtros. Se registran desde la ficha del socio, botón <em>Registrar reclamo</em>.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

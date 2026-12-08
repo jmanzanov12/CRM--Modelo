@@ -9,7 +9,7 @@ from flask_login import LoginManager, current_user
 
 from config import Config
 
-from .models import ROLES, TIPOS_CARTERA, User, db
+from .models import CALIFICACIONES_RECLAMO, ORIGENES_RECLAMO, ROLES, TIPOS_CARTERA, User, db
 from .utils import dinero, fecha_txt, hoy
 
 login_manager = LoginManager()
@@ -40,6 +40,9 @@ def create_app(config_class=Config):
     from .admin import bp as admin_bp
     from .tablero import bp as tablero_bp
     from .seguimiento import bp as seguimiento_bp
+    from .modelos import bp as modelos_bp
+    from .reclamos import bp as reclamos_bp
+    from .movil import bp as movil_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
@@ -48,12 +51,16 @@ def create_app(config_class=Config):
     app.register_blueprint(api_bp)
     app.register_blueprint(tablero_bp)
     app.register_blueprint(seguimiento_bp)
+    app.register_blueprint(modelos_bp)
+    app.register_blueprint(reclamos_bp)
+    app.register_blueprint(movil_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
     app.jinja_env.filters["fecha"] = fecha_txt
     app.jinja_env.globals.update(ROLES=ROLES, TIPOS_CARTERA=TIPOS_CARTERA, hoy=hoy, csrf_token=_csrf_token,
-                                url_pagina=_url_pagina, timedelta=timedelta)
+                                url_pagina=_url_pagina, timedelta=timedelta,
+                                CALIFICACIONES_RECLAMO=CALIFICACIONES_RECLAMO, ORIGENES_RECLAMO=ORIGENES_RECLAMO)
 
     @app.context_processor
     def contexto():

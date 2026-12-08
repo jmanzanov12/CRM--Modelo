@@ -59,6 +59,27 @@ Gestiones registradas en el rango (por defecto ayer y hoy). Útil para llevar la
 ## GET /acuerdos?estado=vigente
 Acuerdos (`vigente`, `cumplido`, `incumplido`, `anulado`) con sus cuotas y pagos.
 
+## POST /gestiones
+Registra una gestión hecha en otro sistema: central telefónica (marcador), bot de WhatsApp, app propia
+o el core. Queda en el historial del socio con origen "api".
+```json
+{"numero_operacion": "OP-1001", "tipo": "Mensaje de WhatsApp", "resultado": "Promesa de pago",
+ "observacion": "Pagará el viernes", "monto_promesa": 150, "fecha_promesa": "2026-12-12",
+ "usuario": "gestor1", "latitud": -2.9001, "longitud": -79.0045}
+```
+En lugar de `numero_operacion` puede enviar `cedula`. Si no envía `usuario`, se registra a nombre del
+responsable del caso. Respuesta 201 con la gestión creada.
+
+## GET /reclamos?estado=abiertos
+Reclamos y denuncias ante el ente de control, con su calificación (`fundado`, `infundado`,
+`en_tramite`) y si el caso está reservado a la administración. Use `estado=todos` para incluir los cerrados.
+La ficha `GET /socios/{cedula}` también trae sus reclamos.
+
+## Celulares y tablets
+El CRM es una aplicación web instalable (PWA): funciona en Android, iPhone, tablets y computadoras con
+el mismo usuario. Se instala desde el navegador (menú → *Instalar aplicación* / *Agregar a inicio*);
+vea la página *Instalar en el celular* del menú. Requiere que el servidor tenga HTTPS.
+
 ## Integración sin programar
 Si el core no puede llamar a la API, basta con exportar el reporte de cartera a Excel y subirlo en
 *Cargar Excel*. El CRM reconoce nombres de columna habituales (ver `COLUMNAS` en `crm/importer.py`).

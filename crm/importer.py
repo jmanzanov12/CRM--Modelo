@@ -404,8 +404,11 @@ def _convertir(fila):
 # Plan de pagos desde Excel (para actas y acuerdos con cuotas variables)
 # --------------------------------------------------------------------------
 COLUMNAS_PLAN = {
-    "fecha": ["fecha", "fecha_pago", "fecha_de_pago", "vencimiento", "fecha_vencimiento", "fecha_cuota"],
-    "valor": ["valor", "monto", "cuota", "valor_cuota", "valor_a_pagar", "importe", "pago"],
+    "fecha": ["fecha", "fecha_pago", "fecha_de_pago", "vencimiento", "fecha_vencimiento", "fecha_cuota",
+              "fecha_de_vencimiento", "fecha_de_la_cuota", "fecha_dividendo"],
+    "valor": ["valor", "monto", "cuota", "valor_cuota", "valor_a_pagar", "importe", "pago", "dividendo",
+              "valor_dividendo", "cuota_total", "total_cuota", "valor_total_cuota", "total_a_pagar", "valor_pago",
+              "monto_cuota", "monto_a_pagar", "cuota_a_pagar", "pago_total", "total_dividendo"],
     "descripcion": ["descripcion", "concepto", "detalle", "tipo", "observacion"],
 }
 _ALIAS_PLAN = {a: c for c, lista in COLUMNAS_PLAN.items() for a in lista}
@@ -420,21 +423,32 @@ def leer_plan_excel(archivo):
     filas = list(wb.worksheets[0].iter_rows(values_only=True))
     wb.close()
     for idx, fila in enumerate(filas[:10]):
-        mapa = {i: _ALIAS_PLAN.get(normalizar(c)) for i, c in enumerate(fila or [])}
+        mapa, usados = {}, set()
+        for i, c in enumerate(fila or []):
+            campo = _ALIAS_PLAN.get(normalizar(c))
+            if campo and campo not in usados:  # si hay dos columnas parecidas, vale la primera
+                mapa[i] = campo
+                usados.add(campo)
         if "fecha" in mapa.values() and "valor" in mapa.values():
             break
     else:
-        raise ValueError("El Excel del plan debe tener las columnas 'Fecha' y 'Valor'.")
+        raise ValueError("No se encontraron las columnas de fecha y valor. La tabla debe tener una columna "
+                         "'Fecha' (o 'Fecha de pago', 'Vencimiento') y otra 'Valor' (o 'Cuota', 'Dividendo', "
+                         "'Total a pagar').")
     plan = []
     for n, fila in enumerate(filas[idx + 1:], start=idx + 2):
         d = {mapa[i]: v for i, v in enumerate(fila) if mapa.get(i)}
         if all(v in (None, "") for v in d.values()):
             continue
+        if d.get("fecha") in (None, ""):
+            continue  # fila de totales o de notas de la tabla simulada
         try:
             fecha = a_fecha(d.get("fecha"))
             valor = a_decimal(d.get("valor"))
         except ValueError as exc:
             raise ValueError(f"Fila {n} del plan: {exc}")
+        if not valor:
+            continue
         desc = limpiar_texto(d.get("descripcion")) or "Cuota"
         if "abono" in desc.lower():
             desc = "Abono extraordinario"

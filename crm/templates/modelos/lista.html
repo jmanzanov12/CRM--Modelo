@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Modelos de documentos{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-file-earmark-text"></i> Modelos de documentos y correos</h1>
+  {% if puede_editar %}<a class="btn btn-primary" href="{{ url_for('modelos.editar') }}"><i class="bi bi-plus-lg"></i> Nuevo modelo</a>{% endif %}
+</div>
+<div class="alert alert-info small">
+  <strong>¿Cómo funciona?</strong> Un modelo es un texto o un archivo Word con <strong>campos entre llaves</strong>, por ejemplo
+  <code>{{ '{{nombre}}' }}</code>, <code>{{ '{{saldo_total}}' }}</code> o <code>{{ '{{tabla_pagos}}' }}</code>.
+  Desde la ficha del socio elija <em>Generar documento</em> o <em>Enviar correo al socio</em>, y el sistema llena los campos con los datos de la cartera y del acuerdo de pago.
+  Al registrar un acuerdo o acta también puede generar su documento en el mismo paso.
+</div>
+{% for tipo, nombre_tipo in TIPOS_MODELO.items() %}
+{% set grupo = modelos|selectattr('tipo', 'equalto', tipo)|list %}
+<div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center">
+  <span class="fw-semibold">{{ nombre_tipo }}{% if tipo == 'correo' %} <small class="text-muted fw-normal">(preventivos y de cobranza, se envían al correo del socio)</small>{% endif %}</span>
+  {% if puede_editar %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('modelos.editar', tipo=tipo) }}"><i class="bi bi-plus"></i> Agregar</a>{% endif %}
+</div>
+<div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Nombre</th><th>Cartera</th><th>Formato</th><th>Estado</th><th></th></tr></thead>
+  <tbody>{% for m in grupo %}
+  <tr class="{{ 'text-muted' if not m.activo }}">
+    <td class="fw-semibold">{{ m.nombre }}{% if m.asunto %}<div class="small text-muted fw-normal">Asunto: {{ m.asunto }}</div>{% endif %}</td>
+    <td>{{ 'Toda' if m.cartera in (None, '', 'todas') else TIPOS_CARTERA.get(m.cartera) }}</td>
+    <td>{% if m.archivo %}<i class="bi bi-file-earmark-word text-primary"></i> Word propio{% elif m.es_correo %}<i class="bi bi-envelope"></i> Correo{% else %}<i class="bi bi-file-text"></i> Texto → Word{% endif %}</td>
+    <td>{% if m.activo %}<span class="badge bg-success">Activo</span>{% else %}<span class="badge bg-secondary">Inactivo</span>{% endif %}</td>
+    <td class="text-end text-nowrap">
+      {% if not m.es_correo %}<a class="btn btn-sm btn-link" href="{{ url_for('modelos.descargar_word', modelo_id=m.id) }}" title="Descargar en Word para editarlo"><i class="bi bi-download"></i> Word</a>{% endif %}
+      {% if puede_editar %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('modelos.editar', modelo_id=m.id) }}">Editar</a>
+      <form method="post" action="{{ url_for('modelos.cambiar_estado', modelo_id=m.id) }}" class="d-inline">{{ csrf() }}<button class="btn btn-sm btn-link">{{ 'Desactivar' if m.activo else 'Activar' }}</button></form>{% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="5" class="text-muted text-center py-3">Aún no hay modelos de este tipo.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endfor %}
+{% endblock %}

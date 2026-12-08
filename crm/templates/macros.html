@@ -27,3 +27,10 @@
 {% set d = dias or 0 %}
 <span class="badge {% if d > 180 %}bg-danger{% elif d > 90 %}bg-warning text-dark{% elif d > 30 %}bg-info text-dark{% else %}bg-success{% endif %}">{{ d }} días</span>
 {% endmacro %}
+
+{% macro badge_reclamo(r, acuerdo=False) %}
+{% set estilos = {'fundado': 'background:#6f42c1;color:#fff', 'en_tramite': 'background:#ffc107;color:#000', 'infundado': 'background:#e9ecef;color:#495057;border:1px solid #ced4da'} %}
+{% set textos = {'fundado': 'fundado', 'en_tramite': 'en trámite', 'infundado': 'sin fundamento'} %}
+<span class="badge" style="{{ estilos.get(r.calificacion) }}" title="{{ r.calificacion_nombre }}{% if r.instrucciones %}: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
+  {% if acuerdo %}Derivado de {{ r.tipo_nombre|lower }} ({{ textos.get(r.calificacion) }}){% else %}{{ r.tipo_nombre }} {{ textos.get(r.calificacion) }}{% endif %}{% if r.solo_administracion and r.calificacion != 'infundado' %} · solo administración{% endif %}</span>
+{% endmacro %}

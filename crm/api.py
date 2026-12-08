@@ -10,6 +10,9 @@ Endpoints:
   GET  /api/v1/socios/<cedula>                 Ficha completa: operaciones, acuerdos, gestiones.
   GET  /api/v1/gestiones?desde=&hasta=         Gestiones registradas en un rango.
   GET  /api/v1/acuerdos?estado=vigente         Acuerdos y sus cuotas.
+  POST /api/v1/gestiones                       Registra una gestión hecha en otro sistema
+                                               (central telefónica, bot de WhatsApp, app propia).
+  GET  /api/v1/reclamos?estado=abiertos        Reclamos ante el ente de control y su calificación.
 """
 from datetime import timedelta
 from functools import wraps
@@ -17,9 +20,9 @@ from functools import wraps
 from flask import Blueprint, jsonify, request
 
 from .importer import CargaError, procesar_carga
-from .models import Acuerdo, ApiKey, Gestion, Operacion, Socio, db
-from .servicios import aplicar_pago
-from .utils import a_fecha, ahora, hoy, limpiar_cedula
+from .models import Acuerdo, ApiKey, Gestion, Operacion, Reclamo, Socio, User, db
+from .servicios import aplicar_pago, registrar_gestion
+from .utils import a_decimal, a_fecha, ahora, hoy, limpiar_cedula
 
 bp = Blueprint("api", __name__, url_prefix="/api/v1")
 
@@ -71,6 +74,16 @@ def _gestion_json(g):
         if g.operacion else None, "categoria": g.categoria, "tipo": g.tipo, "resultado": g.resultado,
         "estado_procesal": g.estado_procesal, "observacion": g.observacion, "monto_promesa": _num(g.monto_promesa),
         "fecha_promesa": _f(g.fecha_promesa), "usuario": g.usuario.usuario,
+        "latitud": g.latitud, "longitud": g.longitud, "origen": g.origen or "web",
+    }
+
+
+def _reclamo_json(r):
+    return {
+        "id": r.id, "cedula": r.socio.cedula, "numero_operacion": r.operacion.numero if r.operacion else None,
+        "tipo": r.tipo, "origen": r.origen, "numero_tramite": r.numero_tramite, "fecha": _f(r.fecha),
+        "calificacion": r.calificacion, "solo_administracion": bool(r.solo_administracion),
+        "instrucciones": r.instrucciones, "cerrado": bool(r.cerrado),
     }
 
 
@@ -143,6 +156,7 @@ def socio(cedula):
         direccion=s.direccion, operaciones=[_op_json(o) for o in s.operaciones],
         acuerdo_vigente=_acuerdo_json(vigente) if vigente else None,
         acuerdos=[_acuerdo_json(a) for a in acuerdos], gestiones=[_gestion_json(g) for g in gestiones],
+        reclamos=[_reclamo_json(r) for r in Reclamo.query.filter_by(socio_id=s.id).order_by(Reclamo.fecha.desc())],
     )
 
 
@@ -166,3 +180,48 @@ def acuerdos():
     if request.args.get("estado"):
         q = q.filter_by(estado=request.args["estado"])
     return jsonify(acuerdos=[_acuerdo_json(a) for a in q.order_by(Acuerdo.fecha.desc()).limit(20000)])
+
+
+@bp.route("/gestiones", methods=["POST"])
+@requiere_llave
+def nueva_gestion():
+    """Registra una gestión. JSON: numero_operacion (o cedula), tipo, resultado, observacion, usuario
+    (opcional: si falta, se usa el responsable del caso), monto_promesa, fecha_promesa,
+    fecha_proxima_accion, proxima_accion, latitud, longitud."""
+    d = request.get_json(silent=True) or {}
+    op = None
+    if d.get("numero_operacion"):
+        op = Operacion.query.filter_by(numero=str(d["numero_operacion"]).strip()).first()
+    elif d.get("cedula"):
+        s = Socio.query.filter_by(cedula=limpiar_cedula(d["cedula"])).first()
+        op = s and s.operaciones.filter_by(estado="activa").first()
+    if not op:
+        return jsonify(error="Operación o socio no encontrado (envíe numero_operacion o cedula)."), 404
+    usuario = User.query.filter_by(usuario=d["usuario"]).first() if d.get("usuario") else op.asignado_a
+    if not usuario:
+        return jsonify(error="Indique 'usuario' (el caso no tiene responsable)."), 400
+    if not d.get("tipo"):
+        return jsonify(error="Falta 'tipo' (ej.: Llamada telefónica)."), 400
+    try:
+        g = registrar_gestion(
+            op, usuario, categoria=d.get("categoria") if d.get("categoria") == "judicial" else "prejudicial",
+            tipo=str(d["tipo"])[:80], resultado=(d.get("resultado") or None), observacion=d.get("observacion"),
+            contacto=d.get("contacto"), monto_promesa=a_decimal(d.get("monto_promesa")),
+            fecha_promesa=a_fecha(d.get("fecha_promesa")), fecha_proxima_accion=a_fecha(d.get("fecha_proxima_accion")),
+            proxima_accion=d.get("proxima_accion"), estado_procesal=d.get("estado_procesal"),
+            latitud=float(d["latitud"]) if d.get("latitud") is not None else None,
+            longitud=float(d["longitud"]) if d.get("longitud") is not None else None, origen="api")
+    except (ValueError, TypeError) as exc:
+        db.session.rollback()
+        return jsonify(error=str(exc)), 400
+    db.session.commit()
+    return jsonify(ok=True, gestion=_gestion_json(g)), 201
+
+
+@bp.route("/reclamos")
+@requiere_llave
+def reclamos():
+    q = Reclamo.query
+    if request.args.get("estado", "abiertos") == "abiertos":
+        q = q.filter(Reclamo.cerrado.is_(False))
+    return jsonify(reclamos=[_reclamo_json(r) for r in q.order_by(Reclamo.fecha.desc()).limit(20000)])

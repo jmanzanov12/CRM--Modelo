@@ -3,13 +3,13 @@ vencidos o próximos y cuáles no tienen gestión. Cada usuario ve sus casos; el
 supervisor ven toda la cartera (el jefe de agencia, la de su agencia)."""
 from datetime import timedelta
 
-from flask import Blueprint, current_app, render_template, request
+from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload, selectinload
 
 from . import exportar
 from .auth import operaciones_visibles
-from .models import Acuerdo, Gestion, Operacion, Socio, User, db
+from .models import Acuerdo, EnvioCorreo, Gestion, Operacion, Plantilla, Socio, User, db
 from .utils import hoy
 
 bp = Blueprint("seguimiento", __name__)
@@ -20,6 +20,7 @@ VISTAS = {
     "acuerdos": "Todos con acuerdo vigente",
     "sin_gestion": "Sin gestión reciente",
     "sin_acuerdo": "Sin acuerdo",
+    "reclamos": "Con reclamo SEPS",
     "todos": "Todos los casos",
 }
 
@@ -47,8 +48,14 @@ def _casos():
         .group_by(Gestion.operacion_id)
     for g in Gestion.query.filter(Gestion.id.in_(sub)):
         ultimas[g.operacion_id] = g
+    from .reclamos import reclamos_abiertos
+
+    reclamos = reclamos_abiertos({o.socio_id for o in ops})
+    orden = {"fundado": 0, "en_tramite": 1, "infundado": 2}
     casos = []
     for op in ops:
+        rec = sorted([r for r in reclamos.get(op.socio_id, []) if r.afecta(op.id)],
+                     key=lambda r: orden.get(r.calificacion, 3))
         a = acuerdos.get(op.id)
         vencidas = [c for c in a.cuotas if not c.pagada and c.fecha_vencimiento < h] if a else []
         prox = next((c for c in a.cuotas if not c.pagada and c.fecha_vencimiento >= h), None) if a else None
@@ -58,7 +65,7 @@ def _casos():
         casos.append({
             "op": op, "socio": op.socio, "acuerdo": a, "vencidas": vencidas,
             "monto_vencido": sum((c.pendiente for c in vencidas), 0), "proxima": prox, "ultima": g,
-            "dias_sin_gestion": dias, "sin_gestion": op.ultima_gestion is None or dias is None or dias > dias_sin,
+            "dias_sin_gestion": dias, "reclamo": rec[0] if rec else None, "sin_gestion": op.ultima_gestion is None or dias is None or dias > dias_sin,
         })
     return casos, h
 
@@ -75,6 +82,8 @@ def _filtrar(casos, vista, h):
                       key=lambda c: (c["proxima"].fecha_vencimiento if c["proxima"] else h + timedelta(days=9999)))
     if vista == "sin_gestion":
         return sorted([c for c in casos if c["sin_gestion"]], key=lambda c: -(c["dias_sin_gestion"] or 99999))
+    if vista == "reclamos":
+        return sorted([c for c in casos if c["reclamo"]], key=lambda c: c["reclamo"].fecha, reverse=True)
     if vista == "sin_acuerdo":
         return sorted([c for c in casos if not c["acuerdo"]], key=lambda c: -(c["op"].dias_mora or 0))
     return sorted(casos, key=lambda c: -(c["op"].dias_mora or 0))
@@ -94,7 +103,10 @@ def lista():
     total_paginas = max((len(filas) + por_pagina - 1) // por_pagina, 1)
     usuarios = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre).all() \
         if current_user.rol in ("admin", "supervisor", "jefe_agencia") else []
+    con_correo = sum(1 for c in filas if c["socio"].email)
+    modelos_correo = Plantilla.query.filter_by(tipo="correo", activo=True).order_by(Plantilla.nombre).all()
     return render_template("seguimiento.html", vista=vista, VISTAS=VISTAS, conteos=conteos,
+                           con_correo=con_correo, modelos_correo=modelos_correo,
                            filas=filas[(pagina - 1) * por_pagina: pagina * por_pagina], total=len(filas),
                            pagina=pagina, total_paginas=total_paginas, usuarios=usuarios,
                            dias_sin=current_app.config["DIAS_SIN_GESTION"])
@@ -117,10 +129,57 @@ def exportar_lista():
             g.fecha if g else None, (g.tipo + (f" · {g.resultado}" if g.resultado else "")) if g else "",
             c["dias_sin_gestion"], g.fecha_proxima_accion if g else None, g.proxima_accion if g else "",
             c["socio"].celular,
+            (f"{c['reclamo'].tipo_nombre}: {c['reclamo'].calificacion_nombre}") if c["reclamo"] else "",
         ])
     return exportar.excel(f"seguimiento_{vista}", VISTAS.get(vista, "Seguimiento")[:31], [
         "Cédula", "Socio", "Operación", "Cartera", "Saldo", "Días mora", "Estado procesal", "Responsable",
         "Acuerdo", "Monto acuerdo", "Pagado", "Pagos vencidos", "Monto vencido", "Próximo pago", "Valor próximo pago",
         "Última gestión", "Detalle última gestión", "Días sin gestión", "Próxima acción", "Detalle próxima acción",
-        "Celular",
+        "Celular", "Reclamo SEPS",
     ], filas)
+
+
+@bp.route("/seguimiento/notificar", methods=["POST"])
+@login_required
+def notificar():
+    """Envía un correo (preventivo o de cobranza) a todos los socios de la lista actual que tengan correo."""
+    from .documentos import componer_correo, enviar_al_socio
+
+    vista = request.args.get("vista", "todos")
+    modelo = db.get_or_404(Plantilla, request.form.get("modelo_id", type=int))
+    casos, h = _casos()
+    enviados = sin_correo = repetidos = errores = con_reclamo = 0
+    for c in _filtrar(casos, vista if vista in VISTAS else "todos", h)[:1000]:
+        op = c["op"]
+        if c["reclamo"] and c["reclamo"].calificacion != "infundado":
+            con_reclamo += 1  # los casos con reclamo se contactan uno a uno, con cuidado
+            continue
+        if not c["socio"].email:
+            sin_correo += 1
+            continue
+        clave = f"socio:{modelo.id}:{op.id}:{h.isoformat()}"
+        if EnvioCorreo.query.filter_by(clave=clave, estado="enviado").first():
+            repetidos += 1  # ya se le envió este mismo modelo hoy
+            continue
+        asunto, cuerpo = componer_correo(modelo, op, current_user)
+        reg = enviar_al_socio(op, asunto, cuerpo, current_user, clave=clave)
+        if reg.estado == "enviado":
+            enviados += 1
+        else:
+            errores += 1
+            if reg.estado == "no_configurado":
+                db.session.commit()
+                flash("El correo del sistema no está configurado (Administración → Alertas por correo).", "danger")
+                return redirect(url_for("seguimiento.lista", **request.args))
+    db.session.commit()
+    partes = [f"{enviados} correo(s) enviado(s) con el modelo «{modelo.nombre}»"]
+    if sin_correo:
+        partes.append(f"{sin_correo} socio(s) sin correo registrado")
+    if con_reclamo:
+        partes.append(f"{con_reclamo} omitido(s) por tener reclamo ante el ente de control")
+    if repetidos:
+        partes.append(f"{repetidos} ya lo habían recibido hoy")
+    if errores:
+        partes.append(f"{errores} con error (revise Alertas por correo)")
+    flash(". ".join(partes) + ".", "success" if enviados and not errores else "warning")
+    return redirect(url_for("seguimiento.lista", **request.args))

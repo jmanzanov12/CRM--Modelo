@@ -21,9 +21,14 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Seguimiento de casos**: vistas de acuerdos con pagos vencidos, pagos de los próximos 7 días, acuerdos vigentes, casos sin gestión reciente y sin acuerdo. Cada usuario ve lo suyo y el administrador toda la cartera. Exportable. | Menú *Seguimiento* |
 | **Alertas**: próximas acciones, promesas incumplidas, cuotas vencidas o por vencer, nuevas asignaciones y operaciones sin gestión. | Menú *Alertas* e *Inicio* |
 | **Documentos** (demandas, actas, comprobantes, fotos) por socio u operación. | Ficha del socio |
+| **Modelos de actas, acuerdos y notificaciones** en texto o en su propio Word, con campos automáticos (`{{nombre}}`, `{{saldo_total}}`, `{{acuerdo_total_letras}}`, `{{tabla_pagos}}`…). El documento se genera con los datos del caso y queda guardado en la ficha; también al registrar el acuerdo, en el mismo paso. | Menú *Modelos de documentos*; botón *Generar documento* |
+| **Tabla de pagos simulada**: suba el Excel del simulador (reconoce columnas como Fecha de vencimiento, Cuota, Dividendo, Total a pagar), revísela en pantalla y guárdela como plan del acuerdo. Opcional. | Ventana *Nuevo acuerdo / acta* |
+| **Correos al socio** preventivos o de cobranza desde un modelo, uno a uno (con vista previa) o a toda una lista de *Seguimiento*. Cada envío queda como gestión. | Botón *Correo al socio*; *Seguimiento → Enviar correo a esta lista* |
+| **Reclamos ante la SEPS** u otras instancias: se registran, se adjunta la resolución y se califican como *fundado* (negociación especial, opcionalmente solo la administración gestiona) o *sin fundamento* (gestión normal). Los acuerdos derivados de un reclamo se marcan en todas las listas. | Botón *Registrar reclamo*; menú *Reclamos SEPS* |
+| **En el celular**: se instala como aplicación (Android e iPhone), con menú y barra inferior para el teléfono, ubicación GPS y foto en las visitas de campo. | *Instalar en el celular* |
 | **Exportar a Excel**: cartera, gestiones, acuerdos, cuotas y resultado de cada carga, respetando los filtros. | Botón verde en cada lista |
 | **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
-| **Integración con cualquier core** por Excel estándar o por API REST con llave. | *Integración (API)* y `docs/API.md` |
+| **Integración con cualquier core** por Excel estándar o por API REST con llave (cartera, pagos, gestiones desde otros sistemas, acuerdos, reclamos). | *Integración (API)* y `docs/API.md` |
 | **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |
 
 ### Roles
