@@ -100,6 +100,9 @@ class Socio(db.Model):
     # Fecha en que un usuario registró datos de contacto nuevos. Desde entonces las cargas
     # del core ya no sobrescriben el contacto, para no perder la información conseguida.
     fecha_actualizacion_datos = db.Column(db.DateTime)
+    # "manual" = registrado a mano (p. ej. vino a la oficina y no estaba en la base). Cuando luego llega
+    # en una carga masiva, la carga solo completa los datos que faltan y no cambia lo registrado a mano.
+    origen = db.Column(db.String(10), default="carga")  # carga | manual
     creado = db.Column(db.DateTime, default=ahora)
     actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
 
@@ -149,6 +152,10 @@ class Operacion(db.Model):
     ultima_carga_id = db.Column(db.Integer, db.ForeignKey("cargas.id"))
     fecha_retiro = db.Column(db.DateTime)
     ultima_gestion = db.Column(db.DateTime, index=True)
+    origen = db.Column(db.String(10), default="carga")  # carga | manual
+    # Número provisional puesto por el sistema (caso registrado a mano sin número del core). La primera
+    # carga que traiga una operación nueva de ese socio la reemplaza por el número real.
+    provisional = db.Column(db.Boolean, default=False)
     creado = db.Column(db.DateTime, default=ahora)
 
     socio = db.relationship("Socio", back_populates="operaciones")
@@ -295,6 +302,10 @@ class Acuerdo(db.Model):
     observacion = db.Column(db.Text)
     creado = db.Column(db.DateTime, default=ahora)
     reclamo_id = db.Column(db.Integer, db.ForeignKey("reclamos.id"), index=True)  # acuerdo derivado de un reclamo
+    # Lo que se debía al firmar y lo que se perdonó. Las cargas del core NO cambian estos valores.
+    deuda_original = db.Column(db.Numeric(14, 2))
+    valor_condonado = db.Column(db.Numeric(14, 2))
+    motivo_condonacion = db.Column(db.String(300))
 
     operacion = db.relationship("Operacion")
     socio = db.relationship("Socio")
@@ -578,3 +589,15 @@ class Reclamo(db.Model):
 
     def afecta(self, operacion_id):
         return self.operacion_id in (None, operacion_id)
+
+
+class Configuracion(db.Model):
+    """Datos generales que edita el administrador (institución, gerente, procurador…)."""
+
+    __tablename__ = "configuracion"
+    clave = db.Column(db.String(60), primary_key=True)
+    valor = db.Column(db.Text)
+
+    @staticmethod
+    def valores():
+        return {c.clave: c.valor for c in Configuracion.query.all()}

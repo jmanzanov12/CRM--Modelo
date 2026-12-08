@@ -27,6 +27,11 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Reclamos ante la SEPS** u otras instancias: se registran, se adjunta la resolución y se califican como *fundado* (negociación especial, opcionalmente solo la administración gestiona) o *sin fundamento* (gestión normal). Los acuerdos derivados de un reclamo se marcan en todas las listas. | Botón *Registrar reclamo*; menú *Reclamos SEPS* |
 | **En el celular**: se instala como aplicación (Android e iPhone), con menú y barra inferior para el teléfono, ubicación GPS y foto en las visitas de campo. | *Instalar en el celular* |
 | **Exportar a Excel**: cartera, gestiones, acuerdos, cuotas y resultado de cada carga, respetando los filtros. | Botón verde en cada lista |
+| **Registro individual de socios**: para quien no está en la base (por ejemplo, viene a firmar un acuerdo). Solo cédula (validada) y nombres son obligatorios; el resto se completa después. Si no hay número de operación se usa uno provisional. Cuando el socio llega en una carga masiva, el caso se une solo, se completan los datos faltantes y no se cambia lo registrado a mano ni el acuerdo. | Menú *Registrar socio*; botón *Completar datos* en la ficha |
+| **Condonación**: cada acuerdo guarda la deuda reconocida, el valor condonado y el motivo; las cargas del core no los cambian. | Ventana *Nuevo acuerdo / acta* |
+| **Actas con datos propios del caso**: los campos del modelo que no están en la base (antecedentes, controversia, liquidación, estado civil…) se piden al generar; las tablas pegadas desde Excel salen como tablas en Word. Incluye el modelo de acta con procurador judicial. | *Generar documento* |
+| **Datos de la institución** (RUC, domicilio, gerente, procurador, correos, logo) para los documentos. | *Datos de la institución* (administrador) |
+| **Varias entidades** en el mismo servidor, cada una con su base, usuarios, documentos y configuración, sin que una vea la información de la otra. | Ver abajo *Trabajar con varias entidades* |
 | **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
 | **Integración con cualquier core** por Excel estándar o por API REST con llave (cartera, pagos, gestiones desde otros sistemas, acuerdos, reclamos). | *Integración (API)* y `docs/API.md` |
 | **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |
@@ -73,6 +78,20 @@ Si olvida la clave del administrador: `flask --app app crear-admin` genera una n
 3. Cada usuario entra y ve **su cartera y sus alertas**. Busca al socio, registra la gestión
    en la misma pantalla y, si corresponde, registra el acuerdo o el acta.
 4. Supervisores y administración exportan a Excel lo que necesiten.
+
+## Trabajar con varias entidades
+
+1. Copie `entidades.ejemplo.json` a `instance/entidades.json` y ponga una clave corta (minúsculas) y el
+   nombre de cada entidad. Opcional: en `config` puede darle a cada una su propia base PostgreSQL
+   (`DATABASE_URL`), su correo (`MAIL_*`) u otros valores.
+2. Cree el administrador de cada entidad: `CRM_ENTIDAD=entidad1 flask --app app crear-admin`
+   (en Windows: `set CRM_ENTIDAD=entidad1` y luego el comando).
+3. Inicie el CRM (`python app.py`). En la dirección principal aparece la lista de entidades; cada una
+   tiene su dirección propia (`/entidad1/`, `/entidad2/`) y sus propios usuarios y claves.
+4. Para actualizar después de una nueva versión, ejecute `actualizar-db` con cada `CRM_ENTIDAD`.
+
+Cada entidad guarda sus datos en `instance/<clave>/` (o en su propia base). Sin `entidades.json`
+el CRM funciona como una sola entidad.
 
 ## Configurar los correos de alerta
 

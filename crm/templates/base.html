@@ -20,7 +20,7 @@
 {% set ep = request.endpoint or '' %}
 <div class="fondo-menu" onclick="document.body.classList.remove('menu-abierto')"></div>
 <nav class="lateral d-flex flex-column">
-  <div class="marca"><i class="bi bi-briefcase-fill me-1"></i> CRM Cobranza<small>{{ institucion }}</small></div>
+  <div class="marca">{% if logo_entidad %}<img src="{{ logo_entidad }}" alt="">{% else %}<i class="bi bi-briefcase-fill me-1"></i>{% endif %} CRM Cobranza<small>{{ institucion }}</small></div>
   <ul class="nav flex-column mt-2">
     <li><a class="nav-link {% if ep == 'main.inicio' %}active{% endif %}" href="{{ url_for('main.inicio') }}"><i class="bi bi-house"></i> Inicio</a></li>
     <li><a class="nav-link {% if ep.startswith('tablero.') %}active{% endif %}" href="{{ url_for('tablero.tablero') }}"><i class="bi bi-speedometer2"></i> Tablero</a></li>
@@ -29,6 +29,7 @@
       {% if total_alertas %}<span class="badge bg-warning text-dark ms-1">{{ total_alertas }}</span>{% endif %}</a></li>
     <li><a class="nav-link {% if ep == 'main.cartera' %}active{% endif %}" href="{{ url_for('main.cartera') }}"><i class="bi bi-folder2-open"></i> {% if current_user.ve_todo %}Cartera{% else %}Mi cartera{% endif %}</a></li>
     <li><a class="nav-link {% if ep == 'main.gestiones' %}active{% endif %}" href="{{ url_for('main.gestiones') }}"><i class="bi bi-telephone"></i> Gestiones</a></li>
+    <li><a class="nav-link {% if ep == 'main.nuevo_socio' %}active{% endif %}" href="{{ url_for('main.nuevo_socio') }}"><i class="bi bi-person-plus"></i> Registrar socio</a></li>
     <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
     <li><a class="nav-link {% if ep.startswith('modelos.') %}active{% endif %}" href="{{ url_for('modelos.lista') }}"><i class="bi bi-file-earmark-text"></i> Modelos de documentos</a></li>
     {% if current_user.rol in ('admin', 'supervisor') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
@@ -44,6 +45,7 @@
     {% endif %}
     {% if current_user.rol == 'admin' %}
     <li><a class="nav-link {% if ep == 'admin.catalogos' %}active{% endif %}" href="{{ url_for('admin.catalogos') }}"><i class="bi bi-list-check"></i> Listas y catálogos</a></li>
+    <li><a class="nav-link {% if ep == 'admin.institucion' %}active{% endif %}" href="{{ url_for('admin.institucion') }}"><i class="bi bi-building"></i> Datos de la institución</a></li>
     <li><a class="nav-link {% if ep == 'admin.correos' %}active{% endif %}" href="{{ url_for('admin.correos') }}"><i class="bi bi-envelope"></i> Alertas por correo</a></li>
     <li><a class="nav-link {% if ep == 'admin.integracion' %}active{% endif %}" href="{{ url_for('admin.integracion') }}"><i class="bi bi-plug"></i> Integración (API)</a></li>
     {% endif %}
@@ -52,7 +54,9 @@
     {% endif %}
   </ul>
   <a class="nav-link small mt-2 {% if ep == 'movil.instalar' %}active{% endif %}" href="{{ url_for('movil.instalar') }}"><i class="bi bi-phone"></i> Instalar en el celular</a>
-  <div class="mt-auto p-3 small border-top border-secondary">
+  {% if config.ENTIDAD_CLAVE %}<a class="nav-link small" href="/"><i class="bi bi-buildings"></i> Cambiar de entidad</a>{% endif %}
+  <div class="firma mt-auto"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="Ab. José Alberto Manzano Villena"></div>
+  <div class="p-3 small border-top border-secondary">
     <div class="fw-semibold">{{ current_user.nombre }}</div>
     <div class="opacity-75">{{ current_user.rol_nombre }}{% if current_user.agencia %} · {{ current_user.agencia }}{% endif %}</div>
     <a class="link-light me-3" href="{{ url_for('auth.cambiar_clave') }}">Mi clave</a>
@@ -70,6 +74,7 @@
         <button class="btn btn-primary">Buscar</button>
       </div>
     </form>
+    {% if config.ENTIDAD_CLAVE %}<a href="/" class="badge text-bg-light border text-decoration-none fw-semibold d-none d-md-inline-block" title="Cambiar de entidad"><i class="bi bi-building"></i> {{ config.ENTIDAD_NOMBRE }}</a>{% endif %}
   </div>
   <main>
     {% with mensajes = get_flashed_messages(with_categories=true) %}
@@ -102,7 +107,7 @@
 </script>
 <script>
   // Aplicación instalable en el celular
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('{{ url_for('movil.service_worker') }}', {scope: '/'}).catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('{{ url_for('movil.service_worker') }}', {scope: '{{ request.script_root }}/'}).catch(() => {});
   let avisoInstalar = null;
   window.addEventListener('beforeinstallprompt', e => {
     e.preventDefault(); avisoInstalar = e;

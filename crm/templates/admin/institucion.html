@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Datos de la institución{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-building"></i> Datos de la institución</h1>
+<p class="text-muted small mb-3">Se completan una sola vez y se usan en las actas, convenios y notificaciones (campos como <code>{{ '{{institucion}}' }}</code>, <code>{{ '{{gerente_nombre}}' }}</code> o <code>{{ '{{procurador_nombre}}' }}</code>).</p>
+<form method="post" enctype="multipart/form-data" class="card"><div class="card-body row g-3">{{ csrf() }}
+  <div class="col-12 d-flex align-items-center gap-3 p-2 bg-light rounded">
+    {% if logo_entidad %}<img src="{{ logo_entidad }}" alt="Logo" style="max-height:64px;max-width:200px">{% else %}<i class="bi bi-image fs-1 text-muted"></i>{% endif %}
+    <div class="flex-grow-1"><label class="form-label mb-1">Logo de la entidad (PNG o JPG)</label><input type="file" name="logo" accept=".png,.jpg,.jpeg" class="form-control form-control-sm">
+      <div class="form-text">Aparece en la pantalla de ingreso, en el menú y en el encabezado de los documentos generados.</div>
+      {% if logo_entidad %}<label class="small"><input type="checkbox" name="quitar_logo" value="1"> Quitar logo</label>{% endif %}</div>
+  </div>
+  {% for clave, etiqueta, ayuda in campos %}
+  {% if clave == 'gerente_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Gerente general</div></div>{% endif %}
+  {% if clave == 'procurador_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Procurador judicial</div></div>{% endif %}
+  <div class="{{ 'col-12' if clave.endswith('_datos') or clave in ('institucion', 'institucion_domicilio') else ('col-md-2' if clave.endswith('_titulo') else 'col-md-5') }}">
+    <label class="form-label">{{ etiqueta }} <code class="small text-muted">{{ '{{' ~ clave ~ '}}' }}</code></label>
+    <input name="{{ clave }}" class="form-control" value="{{ valores.get(clave) or '' }}" placeholder="{{ ayuda }}"></div>
+  {% endfor %}
+  <div class="col-12"><button class="btn btn-primary">Guardar</button></div>
+</div></form>
+{% endblock %}

@@ -219,6 +219,14 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
     socio_por_id = {s.id: s for s in socios.values()}
     cedula_por_id = {i: s.cedula for i, s in socio_por_id.items()}
     operaciones = {o.numero: o for o in Operacion.query.all()}
+    # Casos registrados a mano con número provisional, por socio (se unen con la primera operación
+    # nueva que traiga la carga para ese socio).
+    provisionales = {}
+    for o in operaciones.values():
+        if o.provisional:
+            provisionales.setdefault(o.socio_id, []).append(o)
+    for lista in provisionales.values():
+        lista.sort(key=lambda o: (o.tipo_cartera != tipo_cartera, o.id))
     # Responsable actual de cada socio en este tipo de cartera (para no repartir un socio entre varios).
     responsable_socio = {
         cedula_por_id.get(o.socio_id): o.asignado_a_id
@@ -255,16 +263,28 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             socio = Socio(cedula=cedula, nombre=nombre)
             db.session.add(socio)
             socios[cedula] = socio
-        socio.nombre = nombre
+        manual = socio.origen == "manual"
+        if not manual or not socio.nombre:
+            socio.nombre = nombre
         for campo in CAMPOS_SOCIO:
-            # No pisa datos de contacto conseguidos por los gestores; solo completa los vacíos.
-            if datos.get(campo) and (not socio.fecha_actualizacion_datos or not getattr(socio, campo)):
+            # No pisa datos registrados a mano ni los conseguidos por los gestores; solo completa vacíos.
+            protegido = manual or socio.fecha_actualizacion_datos
+            if datos.get(campo) and (not protegido or not getattr(socio, campo)):
                 setattr(socio, campo, datos[campo])
-        if datos.get("agencia"):
+        if datos.get("agencia") and (not manual or not socio.agencia):
             socio.agencia = datos["agencia"]
 
         # Operación
         op = operaciones.get(numero)
+        unido = None
+        if op is None and socio.id and provisionales.get(socio.id):
+            # Caso registrado a mano: se le pone el número real y se completa con los datos del core.
+            op = provisionales[socio.id].pop(0)
+            unido = op.numero
+            operaciones.pop(op.numero, None)
+            op.numero, op.provisional = numero, False
+            operaciones[numero] = op
+            det.mensaje = f"Caso registrado a mano ({unido}): se unió con la operación del core y se completaron sus datos"
         if op is None:
             op = Operacion(numero=numero, socio=socio, tipo_cartera=tipo_cartera, estado="activa")
             db.session.add(op)
@@ -289,8 +309,13 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
                 "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante"
             ):
-                if valor is not None:
-                    setattr(op, campo, valor)
+                if valor is None:
+                    continue
+                # En un caso manual, los textos escritos a mano (juicio, juzgado, producto…) se respetan;
+                # saldos y mora siempre se actualizan con el core. Los acuerdos de pago no se tocan.
+                if op.origen == "manual" and campo in CAMPOS_OPERACION_TEXTO and getattr(op, campo):
+                    continue
+                setattr(op, campo, valor)
         if resultado != "nuevo":
             op.saldo_anterior, op.dias_mora_anterior = saldo_previo, mora_previa
         saldo_actual = op.saldo_total or 0
@@ -348,6 +373,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
     if retirar:
         for op in list(operaciones.values()):
             if op.estado == "activa" and op.tipo_cartera == tipo_cartera and op.numero not in vistos:
+                if op.origen == "manual" and op.ultima_carga_id is None:
+                    continue  # registrado a mano y aún no llega del core: no se retira
                 if solo_usuario is not None and op.asignado_a_id != solo_usuario.id:
                     continue
                 op.estado = "retirada"

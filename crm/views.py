@@ -20,7 +20,7 @@ from .models import (TIPOS_CARTERA, Acuerdo, Plantilla, Reclamo, Carga, CargaDet
 from .correo import notificar_acuerdo, notificar_reasignacion
 from .reclamos import caso_reservado, exigir_no_reservado
 from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, modificar_plan, registrar_gestion
-from .utils import a_decimal, a_fecha, ahora, auditar, hoy, limpiar_cedula
+from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, cedula_valida, hoy, limpiar_cedula, limpiar_texto
 
 bp = Blueprint("main", __name__)
 
@@ -267,6 +267,9 @@ def nuevo_acuerdo():
             numero_cuotas=request.form.get("numero_cuotas", 1), frecuencia_dias=request.form.get("frecuencia_dias", 30),
             fecha=a_fecha(request.form.get("fecha")), fecha_primera_cuota=a_fecha(request.form.get("fecha_primera_cuota")),
             observacion=request.form.get("observacion", ""),
+            deuda_original=request.form.get("deuda_original") or None,
+            valor_condonado=request.form.get("valor_condonado") or None,
+            motivo_condonacion=request.form.get("motivo_condonacion"),
         )
         if reclamo:
             acuerdo.reclamo_id = reclamo.id
@@ -274,16 +277,22 @@ def nuevo_acuerdo():
         if archivo and archivo.filename:
             _guardar_documento(archivo, op.socio_id, op.id, acuerdo.tipo_nombre, f"{acuerdo.tipo_nombre} firmado",
                                acuerdo_id=acuerdo.id)
-        doc = None
+        doc = pedir_datos = None
         if request.form.get("modelo_doc", type=int):
-            from .documentos import generar_documento
-            doc = generar_documento(db.get_or_404(Plantilla, request.form.get("modelo_doc", type=int)), op,
-                                    current_user, acuerdo=acuerdo)
+            from .documentos import campos_a_pedir, generar_documento
+            modelo = db.get_or_404(Plantilla, request.form.get("modelo_doc", type=int))
+            if campos_a_pedir(modelo):
+                pedir_datos = url_for("modelos.generar", op_id=op.id, modelo_id=modelo.id, acuerdo_id=acuerdo.id)
+            else:
+                doc = generar_documento(modelo, op, current_user, acuerdo=acuerdo)
         notificar_acuerdo(acuerdo, current_user)
         db.session.commit()
         flash(f"{acuerdo.tipo_nombre} registrado con {len(acuerdo.cuotas)} pago(s) programado(s). "
               "El responsable recibirá alertas por correo en cada fecha de pago."
               + (" El documento se generó y quedó guardado en Documentos." if doc else ""), "success")
+        if pedir_datos:
+            flash(f"{acuerdo.tipo_nombre} registrado. Complete los datos que faltan para generar el documento.", "success")
+            return redirect(pedir_datos)
         if doc:
             return redirect(url_for("main.ficha", socio_id=op.socio_id, descargar_doc=doc.id) + "#acuerdos")
     except ValueError as exc:
@@ -736,10 +745,12 @@ def exportar_acuerdos():
         filas.append([a.fecha, a.tipo_nombre, a.socio.cedula, a.socio.nombre, a.operacion.numero, a.monto_total,
                       a.cuota_inicial, a.numero_cuotas, a.total_pagado, a.saldo, len(a.cuotas_vencidas),
                       prox.fecha_vencimiento if prox else None, prox.monto if prox else None, a.estado,
-                      a.usuario.nombre, a.observacion])
+                      a.usuario.nombre, a.observacion, a.deuda_original, a.valor_condonado, a.motivo_condonacion,
+                      (f"{a.reclamo.tipo_nombre}: {a.reclamo.calificacion_nombre}") if a.reclamo else ""])
     return exportar.excel("acuerdos", "Acuerdos", [
         "Fecha", "Tipo", "Cédula", "Socio", "Operación", "Monto total", "Cuota inicial", "N° cuotas", "Pagado",
         "Saldo", "Cuotas vencidas", "Próxima cuota", "Valor próxima cuota", "Estado", "Registrado por", "Observación",
+        "Deuda reconocida", "Valor condonado", "Motivo condonación", "Derivado de reclamo",
     ], filas)
 
 
@@ -754,3 +765,138 @@ def exportar_cuotas():
              for c in cuotas.limit(200000)]
     return exportar.excel("cuotas", "Cuotas", ["Cédula", "Socio", "Operación", "Tipo", "Cuota", "Vence", "Valor",
                                                 "Pagado", "Fecha pago", "Estado"], filas)
+
+
+# --------------------------------------------------------------------------
+# Registro individual de socios (casos que no están en la base)
+# --------------------------------------------------------------------------
+CAMPOS_FORM_SOCIO = ("celular", "telefono", "email", "direccion", "direccion_trabajo", "agencia")
+CAMPOS_FORM_OP_TEXTO = ("producto", "garante", "cedula_garante", "numero_juicio", "juzgado", "estado_procesal")
+CAMPOS_FORM_OP_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total")
+
+
+def _numero_provisional(cedula):
+    n = Operacion.query.filter(Operacion.numero.like(f"PROV-{cedula}-%")).count() + 1
+    return f"PROV-{cedula}-{n}"
+
+
+def _datos_operacion_form(op, f):
+    for campo in CAMPOS_FORM_OP_TEXTO:
+        valor = limpiar_texto(f.get(campo))
+        if valor:
+            setattr(op, campo, valor)
+    for campo in CAMPOS_FORM_OP_DINERO:
+        if f.get(campo) not in (None, ""):
+            setattr(op, campo, a_decimal(f.get(campo)))
+    if f.get("dias_mora") not in (None, ""):
+        op.dias_mora = a_entero(f.get("dias_mora"))
+    if f.get("fecha_concesion"):
+        op.fecha_concesion = a_fecha(f.get("fecha_concesion"))
+    if not op.saldo_total and op.saldo_capital:
+        op.saldo_total = op.saldo_capital
+
+
+@bp.route("/socio/nuevo", methods=["GET", "POST"])
+@login_required
+def nuevo_socio():
+    """Registra un socio y su caso a mano. Solo la cédula y los nombres son obligatorios."""
+    f = request.form
+    if request.method == "POST":
+        cedula = limpiar_cedula(f.get("cedula"))
+        nombre = (limpiar_texto(f.get("nombre")) or "").upper()
+        try:
+            if not cedula or not nombre:
+                raise ValueError("La cédula y los nombres son obligatorios.")
+            if not f.get("documento_extranjero") and not cedula_valida(cedula):
+                raise ValueError(f"La cédula {cedula} no es válida. Revísela o marque «Pasaporte o documento extranjero».")
+            existente = Socio.query.filter_by(cedula=cedula).first()
+            if existente and not puede_ver_socio(current_user, existente):
+                resp = {o.asignado_a.nombre for o in existente.operaciones if o.asignado_a and o.estado == "activa"}
+                raise ValueError(f"El socio con cédula {cedula} ya está en el CRM"
+                                 + (f", asignado a {', '.join(sorted(resp))}" if resp else "")
+                                 + ". Pida al administrador o supervisor que le asigne el caso.")
+            if existente:
+                flash(f"El socio con cédula {cedula} ya existe. Se abrió su ficha.", "info")
+                return redirect(url_for("main.ficha", socio_id=existente.id))
+            numero = limpiar_texto(f.get("numero_operacion"))
+            if numero and Operacion.query.filter_by(numero=numero).first():
+                raise ValueError(f"La operación {numero} ya existe en el CRM con otro socio.")
+            socio = Socio(cedula=cedula, nombre=nombre, origen="manual", fecha_actualizacion_datos=ahora())
+            for campo in CAMPOS_FORM_SOCIO:
+                setattr(socio, campo, limpiar_texto(f.get(campo)))
+            db.session.add(socio)
+            tipo = f.get("tipo_cartera") if f.get("tipo_cartera") in TIPOS_CARTERA else "extrajudicial"
+            op = Operacion(numero=numero or _numero_provisional(cedula), provisional=not numero, socio=socio,
+                           tipo_cartera=tipo, estado="activa", origen="manual", agencia=socio.agencia,
+                           saldo_total=0, saldo_capital=None, saldo_vencido=None, monto_original=None, dias_mora=0)
+            _datos_operacion_form(op, f)
+            db.session.add(op)
+            db.session.flush()
+            # Responsable: el que lo registra (si maneja cartera) o el que elija la administración
+            destino = f.get("responsable", type=int) if puede_reasignar(current_user) else None
+            if not destino and current_user.recibe_cartera != "ninguna":
+                destino = current_user.id
+            if not destino:  # lo registró la administración sin elegir: reparto automático
+                from .importer import Repartidor
+                destino = Repartidor(tipo).elegir(op.agencia)
+            if destino:
+                asignar(op, destino, "Registro manual del socio", current_user)
+            registrar_gestion(op, current_user, categoria="prejudicial", tipo=TIPO_ACTUALIZACION_DATOS,
+                              resultado="Información nueva",
+                              observacion="Socio registrado a mano"
+                                          + (" con número de operación provisional" if not numero else "")
+                                          + ". Cuando llegue en una carga del core se completarán los datos faltantes.")
+            auditar("Registro manual", f"Socio {cedula} - {nombre}, operación {op.numero}")
+            db.session.commit()
+            flash("Socio registrado. Ya puede registrar la gestión o el acuerdo de pago.", "success")
+            return redirect(url_for("main.ficha", socio_id=socio.id))
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return render_template("socios/nuevo.html", socio=None, op=None, f=f if request.method == "POST" else request.args,
+                           usuarios=_usuarios_asignables() if puede_reasignar(current_user) else [])
+
+
+@bp.route("/socio/<int:socio_id>/completar", methods=["GET", "POST"])
+@login_required
+def completar_socio(socio_id):
+    """Completa los datos de un socio o caso registrado a mano (el acuerdo de pago no cambia)."""
+    socio = db.get_or_404(Socio, socio_id)
+    if not puede_ver_socio(current_user, socio):
+        abort(403)
+    ops = [o for o in socio.operaciones if o.origen == "manual" and puede_ver_operacion(current_user, o)]
+    op = ops[0] if ops else None
+    f = request.form
+    if request.method == "POST":
+        try:
+            nombre = (limpiar_texto(f.get("nombre")) or "").upper()
+            if not nombre:
+                raise ValueError("Los nombres son obligatorios.")
+            cambios = []
+            if nombre != socio.nombre:
+                cambios.append(f"Nombre: {socio.nombre} → {nombre}")
+                socio.nombre = nombre
+            for campo in CAMPOS_FORM_SOCIO:
+                valor = limpiar_texto(f.get(campo))
+                if valor and valor != getattr(socio, campo):
+                    cambios.append(f"{campo.replace('_', ' ').capitalize()}: {getattr(socio, campo) or '(vacío)'} → {valor}")
+                    setattr(socio, campo, valor)
+            if op:
+                numero = limpiar_texto(f.get("numero_operacion"))
+                if numero and numero != op.numero:
+                    if Operacion.query.filter_by(numero=numero).first():
+                        raise ValueError(f"La operación {numero} ya existe en el CRM.")
+                    cambios.append(f"Operación: {op.numero} → {numero}")
+                    op.numero, op.provisional = numero, False
+                _datos_operacion_form(op, f)
+            socio.fecha_actualizacion_datos = ahora()
+            if cambios and op:
+                registrar_gestion(op, current_user, categoria="prejudicial", tipo=TIPO_ACTUALIZACION_DATOS,
+                                  resultado="Información nueva", observacion="\n".join(cambios))
+            db.session.commit()
+            flash("Datos completados. El acuerdo de pago no cambió.", "success")
+            return redirect(url_for("main.ficha", socio_id=socio.id))
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return render_template("socios/nuevo.html", socio=socio, op=op, f=f, usuarios=[])

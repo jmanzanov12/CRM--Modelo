@@ -54,7 +54,8 @@ def _numerar(acuerdo):
 
 
 def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_cuotas, frecuencia_dias,
-                  fecha, fecha_primera_cuota, observacion="", plan=None):
+                  fecha, fecha_primera_cuota, observacion="", plan=None, deuda_original=None,
+                  valor_condonado=None, motivo_condonacion=None):
     """Crea un acuerdo o acta. Con `plan` (lista de (fecha, valor, descripción)) las cuotas son libres:
     pueden tener distinto valor y fechas, incluidos abonos extraordinarios."""
     if plan:
@@ -89,6 +90,17 @@ def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_c
         monto_total=monto_total, cuota_inicial=cuota_inicial, numero_cuotas=numero_cuotas,
         frecuencia_dias=frecuencia_dias, fecha_primera_cuota=fecha_primera_cuota, observacion=observacion,
     )
+    # Deuda reconocida y condonación: si no se indica la deuda, se toma el saldo actual de la operación.
+    deuda = a_decimal(deuda_original)
+    if deuda is None:
+        deuda = a_decimal(operacion.saldo_total) or None
+    condonado = a_decimal(valor_condonado)
+    if condonado is None and deuda is not None:
+        condonado = max(deuda - monto_total, Decimal("0"))
+    if condonado is not None and condonado < 0:
+        raise ValueError("El valor condonado no puede ser negativo.")
+    acuerdo.deuda_original, acuerdo.valor_condonado = deuda, condonado or None
+    acuerdo.motivo_condonacion = (motivo_condonacion or "").strip()[:300] or None
     if plan:
         for f, v, d in plan:
             acuerdo.cuotas.append(CuotaAcuerdo(fecha_vencimiento=f, monto=v, descripcion=d))

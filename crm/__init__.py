@@ -64,7 +64,7 @@ def create_app(config_class=Config):
 
     @app.context_processor
     def contexto():
-        datos = {"institucion": app.config["NOMBRE_INSTITUCION"]}
+        datos = {"institucion": app.config["NOMBRE_INSTITUCION"], "logo_entidad": _logo_entidad()}
         if current_user.is_authenticated:
             from .alertas import contar_alertas
 
@@ -127,6 +127,18 @@ def _url_pagina(numero):
     args = request.args.to_dict()
     args["page"] = numero
     return url_for(request.endpoint, **(request.view_args or {}), **args)
+
+
+def _logo_entidad():
+    """URL del logo de la entidad (si el administrador lo subió) o None."""
+    from .models import Configuracion
+
+    try:
+        reg = db.session.get(Configuracion, "logo_archivo")
+    except Exception:  # base aún sin la tabla (antes de actualizar-db)
+        db.session.rollback()
+        return None
+    return url_for("admin.logo_entidad", v=reg.valor[:8]) if reg and reg.valor else None
 
 
 def _csrf_token():

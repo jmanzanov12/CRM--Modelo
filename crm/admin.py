@@ -1,7 +1,10 @@
 """Administración: usuarios, catálogos, llaves de integración y bitácora."""
 import secrets
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+import os
+
+from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, send_from_directory,
+                   url_for)
 from flask_login import current_user
 from openpyxl import load_workbook
 from sqlalchemy import func, or_
@@ -270,3 +273,51 @@ def correos():
     return render_template("admin/correos.html", pagina=pagina, configurado=correo_configurado(),
                            servidor=current_app.config.get("MAIL_SERVER"), hora=current_app.config["HORA_CORREOS"],
                            dias_aviso=current_app.config["DIAS_AVISO_CUOTA"], sin_correo=sin_correo)
+
+
+@bp.route("/institucion", methods=["GET", "POST"])
+@rol_requerido("admin")
+def institucion():
+    """Datos de la cooperativa, su gerente y su procurador judicial, que se usan en actas y documentos."""
+    from .documentos import CAMPOS_INSTITUCION
+    from .models import Configuracion
+
+    if request.method == "POST":
+        logo = request.files.get("logo")
+        if logo and logo.filename:
+            ext = logo.filename.rsplit(".", 1)[-1].lower() if "." in logo.filename else ""
+            if ext not in ("png", "jpg", "jpeg"):
+                flash("El logo debe ser una imagen PNG o JPG.", "danger")
+                return redirect(url_for("admin.institucion"))
+            carpeta = os.path.join(current_app.config["UPLOAD_FOLDER"], "_logo")
+            os.makedirs(carpeta, exist_ok=True)
+            nombre = f"{secrets.token_hex(8)}.{ext}"
+            logo.save(os.path.join(carpeta, nombre))
+            reg = db.session.get(Configuracion, "logo_archivo") or Configuracion(clave="logo_archivo")
+            reg.valor = nombre
+            db.session.add(reg)
+        elif request.form.get("quitar_logo"):
+            reg = db.session.get(Configuracion, "logo_archivo")
+            if reg:
+                reg.valor = None
+        for clave, _, _ in CAMPOS_INSTITUCION:
+            valor = (request.form.get(clave) or "").strip()
+            reg = db.session.get(Configuracion, clave) or Configuracion(clave=clave)
+            reg.valor = valor or None
+            db.session.add(reg)
+        auditar("Datos de la institución", "Actualizados")
+        db.session.commit()
+        flash("Datos de la institución guardados. Se usarán en los documentos que se generen desde ahora.", "success")
+        return redirect(url_for("admin.institucion"))
+    return render_template("admin/institucion.html", campos=CAMPOS_INSTITUCION, valores=Configuracion.valores())
+
+
+@bp.route("/logo")
+def logo_entidad():
+    """Logo de la entidad (público: se muestra en la pantalla de ingreso)."""
+    from .models import Configuracion
+
+    reg = db.session.get(Configuracion, "logo_archivo")
+    if not reg or not reg.valor:
+        abort(404)
+    return send_from_directory(os.path.join(current_app.config["UPLOAD_FOLDER"], "_logo"), reg.valor, max_age=86400)

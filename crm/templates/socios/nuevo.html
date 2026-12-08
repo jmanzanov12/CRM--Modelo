@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}{{ 'Completar datos' if socio else 'Nuevo socio' }}{% endblock %}
+{% macro val(campo, actual='') %}{{ f.get(campo) if f.get(campo) is not none else (actual if actual is not none else '') }}{% endmacro %}
+{% block contenido %}
+<h1 class="h4 mb-1">{% if socio %}<a href="{{ url_for('main.ficha', socio_id=socio.id) }}" class="text-decoration-none"><i class="bi bi-arrow-left"></i></a> Completar datos de {{ socio.nombre }}{% else %}<i class="bi bi-person-plus"></i> Registrar socio{% endif %}</h1>
+<p class="text-muted small mb-3">{% if socio %}Complete lo que falte. El acuerdo de pago registrado no cambia.{% else %}Para casos que no están en la base (por ejemplo, un socio que viene a la oficina a llegar a un acuerdo). Solo la <strong>cédula</strong> y los <strong>nombres</strong> son obligatorios; el resto puede completarlo ahora o después. Cuando el socio llegue en una carga masiva, el sistema completará los datos que falten sin tocar lo que usted registró ni el acuerdo de pago.{% endif %}</p>
+<form method="post" class="row g-3">{{ csrf() }}
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header fw-semibold"><i class="bi bi-person"></i> Datos del socio</div><div class="card-body row g-2">
+    <div class="col-md-5"><label class="form-label">Cédula <span class="text-danger">*</span></label>
+      <input name="cedula" class="form-control" required inputmode="numeric" maxlength="20" value="{{ socio.cedula if socio else val('cedula') }}" {{ 'readonly' if socio }}>
+      {% if not socio %}<div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="documento_extranjero" value="1" id="docExt" {{ 'checked' if f.get('documento_extranjero') }}><label class="form-check-label small" for="docExt">Pasaporte o documento extranjero</label></div>{% endif %}</div>
+    <div class="col-md-7"><label class="form-label">Apellidos y nombres <span class="text-danger">*</span></label><input name="nombre" class="form-control" required value="{{ val('nombre', socio.nombre if socio else '') }}" placeholder="Ej.: PÉREZ LÓPEZ JUAN CARLOS"></div>
+    <div class="col-6"><label class="form-label">Celular</label><input name="celular" class="form-control" inputmode="tel" value="{{ val('celular', socio.celular if socio else '') }}"></div>
+    <div class="col-6"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" inputmode="tel" value="{{ val('telefono', socio.telefono if socio else '') }}"></div>
+    <div class="col-12"><label class="form-label">Correo</label><input name="email" type="email" class="form-control" value="{{ val('email', socio.email if socio else '') }}"></div>
+    <div class="col-12"><label class="form-label">Dirección domicilio</label><input name="direccion" class="form-control" value="{{ val('direccion', socio.direccion if socio else '') }}"></div>
+    <div class="col-12"><label class="form-label">Dirección trabajo</label><input name="direccion_trabajo" class="form-control" value="{{ val('direccion_trabajo', socio.direccion_trabajo if socio else '') }}"></div>
+    <div class="col-6"><label class="form-label">Agencia</label><input name="agencia" class="form-control" value="{{ val('agencia', socio.agencia if socio else current_user.agencia) }}"></div>
+  </div></div></div>
+  {% if not socio or op %}
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header fw-semibold"><i class="bi bi-folder2-open"></i> Crédito (opcional)</div><div class="card-body row g-2">
+    <div class="col-md-6"><label class="form-label">N° de operación</label><input name="numero_operacion" class="form-control" value="{{ val('numero_operacion', op.numero if op and not op.provisional else '') }}" placeholder="{{ op.numero if op and op.provisional else 'Si no lo tiene, déjelo vacío' }}">
+      <div class="form-text">{% if op and op.provisional %}Número provisional: {{ op.numero }}. Escriba el número real si ya lo tiene.{% else %}Vacío = número provisional; se reemplaza solo cuando llegue en la carga.{% endif %}</div></div>
+    <div class="col-md-6"><label class="form-label">Cartera</label><select name="tipo_cartera" class="form-select" {{ 'disabled' if op }}>{% for k, v in TIPOS_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if (op and op.tipo_cartera == k) or (not op and f.get('tipo_cartera', 'extrajudicial') == k) }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-6"><label class="form-label">Producto</label><input name="producto" class="form-control" value="{{ val('producto', op.producto if op else '') }}" placeholder="Ej.: Consumo"></div>
+    <div class="col-md-6"><label class="form-label">Monto concedido</label><input name="monto_original" type="number" step="0.01" min="0" class="form-control" value="{{ val('monto_original', op.monto_original if op and op.monto_original else '') }}"></div>
+    <div class="col-md-4"><label class="form-label">Saldo capital</label><input name="saldo_capital" type="number" step="0.01" min="0" class="form-control" value="{{ val('saldo_capital', op.saldo_capital if op and op.saldo_capital else '') }}"></div>
+    <div class="col-md-4"><label class="form-label">Valor vencido</label><input name="saldo_vencido" type="number" step="0.01" min="0" class="form-control" value="{{ val('saldo_vencido', op.saldo_vencido if op and op.saldo_vencido else '') }}"></div>
+    <div class="col-md-4"><label class="form-label">Saldo total</label><input name="saldo_total" type="number" step="0.01" min="0" class="form-control" value="{{ val('saldo_total', op.saldo_total if op and op.saldo_total else '') }}"></div>
+    <div class="col-md-4"><label class="form-label">Días de mora</label><input name="dias_mora" type="number" min="0" class="form-control" value="{{ val('dias_mora', op.dias_mora if op and op.dias_mora else '') }}"></div>
+    <div class="col-md-4"><label class="form-label">Fecha de concesión</label><input name="fecha_concesion" type="date" class="form-control" value="{{ val('fecha_concesion', op.fecha_concesion.isoformat() if op and op.fecha_concesion else '') }}"></div>
+    <div class="col-md-4"><label class="form-label">Garante</label><input name="garante" class="form-control" value="{{ val('garante', op.garante if op else '') }}"></div>
+    <div class="col-md-4"><label class="form-label">N° juicio</label><input name="numero_juicio" class="form-control" value="{{ val('numero_juicio', op.numero_juicio if op else '') }}"></div>
+    <div class="col-md-8"><label class="form-label">Juzgado</label><input name="juzgado" class="form-control" value="{{ val('juzgado', op.juzgado if op else '') }}"></div>
+    {% if usuarios %}<div class="col-12"><label class="form-label">Responsable</label><select name="responsable" class="form-select"><option value="">{{ 'Yo' if current_user.recibe_cartera != 'ninguna' else 'Sin asignar' }}</option>{% for u in usuarios %}<option value="{{ u.id }}">{{ u.nombre }} · {{ u.rol_nombre }}</option>{% endfor %}</select></div>{% endif %}
+  </div></div></div>
+  {% endif %}
+  <div class="col-12 d-flex gap-2"><button class="btn btn-primary btn-lg"><i class="bi bi-check2-circle"></i> {{ 'Guardar datos' if socio else 'Registrar socio' }}</button>
+    <a class="btn btn-link" href="{{ url_for('main.ficha', socio_id=socio.id) if socio else url_for('main.inicio') }}">Cancelar</a></div>
+</form>
+{% endblock %}

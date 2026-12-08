@@ -2,7 +2,7 @@
 
 Android (Chrome): menú ⋮ → "Instalar aplicación".  iPhone (Safari): Compartir → "Agregar a inicio".
 Requiere que el CRM esté publicado con HTTPS (en la red local o en la nube)."""
-from flask import Blueprint, current_app, jsonify, make_response, render_template, url_for
+from flask import Blueprint, current_app, jsonify, make_response, render_template, request, url_for
 
 bp = Blueprint("movil", __name__)
 
@@ -13,8 +13,8 @@ VERSION_CACHE = "crm-v1"
 def manifest():
     nombre = current_app.config.get("NOMBRE_INSTITUCION", "Cooperativa")
     resp = jsonify({
-        "name": f"CRM Cobranza · {nombre}", "short_name": "CRM Cobranza", "lang": "es",
-        "start_url": url_for("main.inicio"), "scope": "/", "display": "standalone",
+        "name": f"CRM Cobranza · {nombre}", "short_name": f"CRM {nombre}"[:24], "lang": "es",
+        "start_url": url_for("main.inicio"), "scope": (request.script_root or "") + "/", "display": "standalone",
         "background_color": "#ffffff", "theme_color": "#1f4e79",
         "icons": [
             {"src": url_for("static", filename="iconos/icono-192.png"), "sizes": "192x192", "type": "image/png"},
@@ -38,11 +38,12 @@ def service_worker():
     estaticos = [url_for("static", filename=f) for f in (
         "vendor/bootstrap.min.css", "vendor/bootstrap-icons.min.css", "estilo.css", "vendor/bootstrap.bundle.min.js",
         "iconos/icono-192.png")]
-    js = render_template("movil/sw.js", version=VERSION_CACHE, estaticos=estaticos, offline=url_for("movil.sin_conexion"))
+    js = render_template("movil/sw.js", version=f"{VERSION_CACHE}{request.script_root}", estaticos=estaticos,
+                         offline=url_for("movil.sin_conexion"), prefijo_static=url_for("static", filename=""))
     resp = make_response(js)
     resp.mimetype = "application/javascript"
     resp.headers["Cache-Control"] = "no-cache"
-    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Service-Worker-Allowed"] = (request.script_root or "") + "/"
     return resp
 
 

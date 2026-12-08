@@ -31,6 +31,7 @@
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-bank"></i> Sin juicio</span>{% endif %}
         {% if acuerdo_vigente %}<span class="badge bg-success-subtle text-success-emphasis fs-6 fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-file-earmark"></i> Sin acuerdo</span>{% endif %}
+        {% if socio.origen == 'manual' %}<span class="badge bg-secondary-subtle text-secondary-emphasis fs-6 fw-normal" title="Registrado a mano; la carga masiva completará los datos que falten"><i class="bi bi-pencil-square"></i> Registrado a mano{% if operaciones|selectattr('provisional')|list %} · operación provisional{% endif %}</span>{% endif %}
         {% for r in rec_abiertos if r.calificacion == 'infundado' %}<span class="fs-6">{{ badge_reclamo(r) }}</span>{% endfor %}
         {% if socio.fecha_actualizacion_datos %}<span class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal"><i class="bi bi-person-check"></i> Datos actualizados {{ socio.fecha_actualizacion_datos|fecha }}</span>{% endif %}
       </div>
@@ -52,6 +53,7 @@
       <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
       <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
       {% if current_user.rol in ('admin', 'supervisor') %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
+      {% if socio.origen == 'manual' %}<a class="btn btn-outline-secondary" href="{{ url_for('main.completar_socio', socio_id=socio.id) }}"><i class="bi bi-pencil-square"></i> Completar datos</a>{% endif %}
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
       <a class="btn btn-outline-success" href="{{ url_for('tablero.exportar_socio', socio_id=socio.id) }}" title="Descargar todo el histórico del socio en Excel"><i class="bi bi-file-earmark-excel"></i> Histórico</a>
       <button class="btn btn-outline-secondary" onclick="window.print()" title="Imprimir ficha"><i class="bi bi-printer"></i></button>
@@ -92,10 +94,10 @@
         <tbody>
         {% for op in operaciones %}
           <tr class="{{ 'text-muted' if op.estado != 'activa' }}">
-            <td><strong>{{ op.numero }}</strong><div class="small text-muted">{{ op.producto or '' }}{% if op.agencia %} · {{ op.agencia }}{% endif %}</div>
+            <td><strong>{{ op.numero }}</strong>{% if op.provisional %} <span class="badge bg-secondary" title="Se reemplaza por el número del core en la próxima carga">provisional</span>{% endif %}<div class="small text-muted">{{ op.producto or '' }}{% if op.agencia %} · {{ op.agencia }}{% endif %}</div>
               {% if op.estado != 'activa' %}<span class="badge bg-secondary">Retirada {{ op.fecha_retiro|fecha }}</span>{% endif %}</td>
             <td>{{ badge_tipo(op.tipo_cartera) }}</td>
-            <td class="text-end">{{ op.saldo_total|dinero }}<div class="small text-muted">Capital {{ op.saldo_capital|dinero }}</div>
+            <td class="text-end">{{ op.saldo_total|dinero }}{% if op.saldo_capital is not none %}<div class="small text-muted">Capital {{ op.saldo_capital|dinero }}</div>{% endif %}
               {% set v = op.variacion_saldo %}{% if v is not none and v != 0 %}<div class="small {{ 'text-success' if v < 0 else 'text-danger' }}"><i class="bi bi-arrow-{{ 'down' if v < 0 else 'up' }}"></i> {{ (v if v > 0 else -v)|dinero }} vs. carga anterior</div>{% endif %}</td>
             <td>{{ mora(op.dias_mora) }}</td>
             <td class="small">{% if op.numero_juicio or op.estado_procesal %}
@@ -151,7 +153,7 @@
         <div class="border rounded p-2 mb-2">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div><strong>{{ a.tipo_nombre }}</strong> {{ badge_estado_acuerdo(a.estado) }}{% if a.reclamo %} {{ badge_reclamo(a.reclamo, acuerdo=True) }}{% endif %} <span class="small text-muted">{{ a.fecha|fecha }} · Op. {{ a.operacion.numero }} · {{ a.usuario.nombre }}</span></div>
-            <div class="small">Total {{ a.monto_total|dinero }} · Pagado {{ a.total_pagado|dinero }} · <strong>Saldo {{ a.saldo|dinero }}</strong></div>
+            <div class="small">{% if a.deuda_original %}Deuda {{ a.deuda_original|dinero }} · {% endif %}{% if a.valor_condonado %}<span class="text-success">Condonado {{ a.valor_condonado|dinero }}</span> · {% endif %}Acordado {{ a.monto_total|dinero }} · Pagado {{ a.total_pagado|dinero }} · <strong>Saldo {{ a.saldo|dinero }}</strong></div>
             <button class="btn btn-sm btn-outline-secondary no-imprimir" data-bs-toggle="collapse" data-bs-target="#cuotas{{ a.id }}">Cuotas ({{ a.cuotas|length }})</button>
           </div>
           {% if a.observacion %}<div class="small text-muted mt-1" style="white-space: pre-line">{{ a.observacion }}</div>{% endif %}
@@ -320,6 +322,13 @@
         <div class="col-md-6"><label class="form-label">Frecuencia</label><select name="frecuencia_dias" class="form-select"><option value="30">Mensual</option><option value="15">Quincenal</option><option value="7">Semanal</option></select></div>
         <div class="col-12"><div class="alert alert-info py-2 mb-0 small" id="acResumen"></div></div>
       </div></div>
+      <div class="col-12"><div class="row g-2 p-2 bg-light rounded mx-0">
+        <div class="col-12 small fw-semibold"><i class="bi bi-percent"></i> Condonación (si se perdona parte de la deuda)</div>
+        <div class="col-md-4"><label class="form-label">Deuda reconocida a la fecha</label><input name="deuda_original" id="acDeuda" type="number" step="0.01" min="0" class="form-control" value="{{ activas[0].saldo_total or '' }}"></div>
+        <div class="col-md-4"><label class="form-label">Valor condonado</label><input name="valor_condonado" id="acCondonado" type="number" step="0.01" min="0" class="form-control" placeholder="Se calcula solo"></div>
+        <div class="col-md-4"><label class="form-label">Motivo de la condonación</label><input name="motivo_condonacion" class="form-control" placeholder="Ej.: condonación de intereses de mora"></div>
+        <div class="col-12 small text-muted" id="acCondTexto">Si deja vacío el valor condonado, se calcula como deuda menos el total acordado. Las cargas del core no cambian estos valores.</div>
+      </div></div>
       <div class="col-12"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="2"></textarea></div>
       <div class="col-md-6"><label class="form-label"><i class="bi bi-file-earmark-word text-primary"></i> Generar el documento del acuerdo (opcional)</label>
         <select name="modelo_doc" class="form-select"><option value="">No generar</option>{% for m in modelos_doc if m.tipo in ('acta', 'acuerdo') %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select>
@@ -414,6 +423,25 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
 <script>
+// Condonación: deuda reconocida menos total acordado
+function totalAcordado() {
+  if (document.getElementById('mpPers')?.checked) {
+    let t = 0; document.querySelectorAll('#bloquePers [name=plan_valor]').forEach(i => t += parseFloat(i.value || 0)); return t;
+  }
+  return parseFloat(document.getElementById('acMonto')?.value || 0);
+}
+function verCondonacion() {
+  const deuda = parseFloat(document.getElementById('acDeuda')?.value || 0), t = totalAcordado();
+  const manual = document.getElementById('acCondonado')?.value;
+  const cond = manual !== '' && manual != null ? parseFloat(manual) : Math.max(deuda - t, 0);
+  const el = document.getElementById('acCondTexto');
+  if (el && deuda && t) el.innerHTML = `Deuda $ ${deuda.toFixed(2)} · Acordado $ ${t.toFixed(2)} · <strong>Condonado $ ${cond.toFixed(2)}</strong>`;
+}
+document.getElementById('modalAcuerdo')?.addEventListener('input', verCondonacion);
+document.getElementById('modalAcuerdo')?.addEventListener('click', () => setTimeout(verCondonacion, 50));
+document.getElementById('acOp')?.addEventListener('change', e => {
+  const d = document.getElementById('acDeuda'); if (d) d.value = e.target.selectedOptions[0].dataset.saldo || ''; verCondonacion();
+});
 // Ubicación GPS para visitas de campo (el celular pide permiso la primera vez)
 document.getElementById('btnUbicacion')?.addEventListener('click', () => {
   const txt = document.getElementById('txtUbicacion');

@@ -8,7 +8,7 @@ from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
 from .auth import puede_ver_operacion, puede_ver_socio, rol_requerido
-from .documentos import (CAMPOS, campos_desconocidos, componer_correo, ejemplo_word, enviar_al_socio,
+from .documentos import (CAMPOS, CAMPOS_A_PEDIR, campos_a_pedir, campos_desconocidos, componer_correo, ejemplo_word, enviar_al_socio,
                          generar_documento, modelos_para, ruta_modelo)
 from .models import TIPOS_CARTERA, TIPOS_MODELO, Acuerdo, Operacion, Plantilla, Socio, db
 from .utils import auditar
@@ -81,13 +81,17 @@ def editar(modelo_id=None):
             auditar("Modelo de documento", f"{'Editó' if modelo_id else 'Creó'} «{modelo.nombre}»")
             db.session.commit()
             desconocidos = campos_desconocidos((modelo.asunto or "") + modelo.contenido)
-            if desconocidos:
+            if desconocidos and modelo.es_correo:
                 flash("Modelo guardado, pero estos campos no existen y quedarán sin llenar: "
                       + ", ".join("{{" + c + "}}" for c in desconocidos), "warning")
+            elif desconocidos:
+                flash("Modelo guardado. Estos campos no están en la base y se pedirán al generar el documento: "
+                      + ", ".join("{{" + c + "}}" for c in desconocidos), "info")
             else:
                 flash("Modelo guardado.", "success")
             return redirect(url_for("modelos.lista"))
-    return render_template("modelos/form.html", modelo=modelo, CAMPOS=CAMPOS, TIPOS_MODELO=TIPOS_MODELO)
+    return render_template("modelos/form.html", modelo=modelo, CAMPOS=CAMPOS, TIPOS_MODELO=TIPOS_MODELO,
+                           CAMPOS_A_PEDIR=CAMPOS_A_PEDIR)
 
 
 @bp.route("/modelos/<int:modelo_id>/estado", methods=["POST"])
@@ -113,19 +117,28 @@ def descargar_word(modelo_id):
                      mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
 
-@bp.route("/operacion/<int:op_id>/generar", methods=["POST"])
+@bp.route("/operacion/<int:op_id>/generar", methods=["GET", "POST"])
 @login_required
 def generar(op_id):
-    """Genera el documento (acta, acuerdo o notificación) con los datos del caso y lo descarga."""
+    """Genera el documento (acta, acuerdo o notificación) con los datos del caso y lo descarga.
+    Si el modelo tiene campos que no están en la base (antecedentes, estado civil…), primero los pide."""
     op = _op(op_id)
-    modelo = db.get_or_404(Plantilla, request.form.get("modelo_id", type=int))
+    v = request.values
+    modelo = db.get_or_404(Plantilla, v.get("modelo_id", type=int))
     acuerdo = None
-    if request.form.get("acuerdo_id", type=int):
-        acuerdo = db.get_or_404(Acuerdo, request.form.get("acuerdo_id", type=int))
+    if v.get("acuerdo_id", type=int):
+        acuerdo = db.get_or_404(Acuerdo, v.get("acuerdo_id", type=int))
         if acuerdo.operacion_id != op.id:
             abort(400)
-    doc = generar_documento(modelo, op, current_user, acuerdo=acuerdo)
+    pedir = campos_a_pedir(modelo)
+    if pedir and not v.get("completado"):
+        return render_template("modelos/generar.html", op=op, modelo=modelo, acuerdo=acuerdo, pedir=pedir)
+    extra = {clave: request.form.get(f"campo_{clave}", "") for clave, *_ in pedir}
+    doc = generar_documento(modelo, op, current_user, acuerdo=acuerdo, extra=extra)
     db.session.commit()
+    if pedir:  # viene del formulario: vuelve a la ficha y descarga allí
+        flash(f"Documento «{doc.nombre_original}» generado y guardado en Documentos.", "success")
+        return redirect(url_for("main.ficha", socio_id=op.socio_id, descargar_doc=doc.id) + "#documentos")
     return redirect(url_for("main.ver_documento", doc_id=doc.id, descargar=1))
 
 

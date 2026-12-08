@@ -117,3 +117,23 @@ def auditar(accion, detalle="", usuario=None):
 
     uid = usuario.id if usuario else (current_user.id if current_user and current_user.is_authenticated else None)
     db.session.add(Auditoria(usuario_id=uid, accion=accion, detalle=(detalle or "")[:500]))
+
+
+def cedula_valida(cedula):
+    """Valida cédula ecuatoriana (10 dígitos, dígito verificador) o RUC (13 dígitos que empiezan con una cédula
+    válida o con RUC de sociedad). Devuelve True/False."""
+    if not cedula or not cedula.isdigit() or len(cedula) not in (10, 13):
+        return False
+    provincia, tercero = int(cedula[:2]), int(cedula[2])
+    if not (1 <= provincia <= 24 or provincia == 30):
+        return False
+    if len(cedula) == 13 and tercero in (6, 9):  # RUC de entidades públicas o sociedades
+        return cedula[10:] != "000"
+    if tercero >= 6:
+        return False
+    total = 0
+    for i, d in enumerate(cedula[:9]):
+        v = int(d) * (2 if i % 2 == 0 else 1)
+        total += v - 9 if v > 9 else v
+    verificador = (10 - total % 10) % 10
+    return verificador == int(cedula[9]) and (len(cedula) == 10 or cedula[10:] != "000")

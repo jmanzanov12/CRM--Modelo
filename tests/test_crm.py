@@ -490,7 +490,7 @@ def test_modelos_documentos_y_correo_al_socio(app):
     with app.app_context():
         op = Operacion.query.one()
         op_id, socio_id = op.id, op.socio_id
-        acta = Plantilla.query.filter_by(tipo="acta").first()
+        acta = Plantilla.query.filter_by(nombre="Acta transaccional (modelo base)").one()
         correo = Plantilla.query.filter_by(tipo="correo").first()
         acta_id, correo_id = acta.id, correo.id
     # Acuerdo + acta generada en el mismo paso
@@ -655,3 +655,170 @@ def test_movil_gps_foto_y_api_de_gestiones(app):
     assert c.post("/api/v1/gestiones", json={"numero_operacion": "NO"}, headers=h).status_code == 404
     assert c.get("/api/v1/reclamos", headers=h).get_json() == {"reclamos": []}
     assert "reclamos" in c.get("/api/v1/socios/0401234567", headers=h).get_json()
+
+
+def test_registro_manual_y_union_con_carga(app):
+    from crm.models import Socio
+
+    c = app.test_client()
+    login(c, "g1")
+    # Obligatorios: cédula válida y nombres
+    r = c.post("/socio/nuevo", data={"cedula": "0401234567", "nombre": "x"}, follow_redirects=True)
+    assert "no es válida" in r.get_data(as_text=True)
+    r = c.post("/socio/nuevo", data={"cedula": "1710034065", "nombre": "Mora Ruiz Carla", "celular": "0991112222",
+                                     "direccion": "Calle A y B", "saldo_total": "3000"}, follow_redirects=True)
+    texto = r.get_data(as_text=True)
+    assert "Socio registrado" in texto and "MORA RUIZ CARLA" in texto and "provisional" in texto
+    with app.app_context():
+        op = Operacion.query.one()
+        assert op.provisional and op.numero.startswith("PROV-1710034065") and op.asignado_a.usuario == "g1"
+        op_id = op.id
+    # Acuerdo con condonación (deuda 3000, acordado 2000)
+    h = hoy()
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acta", "modo_plan": "personalizado",
+                                   "plan_fecha": [(h + timedelta(days=10)).isoformat()], "plan_valor": ["2000"],
+                                   "plan_desc": ["Cuota"], "deuda_original": "3000",
+                                   "motivo_condonacion": "intereses de mora"})
+    with app.app_context():
+        a = Acuerdo.query.one()
+        assert float(a.valor_condonado) == 1000 and float(a.deuda_original) == 3000
+    # Carga masiva completa: une el caso, completa vacíos y respeta lo manual y el acuerdo
+    login(c, "admin")
+    subir(c, [("1710034065", "MORA R CARLA DEL CORE", "OP-REAL-9", "Matriz", 3500, 70, "Dir del core", "core@correo.com"),
+              ("0402222222", "LOPEZ ANA", "OP2", "Matriz", 500, 10, "", "")],
+          encabezado=("Cédula", "Nombre", "Número de operación", "Agencia", "Saldo total", "Días mora", "Dirección",
+                      "Email"))
+    with app.app_context():
+        op = db.session.get(Operacion, op_id)
+        s = db.session.get(Socio, op.socio_id)
+        assert op.numero == "OP-REAL-9" and not op.provisional and op.estado == "activa"
+        assert float(op.saldo_total) == 3500 and op.asignado_a.usuario == "g1"
+        assert s.nombre == "MORA RUIZ CARLA" and s.direccion == "Calle A y B" and s.email == "core@correo.com"
+        a = Acuerdo.query.one()
+        assert a.estado == "vigente" and float(a.monto_total) == 2000 and float(a.valor_condonado) == 1000
+        assert Operacion.query.count() == 2
+    # Un caso manual que aún no llega del core no se retira en la carga completa
+    login(c, "g1")
+    c.post("/socio/nuevo", data={"cedula": "1710034065001", "nombre": "Empresa X"})
+    login(c, "admin")
+    subir(c, [("0402222222", "LOPEZ ANA", "OP2", "Matriz", 500, 10)])
+    with app.app_context():
+        assert Operacion.query.filter(Operacion.numero.like("PROV-%")).one().estado == "activa"
+    # Completar datos
+    with app.app_context():
+        sid = Socio.query.filter_by(cedula="1710034065001").one().id
+    login(c, "g1")
+    r = c.post(f"/socio/{sid}/completar", data={"nombre": "EMPRESA X S.A.", "numero_operacion": "OP-77",
+                                                "email": "x@x.com"}, follow_redirects=True)
+    assert "Datos completados" in r.get_data(as_text=True)
+    with app.app_context():
+        assert Operacion.query.filter_by(numero="OP-77").one().provisional is False
+
+
+
+def test_acta_con_procurador_pide_datos_y_pega_tablas(app):
+    from docx import Document as Docx
+
+    from crm.models import Configuracion, Documento, Plantilla
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("1710034065", "GARCIA PAZ ANA", "OP1", "Matriz", 12000, 60)])
+    r = c.post("/admin/institucion", data={"institucion": "Cooperativa Demo Ltda.", "procurador_nombre": "PROCURADOR DEMO",
+                                           "procurador_titulo": "Ab.", "ciudad": "Quito"}, follow_redirects=True)
+    assert "Datos de la institución guardados" in r.get_data(as_text=True)
+    with app.app_context():
+        assert Configuracion.valores()["institucion"] == "Cooperativa Demo Ltda."
+        op_id = Operacion.query.one().id
+        mid = Plantilla.query.filter(Plantilla.nombre.like("Acta transaccional con procurador%")).one().id
+    h = hoy()
+    r = c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acta", "modo_plan": "personalizado",
+                                       "plan_fecha": [(h + timedelta(days=10)).isoformat()], "plan_valor": ["6346.81"],
+                                       "plan_desc": ["Cuota"], "deuda_original": "11327.75", "modelo_doc": mid})
+    assert "/generar?" in r.headers["Location"]
+    pagina = c.get(r.headers["Location"]).get_data(as_text=True)
+    assert "Antecedentes" in pagina and "Estado civil del socio" in pagina
+    with app.app_context():
+        aid = Acuerdo.query.one().id
+    r = c.post(f"/operacion/{op_id}/generar", data={
+        "modelo_id": mid, "acuerdo_id": aid, "completado": "1", "campo_tratamiento_socio": "la señora",
+        "campo_estado_civil_socio": "casada", "campo_edad_socio": "39", "campo_ocupacion_socio": "Docente",
+        "campo_antecedentes": "1.1. Primer antecedente.\n1.2. Segundo antecedente.",
+        "campo_controversia": "2.1. La socia reclama.",
+        "campo_liquidacion": "Cuota\tFecha\tTotal\n46\t22/05/2026\t$1.123,46\nTOTAL\t\t$1.123,46",
+        "campo_condiciones_especiales": "", "campo_forma_de_pago_detalle": ""})
+    assert "descargar_doc=" in r.headers["Location"]
+    with app.app_context():
+        d = Documento.query.one()
+        doc = Docx(f"{app.config['UPLOAD_FOLDER']}/{d.socio_id}/{d.archivo}")
+        texto = "\n".join(p.text for p in doc.paragraphs)
+        assert "Cooperativa Demo Ltda." in texto and "Ab. PROCURADOR DEMO" in texto and "la señora GARCIA PAZ ANA" in texto
+        assert "1.2. Segundo antecedente." in texto and "{{" not in texto
+        assert "ONCE MIL TRESCIENTOS VEINTISIETE CON 75/100" in texto  # deuda reconocida en letras
+        assert "del año dos mil veintiséis" in texto or "del año dos mil" in texto
+        assert len(doc.tables) == 2  # liquidación pegada + tabla de pagos
+        assert doc.tables[0].rows[1].cells[2].text == "$1.123,46"
+
+
+def test_varias_entidades_con_informacion_separada(tmp_path):
+    import json
+
+    from werkzeug.test import Client
+
+    from crm.entidades import crear_aplicaciones, leer_entidades
+
+    ruta = tmp_path / "entidades.json"
+    ruta.write_text(json.dumps({"entidades": [{"clave": "alianza", "nombre": "Cooperativa A"},
+                                              {"clave": "pmv", "nombre": "Cooperativa B"}]}), encoding="utf-8")
+
+    class Base(TestConfig):
+        TESTING = True
+
+    entidades = leer_entidades(str(ruta))
+    for e in entidades:  # bases en memoria y carpetas temporales para la prueba
+        e["config"] = {"DATABASE_URL": "sqlite://", "UPLOAD_FOLDER": str(tmp_path / e["clave"])}
+    wsgi, apps = crear_aplicaciones(entidades, Base)
+    for clave, a in apps.items():
+        with a.app_context():
+            cargar_catalogos()
+            u = User(usuario="jose", nombre=f"JOSE {clave}", rol="admin", debe_cambiar_clave=False)
+            u.set_password(f"clave-{clave}-123")
+            db.session.add(u)
+            db.session.commit()
+    c = Client(wsgi)
+    portada = c.get("/").get_data(as_text=True)
+    assert "Cooperativa A" in portada and "/pmv/" in portada
+    # Entra a la entidad A y carga cartera
+    r = c.post("/alianza/ingresar", data={"usuario": "jose", "clave": "clave-alianza-123"})
+    assert r.status_code == 302
+    r = c.post("/alianza/cargas", data={"tipo_cartera": "extrajudicial", "modo": "completa",
+                                        "archivo": (excel([("0401234567", "SOCIO DE A", "OP-A", "Matriz", 100, 5)]),
+                                                    "c.xlsx")}, content_type="multipart/form-data")
+    with apps["alianza"].app_context():
+        assert Operacion.query.count() == 1
+    with apps["pmv"].app_context():
+        assert Operacion.query.count() == 0  # la otra entidad no ve nada
+    # La sesión de A no sirve en B, y la clave de A no abre B
+    assert c.get("/pmv/").status_code == 302
+    assert c.post("/pmv/ingresar", data={"usuario": "jose", "clave": "clave-alianza-123"}).status_code != 302
+    assert c.post("/pmv/ingresar", data={"usuario": "jose", "clave": "clave-pmv-123"}).status_code == 302
+    assert "SOCIO DE A" not in c.get("/pmv/buscar?q=SOCIO").get_data(as_text=True)
+    # Ambas sesiones conviven (cookies distintas)
+    assert c.get("/alianza/").status_code == 200 and c.get("/pmv/").status_code == 200
+    assert "Cooperativa B" in c.get("/pmv/").get_data(as_text=True)
+    assert c.get("/pmv/manifest.webmanifest").get_json()["scope"] == "/pmv/"
+
+
+def test_logo_de_la_entidad(app):
+    import os
+
+    c = app.test_client()
+    assert c.get("/admin/logo").status_code == 404
+    assert "logo-abogado.png" in c.get("/ingresar").get_data(as_text=True)
+    login(c, "admin")
+    ruta = os.path.join(os.path.dirname(__file__), "..", "crm", "static", "iconos", "icono-192.png")
+    with open(ruta, "rb") as fh:
+        c.post("/admin/institucion", data={"logo": (BytesIO(fh.read()), "logo.png")}, content_type="multipart/form-data")
+    c.get("/salir")
+    pagina = c.get("/ingresar").get_data(as_text=True)
+    assert "/admin/logo" in pagina and c.get("/admin/logo").status_code == 200
