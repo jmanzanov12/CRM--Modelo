@@ -142,6 +142,9 @@ class Operacion(db.Model):
     saldo_anterior = db.Column(db.Numeric(14, 2))
     dias_mora_anterior = db.Column(db.Integer)
     cuotas_vencidas = db.Column(db.Integer)
+    # Para cartera preventiva y temprana (vienen del core): próxima fecha de pago y valor de la cuota
+    fecha_proximo_pago = db.Column(db.Date, index=True)
+    valor_cuota = db.Column(db.Numeric(14, 2))
     fecha_concesion = db.Column(db.Date)
     fecha_vencimiento = db.Column(db.Date)
     garante = db.Column(db.String(200))
@@ -649,6 +652,28 @@ class Reclamo(db.Model):
 
     def afecta(self, operacion_id):
         return self.operacion_id in (None, operacion_id)
+
+
+class Notificacion(db.Model):
+    """Aviso enviado al socio (correo, SMS o WhatsApp): recordatorio de pago o aviso de mora temprana."""
+
+    __tablename__ = "notificaciones"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))  # quien la envió (vacío = automática)
+    tipo = db.Column(db.String(20))  # preventiva | temprana | prueba
+    canal = db.Column(db.String(15))  # correo | sms | whatsapp
+    destino = db.Column(db.String(200))
+    mensaje = db.Column(db.Text)
+    estado = db.Column(db.String(20))  # enviado | simulado | error | omitido
+    detalle = db.Column(db.String(500))
+    clave = db.Column(db.String(150), index=True)  # evita repetir el mismo aviso
+
+    operacion = db.relationship("Operacion")
+    socio = db.relationship("Socio")
+    usuario = db.relationship("User")
 
 
 class Configuracion(db.Model):

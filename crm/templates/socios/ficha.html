@@ -70,6 +70,7 @@
       <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
       {% set op_wa = (operaciones|selectattr('estado', 'equalto', 'activa')|list or [none])[0] %}
       {% if op_wa and socio.celular %}<a class="btn btn-outline-success" href="{{ url_for('lideres.whatsapp', op_id=op_wa.id) }}"><i class="bi bi-whatsapp"></i> WhatsApp</a>{% endif %}
+      {% if op_wa %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAviso" {{ 'disabled' if reservado }}><i class="bi bi-bell"></i> Aviso de pago o mora</button>{% endif %}
       {% if current_user.rol in ('admin', 'lider') %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
       {% if socio.origen == 'manual' %}<a class="btn btn-outline-secondary" href="{{ url_for('main.completar_socio', socio_id=socio.id) }}"><i class="bi bi-pencil-square"></i> Completar datos</a>{% endif %}
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
@@ -416,6 +417,26 @@
   </form>
 </div></div></div>
 
+{% if op_wa %}
+<div class="modal fade" id="modalAviso" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" id="formAviso" action="{{ url_for('notificaciones.notificar_manual', op_id=op_wa.id) }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-bell"></i> Aviso al socio</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-3"><label class="form-label">Operación</label>
+      <select class="form-select" onchange="document.getElementById('formAviso').action = this.value">{% for o in operaciones if o.estado == 'activa' %}<option value="{{ url_for('notificaciones.notificar_manual', op_id=o.id) }}">{{ o.numero }} · {{ o.dias_mora or 0 }} días de mora{% if o.fecha_proximo_pago %} · próximo pago {{ o.fecha_proximo_pago|fecha }}{% endif %}</option>{% endfor %}</select></div>
+    <div class="mb-3"><label class="form-label">Aviso</label>
+      <div class="form-check"><input class="form-check-input" type="radio" name="tipo" value="preventiva" id="avP" {{ 'checked' if not op_wa.dias_mora }}><label class="form-check-label" for="avP">Recordatorio de pago próximo (cartera preventiva)</label></div>
+      <div class="form-check"><input class="form-check-input" type="radio" name="tipo" value="temprana" id="avT" {{ 'checked' if op_wa.dias_mora }}><label class="form-check-label" for="avT">Aviso amistoso de mora: días de atraso y valor vencido (cartera temprana)</label></div></div>
+    <div class="mb-2"><label class="form-label">Enviar por</label>
+      <div class="d-flex gap-3">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="correo" id="avC" {{ 'checked' if socio.email }}><label class="form-check-label" for="avC">Correo</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="whatsapp" id="avW"><label class="form-check-label" for="avW">WhatsApp</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="sms" id="avS"><label class="form-check-label" for="avS">SMS</label></div></div></div>
+    <div class="form-text">El texto sale del modelo configurado por la administración. Respeta la norma de contacto y queda en el historial.</div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary"><i class="bi bi-send"></i> Enviar aviso</button></div>
+  </form></div></div></div>
+{% endif %}
 <div class="modal fade" id="modalGenerar" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" id="formGenerar" action="">{{ csrf() }}
   <div class="modal-header"><h5 class="modal-title">Generar documento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>

@@ -56,6 +56,7 @@
     <li><a class="nav-link {% if ep == 'admin.integracion' %}active{% endif %}" href="{{ url_for('admin.integracion') }}"><i class="bi bi-plug"></i> Integración (API)</a></li>
     {% endif %}
     {% if current_user.rol in ('admin', 'lider') %}
+    <li><a class="nav-link {% if ep.startswith('notificaciones.') %}active{% endif %}" href="{{ url_for('notificaciones.configurar' if current_user.rol == 'admin' else 'notificaciones.historial') }}"><i class="bi bi-chat-dots"></i> Avisos al socio</a></li>
     <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
     {% endif %}
   </ul>

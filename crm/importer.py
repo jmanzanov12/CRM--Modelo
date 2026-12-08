@@ -48,6 +48,9 @@ COLUMNAS = {
     "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora"],
     "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento"],
     "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
+    "fecha_proximo_pago": ["fecha_proximo_pago", "proximo_pago", "fecha_proxima_cuota", "proxima_cuota",
+                           "fecha_proximo_vencimiento"],
+    "valor_cuota": ["valor_cuota", "cuota", "valor_proxima_cuota", "valor_dividendo", "dividendo", "cuota_mensual"],
     "telefono": ["telefono", "telefono_domicilio", "telefono_fijo", "fono"],
     "celular": ["celular", "movil", "telefono_celular", "whatsapp"],
     "email": ["email", "correo", "correo_electronico", "mail"],
@@ -63,7 +66,7 @@ COLUMNAS = {
     "asignar_a": ["asignar_a", "responsable", "asignado_a", "usuario_asignado", "abogado", "gestor"],
 }
 OBLIGATORIAS = ("cedula", "nombre", "numero_operacion")
-CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total")
+CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota")
 CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo", "ciudad")
 CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal",
                           "tipo_proceso")
@@ -402,7 +405,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         op.ultima_carga_id = carga.id
         for campo, valor in datos.items():
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
-                "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante"
+                "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante",
+                "fecha_proximo_pago"
             ):
                 if valor is None:
                     continue
@@ -555,7 +559,7 @@ def _convertir(fila):
     for campo in ("dias_mora", "cuotas_vencidas"):
         if campo in fila:
             datos[campo] = a_entero(fila.get(campo))
-    for campo in ("fecha_concesion", "fecha_vencimiento"):
+    for campo in ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago"):
         if campo in fila:
             datos[campo] = a_fecha(fila.get(campo))
     for campo in CAMPOS_SOCIO + CAMPOS_OPERACION_TEXTO + ("asignar_a",):

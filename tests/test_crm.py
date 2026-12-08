@@ -1422,3 +1422,77 @@ def test_asignacion_de_cartera_sin_asignar(app):
     assert c.get("/asignacion/").status_code == 403
     login(c, "sup")
     assert c.get("/asignacion/").status_code == 200
+
+
+def test_avisos_preventivos_y_de_mora_temprana(app):
+    from datetime import timedelta as _td
+    from crm.models import Configuracion, Gestion, Notificacion
+    from crm.notificaciones import enviar_automaticas, telefono_e164
+    from crm.utils import hoy as _hoy
+    c = app.test_client()
+    login(c, "admin")
+    pago = _hoy() + _td(days=5)
+    enc = ("Cédula", "Nombre", "Número de operación", "Agencia", "Saldo total", "Días mora", "Celular", "Email",
+           "Fecha próximo pago", "Valor cuota", "Saldo vencido")
+    subir(c, [("0401234567", "PEREZ JUAN", "P1", "Matriz", 1000, 0, "0991234567", "juan@correo.com", pago, 120.5, 0),
+              ("0402222222", "LOPEZ ANA", "T1", "Matriz", 800, 5, "0987654321", "ana@correo.com", None, 90, 95.4),
+              ("0403333333", "MORA LUIS", "X1", "Matriz", 500, 7, "0981111111", "", None, 50, 50)], encabezado=enc)
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="P1").one()
+        assert op.fecha_proximo_pago == pago and float(op.valor_cuota) == 120.5
+        assert telefono_e164("0991234567") == "+593991234567"
+    # Alerta de pago próximo para el responsable
+    assert "Pago próximo" in c.get("/alertas").get_data(as_text=True)
+    # Configuración: automático, correo + WhatsApp (Twilio en modo de prueba), SMS por webhook
+    r = c.post("/admin/notificaciones", data={
+        "accion": "guardar", "notif_preventiva_activa": "1", "notif_preventiva_dias": "5,1",
+        "notif_preventiva_canales": ["correo", "whatsapp", "sms"], "notif_temprana_activa": "1",
+        "notif_temprana_desde": "1", "notif_temprana_hasta": "30", "notif_temprana_dias": "1,5,10",
+        "notif_temprana_canales": ["correo", "sms"], "notif_whatsapp_proveedor": "twilio",
+        "notif_twilio_sid": "AC123", "notif_twilio_token": "secreto", "notif_twilio_whatsapp_desde": "+14155238886",
+        "notif_sms_proveedor": "webhook", "notif_webhook_sms_url": "https://sms.ejemplo.ec/enviar",
+        "notif_preventiva_asunto": "Recordatorio {{fecha_proximo_pago}}",
+        "notif_preventiva_texto": "Hola {{nombre}}, su cuota de {{valor_cuota}} vence el {{fecha_proximo_pago}}.",
+        "notif_temprana_asunto": "Atraso", "notif_temprana_texto": "{{nombre}}: {{dias_mora}} días de atraso, vencido {{valor_vencido}}.",
+    }, follow_redirects=True)
+    assert "Configuración de notificaciones guardada" in r.get_data(as_text=True)
+    html = c.get("/admin/notificaciones").get_data(as_text=True)
+    assert "secreto" not in html and "guardado" in html
+    # Guardar de nuevo con el token vacío lo conserva
+    c.post("/admin/notificaciones", data={"accion": "guardar", "notif_twilio_token": "", "notif_preventiva_activa": "1",
+                                          "notif_preventiva_canales": ["correo", "whatsapp", "sms"],
+                                          "notif_temprana_activa": "1", "notif_temprana_canales": ["correo", "sms"]})
+    with app.app_context():
+        assert db.session.get(Configuracion, "notif_twilio_token").valor == "secreto"
+        resumen = enviar_automaticas()
+        assert resumen == {"preventiva": 2, "temprana": 2}  # P1: correo + WhatsApp; T1: correo + SMS
+        mensajes = app.extensions["mensajes_enviados"]
+        wa = [m for m in mensajes if m["canal"] == "whatsapp"][0]
+        assert wa["telefono"] == "+593991234567" and "120.50" in wa["mensaje"]
+        sms = [m for m in mensajes if m["canal"] == "sms"][0]
+        assert "5 días de atraso" in sms["mensaje"] and "95.40" in sms["mensaje"]
+        correos = app.extensions["correos_enviados"]
+        assert any(m["para"] == ["juan@correo.com"] and "Recordatorio" in m["asunto"] for m in correos)
+        # P1: el SMS no sale porque ya salió WhatsApp (mismo medio)
+        omitido = Notificacion.query.filter_by(canal="sms", tipo="preventiva").one()
+        assert omitido.estado == "omitido"
+        # Quedan como gestiones del socio (salen en el informe SEPS)
+        assert Gestion.query.filter(Gestion.tipo.like("Recordatorio de pago%")).count() == 2
+        assert Gestion.query.filter(Gestion.tipo.like("Aviso de mora%")).count() == 2
+        # No se repiten el mismo día
+        assert enviar_automaticas() == {"preventiva": 0, "temprana": 0}
+        x1 = Operacion.query.filter_by(numero="X1").one()
+        assert Notificacion.query.filter_by(operacion_id=x1.id).count() == 0  # 7 días: no está en 1,5,10
+    # Aviso manual desde la ficha: la norma impide un segundo correo el mismo día
+    with app.app_context():
+        t1 = Operacion.query.filter_by(numero="T1").one()
+        t1_id, socio_id = t1.id, t1.socio_id
+    r = c.post(f"/operacion/{t1_id}/notificar", data={"tipo": "temprana", "canal": "correo"}, follow_redirects=True)
+    assert "Norma de contacto" in r.get_data(as_text=True)
+    assert c.get("/notificaciones").status_code == 200
+    assert c.get("/notificaciones?exportar=1").status_code == 200
+    assert "Aviso de pago o mora" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    # Prueba de canal
+    r = c.post("/admin/notificaciones", data={"accion": "prueba", "canal_prueba": "sms", "destino_prueba": "0991112233"},
+               follow_redirects=True)
+    assert "simulado" in r.get_data(as_text=True)

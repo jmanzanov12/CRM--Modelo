@@ -77,6 +77,22 @@ saldo de las operaciones que salieron, es recuperación. Los pagos registrados a
 **Datos protegidos:** teléfonos, direcciones y correos actualizados a mano, los casos registrados
 a mano y los acuerdos nunca se sobrescriben con las cargas del core.
 
+**Avisos al socio (cartera preventiva y temprana)** (menú *Avisos al socio*):
+- **Recordatorio de pago:** a los créditos al día, unos días antes de la *Fecha próximo pago* (por
+  ejemplo 5 y 1 día antes), con el valor de la cuota.
+- **Aviso amistoso de mora:** en los días de atraso que elija (por ejemplo 1, 5, 10, 20 y 30), con los
+  días de mora y el valor vencido.
+- **Canales:** correo, WhatsApp y SMS. WhatsApp y SMS cuentan como el mismo medio: el SMS solo sale si
+  no se pudo por WhatsApp. Los textos se editan en pantalla con campos como `{{nombre}}`,
+  `{{valor_cuota}}`, `{{fecha_proximo_pago}}`, `{{dias_mora}}` y `{{valor_vencido}}`.
+- **Proveedor:** cuando lo contrate, elíjalo en la misma pantalla: Twilio, WhatsApp Cloud API de Meta
+  (con plantillas aprobadas) u otro proveedor con dirección web (webhook), para los nacionales. Hay un
+  botón para enviar una prueba a su propio celular o correo.
+- Salen solos cada mañana, respetan la norma de contacto, no se repiten y quedan en el historial del
+  socio y en el informe SEPS. También se envían a mano desde la ficha (*Aviso de pago o mora*).
+- La carga de cartera necesita las columnas **Fecha próximo pago** y **Valor cuota** (ya están en la
+  plantilla). Los créditos al día se cargan como cartera extrajudicial con 0 días de mora.
+
 ## 4. Alertas por correo
 
 En **Alertas por correo** configure y pruebe el envío. Cada mañana (07:00 por defecto):

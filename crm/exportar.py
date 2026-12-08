@@ -77,6 +77,7 @@ PLANTILLA_COLUMNAS = [
     ("Teléfono", "062980000"), ("Celular", "0991234567"), ("Email", "socio@correo.com"),
     ("Dirección", "Calle Sucre y Bolívar"), ("Dirección trabajo", ""), ("Garante", "GOMEZ ANA"),
     ("Cédula garante", "0407654321"), ("Número juicio", ""), ("Juzgado", ""), ("Estado procesal", ""),
+    ("Ciudad", "Ibarra"), ("Fecha próximo pago", date(2026, 12, 20)), ("Valor cuota", 180.5),
     ("Asignar a", ""),
 ]
 
@@ -93,6 +94,7 @@ def plantilla_cartera():
         ws.column_dimensions[get_column_letter(i)].width = max(len(celda.value) + 4, 14)
     ws["A2"].number_format = "@"
     ws["L2"].number_format = ws["M2"].number_format = "DD/MM/YYYY"
+    ws.cell(row=2, column=[c for c, _ in PLANTILLA_COLUMNAS].index("Fecha próximo pago") + 1).number_format = "DD/MM/YYYY"
     ayuda = wb.create_sheet("Instrucciones")
     for linea in [
         "Instrucciones de la plantilla de cartera",
@@ -105,6 +107,8 @@ def plantilla_cartera():
         "5. 'Asignar a' es opcional: escriba el usuario del CRM para forzar la asignación.",
         "   Si se deja vacío, el sistema asigna automáticamente y de forma equilibrada.",
         "6. Fechas en formato dd/mm/aaaa. Montos sin símbolo de moneda.",
+        "7. 'Fecha próximo pago' y 'Valor cuota' sirven para los recordatorios de pago (cartera preventiva)",
+        "   y los avisos de mora temprana que el CRM envía al socio por correo, SMS o WhatsApp.",
         "7. Se aceptan otros nombres de columna habituales de los cores (p. ej. 'Identificación',",
         "   'Crédito', 'Saldo', 'Oficina'). Así puede subir el reporte del core casi sin cambios.",
     ]:

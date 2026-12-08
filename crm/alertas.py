@@ -5,6 +5,7 @@ Tipos:
   * Promesa incumplida   – la última gestión fue una promesa de pago con fecha vencida y sin pago.
   * Cuota vencida        – cuota de un acuerdo vigente sin pagar después de su fecha.
   * Cuota por vencer     – cuota de un acuerdo vigente que vence en los próximos días.
+  * Pago próximo         – crédito al día cuya próxima cuota (del core) vence en los próximos días.
   * Nueva asignación     – operación asignada en los últimos 3 días y aún sin gestión.
   * Sin gestión          – operación activa sin gestión en los últimos N días.
 """
@@ -68,6 +69,19 @@ def calcular_alertas(usuario):
         .order_by(CuotaAcuerdo.fecha_vencimiento)
         .limit(LIMITE)
     )
+    # Cartera preventiva: próxima cuota del crédito (dato del core) en los próximos días
+    from .notificaciones import _lista_numeros, config as config_avisos
+
+    dias_prev = max(_lista_numeros(config_avisos()["notif_preventiva_dias"]) + [dias_cuota])
+    proximos = operaciones_visibles(usuario, Operacion.query).filter(
+        Operacion.estado == "activa", Operacion.fecha_proximo_pago >= h,
+        Operacion.fecha_proximo_pago <= h + timedelta(days=dias_prev),
+        or_(Operacion.dias_mora.is_(None), Operacion.dias_mora <= 0),
+    ).order_by(Operacion.fecha_proximo_pago).limit(LIMITE)
+    for op in proximos:
+        alertas.append(_alerta("pago_proximo", "info", "Pago próximo",
+                               f"Cuota de {current_app.jinja_env.filters['dinero'](op.valor_cuota)} del crédito {op.numero}",
+                               op.fecha_proximo_pago, op.socio, op))
     for c in cuotas:
         vencida = c.fecha_vencimiento < h
         alertas.append(_alerta(

@@ -117,6 +117,9 @@ Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar p
   envío queda registrado como gestión. Fuera del horario permitido no se envía.
 - **WhatsApp:** elija un modelo, revise el texto y toque *Abrir WhatsApp y registrar*. Se abre
   WhatsApp con el mensaje listo y la gestión queda registrada. Respeta la misma norma de contacto.
+- **Aviso de pago o mora:** envía al socio, por correo, WhatsApp o SMS, un recordatorio de su
+  próximo pago o un aviso amistoso de sus días de atraso y valor vencido. El texto lo define la
+  administración. Respeta la norma de contacto y queda en el historial.
 
 ## 8. Socios que no están en la base
 

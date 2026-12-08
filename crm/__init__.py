@@ -63,6 +63,9 @@ def create_app(config_class=Config):
     from .asignacion import bp as asignacion_bp
 
     app.register_blueprint(asignacion_bp)
+    from .notificaciones import bp as notificaciones_bp
+
+    app.register_blueprint(notificaciones_bp)
     from .ayuda import bp as ayuda_bp
 
     app.register_blueprint(ayuda_bp)
@@ -193,6 +196,13 @@ def registrar_comandos(app):
         from .respaldos import respaldar
 
         click.echo(f"Respaldo guardado en {respaldar(app)}")
+
+    @app.cli.command("enviar-notificaciones")
+    def enviar_notificaciones():
+        """Envía hoy los recordatorios de pago y avisos de mora temprana a los socios."""
+        from .notificaciones import enviar_automaticas
+
+        click.echo(enviar_automaticas())
 
     @app.cli.command("demo")
     def demo():

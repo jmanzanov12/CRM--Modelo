@@ -248,6 +248,13 @@ def enviar_agenda_diaria(fecha=None, forzar=False):
         enviados += enviar_alertas_judiciales(fecha)
     except Exception as exc:  # nunca detener la agenda por esto
         current_app.logger.error(f"Error en las alertas judiciales: {exc}")
+    try:  # recordatorios de pago (preventiva) y avisos de mora temprana al socio
+        from .notificaciones import enviar_automaticas
+
+        enviar_automaticas(fecha)
+    except Exception as exc:  # nunca detener la agenda por esto
+        db.session.rollback()
+        current_app.logger.error(f"Error en las notificaciones al socio: {exc}")
     db.session.add(EnvioCorreo(tipo="corrida", clave=f"corrida:{fecha.isoformat()}", estado="enviado",
                                asunto="Ejecución de la agenda diaria",
                                detalle=f"{enviados} enviados, {errores} con error, {sin_correo} sin correo"))

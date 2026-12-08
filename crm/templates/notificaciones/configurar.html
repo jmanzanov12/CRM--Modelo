@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Avisos al socio{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-chat-dots"></i> Avisos al socio: cartera preventiva y temprana</h1>
+  <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="{{ url_for('notificaciones.historial') }}"><i class="bi bi-list-ul"></i> Historial de avisos</a>
+    <form method="post">{{ csrf() }}<button class="btn btn-outline-primary" name="accion" value="enviar_hoy" data-confirmar="¿Enviar ahora los avisos de hoy? Los que ya salieron no se repiten."><i class="bi bi-send"></i> Enviar los avisos de hoy</button></form></div>
+</div>
+<p class="text-muted">Se envían solos cada mañana con la agenda diaria. Respetan la norma de contacto (horario, máximo diario por medio y medios que el socio pidió no usar), no se repiten y quedan en el historial del socio y en el informe para la SEPS.
+  Usan la <strong>Fecha próximo pago</strong>, el <strong>Valor cuota</strong> y los <strong>días de mora</strong> de la carga de cartera.</p>
+
+<form method="post">{{ csrf() }}
+<div class="row g-3">
+  {% for tipo, nombre in TIPOS.items() %}
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header d-flex justify-content-between align-items-center">
+    <span>{{ nombre }}</span>
+    <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="notif_{{ tipo }}_activa" value="1" id="act{{ tipo }}" {{ 'checked' if c['notif_' ~ tipo ~ '_activa'] == '1' }}><label class="form-check-label" for="act{{ tipo }}">Automático</label></div></div>
+    <div class="card-body">
+      {% if tipo == 'preventiva' %}
+      <div class="mb-2"><label class="form-label small mb-1">Días antes de la fecha de pago</label><input name="notif_preventiva_dias" class="form-control" value="{{ c.notif_preventiva_dias }}"><div class="form-text">Ej.: 5,1 avisa 5 días antes y 1 día antes. Solo a créditos al día.</div></div>
+      {% else %}
+      <div class="row g-2 mb-2"><div class="col-4"><label class="form-label small mb-1">Mora desde (días)</label><input name="notif_temprana_desde" type="number" class="form-control" value="{{ c.notif_temprana_desde }}"></div>
+        <div class="col-4"><label class="form-label small mb-1">hasta</label><input name="notif_temprana_hasta" type="number" class="form-control" value="{{ c.notif_temprana_hasta }}"></div>
+        <div class="col-4"><label class="form-label small mb-1">Avisar el día de mora</label><input name="notif_temprana_dias" class="form-control" value="{{ c.notif_temprana_dias }}"></div></div>
+      <div class="form-text mb-2">Ej.: 1,5,10,20,30 avisa al día 1, 5, 10, 20 y 30 de atraso.</div>
+      {% endif %}
+      <div class="mb-2"><label class="form-label small mb-1">Canales</label><div class="d-flex gap-3">{% for k, v in CANALES.items() %}
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="notif_{{ tipo }}_canales" value="{{ k }}" id="{{ tipo }}{{ k }}" {{ 'checked' if k in c['notif_' ~ tipo ~ '_canales'].split(',') }}><label class="form-check-label" for="{{ tipo }}{{ k }}">{{ v }}</label></div>{% endfor %}</div>
+        <div class="form-text">WhatsApp y SMS cuentan como el mismo medio: el SMS solo sale si no se pudo por WhatsApp.</div></div>
+      <div class="mb-2"><label class="form-label small mb-1">Asunto del correo</label><input name="notif_{{ tipo }}_asunto" class="form-control" value="{{ c['notif_' ~ tipo ~ '_asunto'] }}"></div>
+      <div class="mb-2"><label class="form-label small mb-1">Mensaje (correo, SMS y WhatsApp)</label><textarea name="notif_{{ tipo }}_texto" rows="5" class="form-control">{{ c['notif_' ~ tipo ~ '_texto'] }}</textarea>
+        <div class="form-text">Campos: <code>{{ '{{nombre}}' }}</code> <code>{{ '{{operacion}}' }}</code> <code>{{ '{{fecha_proximo_pago}}' }}</code> <code>{{ '{{valor_cuota}}' }}</code> <code>{{ '{{dias_mora}}' }}</code> <code>{{ '{{valor_vencido}}' }}</code> <code>{{ '{{institucion}}' }}</code> <code>{{ '{{institucion_telefono}}' }}</code>. Un SMS largo se cobra como varios: procure no pasar de 160 caracteres.</div></div>
+      <div class="small text-muted">Hoy corresponde avisar a <strong>{{ hoy_[tipo] }}</strong> crédito(s).</div>
+    </div></div></div>
+  {% endfor %}
+</div>
+
+<div class="card mt-3"><div class="card-header">Proveedores de SMS y WhatsApp</div><div class="card-body">
+  <p class="small text-muted mb-3">Cuando contrate un proveedor, elíjalo aquí y complete sus datos. Las claves se guardan y no se vuelven a mostrar (deje vacío para conservarlas). El correo usa el servidor configurado en <em>Alertas por correo</em>.</p>
+  <div class="row g-3 mb-3">
+    <div class="col-md-6"><label class="form-label">Proveedor de WhatsApp</label><select name="notif_whatsapp_proveedor" class="form-select">{% for k, v in PROVEEDORES.items() %}<option value="{{ k }}" {{ 'selected' if c.notif_whatsapp_proveedor == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-6"><label class="form-label">Proveedor de SMS</label><select name="notif_sms_proveedor" class="form-select">{% for k, v in PROVEEDORES.items() if k != 'meta' %}<option value="{{ k }}" {{ 'selected' if c.notif_sms_proveedor == k }}>{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  {% macro campo(clave, etiqueta, ayuda='', ancho=6) %}<div class="col-md-{{ ancho }}"><label class="form-label small mb-1">{{ etiqueta }}</label>
+    {% if clave in SECRETOS %}<input name="{{ clave }}" type="password" class="form-control" autocomplete="new-password" placeholder="{{ '•••••••• guardado' if c[clave] else '' }}">{% else %}<input name="{{ clave }}" class="form-control" value="{{ c[clave] }}">{% endif %}
+    {% if ayuda %}<div class="form-text">{{ ayuda }}</div>{% endif %}</div>{% endmacro %}
+  <details class="mb-2"><summary class="fw-semibold">Twilio (SMS y WhatsApp)</summary><div class="row g-2 mt-1">
+    {{ campo('notif_twilio_sid', 'Account SID') }}{{ campo('notif_twilio_token', 'Auth token') }}
+    {{ campo('notif_twilio_sms_desde', 'Número o remitente de SMS', '+1… o el remitente aprobado') }}{{ campo('notif_twilio_whatsapp_desde', 'Número de WhatsApp', '+1… habilitado para WhatsApp') }}</div></details>
+  <details class="mb-2"><summary class="fw-semibold">WhatsApp Cloud API de Meta</summary><div class="row g-2 mt-1">
+    {{ campo('notif_meta_token', 'Token de acceso') }}{{ campo('notif_meta_telefono_id', 'Identificador del número (Phone number ID)') }}
+    {{ campo('notif_meta_plantilla_preventiva', 'Plantilla aprobada para recordatorio', 'Variables: {{1}} nombre, {{2}} operación, {{3}} valor de la cuota, {{4}} fecha de pago', 6) }}
+    {{ campo('notif_meta_plantilla_temprana', 'Plantilla aprobada para aviso de mora', 'Variables: {{1}} nombre, {{2}} operación, {{3}} días de mora, {{4}} valor vencido', 6) }}
+    {{ campo('notif_meta_idioma', 'Idioma de las plantillas', 'es, es_EC o es_LA, como se aprobó', 3) }}{{ campo('notif_meta_version', 'Versión de la API', '', 3) }}</div>
+    <div class="form-text">Meta solo permite escribir primero al socio con plantillas aprobadas (categoría «utilidad»). Por eso aquí se usan las plantillas y no el texto de arriba.</div></details>
+  <details class="mb-2"><summary class="fw-semibold">Otro proveedor (dirección web)</summary>
+    <p class="small text-muted mt-2">Para proveedores nacionales de SMS o WhatsApp: el CRM envía un POST a su dirección con el cuerpo que usted indique. Use <code>{{ '{{telefono}}' }}</code> (+593…), <code>{{ '{{telefono_local}}' }}</code> (09…) y <code>{{ '{{mensaje}}' }}</code>. Si el cuerpo es JSON se envía como JSON; si es <code>clave=valor&amp;…</code>, como formulario.</p>
+    {% for canal in ('whatsapp', 'sms') %}<div class="row g-2 mb-2"><div class="col-12 fw-semibold small">{{ CANALES[canal] }}</div>
+      {{ campo('notif_webhook_' ~ canal ~ '_url', 'Dirección (https://…)', '', 4) }}{{ campo('notif_webhook_' ~ canal ~ '_auth', 'Encabezado Authorization', 'Ej.: Bearer su-token', 3) }}{{ campo('notif_webhook_' ~ canal ~ '_cuerpo', 'Cuerpo', '', 5) }}</div>{% endfor %}
+  </details>
+</div></div>
+<button class="btn btn-primary btn-lg mt-3" name="accion" value="guardar"><i class="bi bi-save"></i> Guardar</button>
+</form>
+
+<div class="card mt-3"><div class="card-header">Probar un canal</div><div class="card-body">
+  <form method="post" class="row g-2 align-items-end">{{ csrf() }}
+    <div class="col-md-3"><label class="form-label small mb-1">Canal</label><select name="canal_prueba" class="form-select">{% for k, v in CANALES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-5"><label class="form-label small mb-1">Correo o celular de prueba (suyo)</label><input name="destino_prueba" class="form-control" required></div>
+    <div class="col-md-4"><button class="btn btn-outline-primary" name="accion" value="prueba"><i class="bi bi-send-check"></i> Enviar prueba</button></div>
+  </form></div></div>
+
+<div class="card mt-3"><div class="card-header">Últimos avisos</div><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Socio</th><th>Aviso</th><th>Canal</th><th>Destino</th><th>Estado</th><th>Detalle</th></tr></thead>
+  <tbody>{% for n in ultimas %}<tr><td class="small">{{ n.fecha|fecha }}</td><td>{% if n.socio %}<a href="{{ url_for('main.ficha', socio_id=n.socio_id) }}">{{ n.socio.nombre }}</a>{% endif %}</td><td class="small">{{ TIPOS.get(n.tipo, 'Prueba') }}</td><td>{{ CANALES.get(n.canal, n.canal) }}</td><td class="small">{{ n.destino or '' }}</td>
+    <td><span class="badge text-bg-{{ {'enviado': 'success', 'simulado': 'info', 'error': 'danger'}.get(n.estado, 'secondary') }}">{{ n.estado }}</span></td><td class="small">{{ n.detalle or '' }}</td></tr>
+  {% else %}<tr><td colspan="7" class="text-center text-muted py-3">Aún no hay avisos.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

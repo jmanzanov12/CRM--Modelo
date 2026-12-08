@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "macros.html" import paginacion %}
+{% block titulo %}Historial de avisos{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-chat-dots"></i> Historial de avisos al socio</h1>
+  <a class="btn btn-success" href="{{ url_for('notificaciones.historial', exportar=1, **f.to_dict()) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
+</div>
+<form class="row g-2 mb-3">
+  <div class="col-md-3"><select name="tipo" class="form-select"><option value="">Todos los avisos</option>{% for k, v in TIPOS.items() %}<option value="{{ k }}" {{ 'selected' if f.tipo == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><select name="canal" class="form-select"><option value="">Todos los canales</option>{% for k, v in CANALES.items() %}<option value="{{ k }}" {{ 'selected' if f.canal == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><select name="estado" class="form-select"><option value="">Todos los estados</option>{% for e in ('enviado', 'simulado', 'omitido', 'error') %}<option {{ 'selected' if f.estado == e }}>{{ e }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><button class="btn btn-outline-primary">Filtrar</button></div>
+</form>
+<div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Socio</th><th>Operación</th><th>Aviso</th><th>Canal</th><th>Destino</th><th>Estado</th><th>Detalle</th></tr></thead>
+  <tbody>{% for n in pagina.items %}<tr><td class="small">{{ n.fecha|fecha }}</td><td>{% if n.socio %}<a href="{{ url_for('main.ficha', socio_id=n.socio_id) }}">{{ n.socio.nombre }}</a>{% endif %}</td><td class="small">{{ n.operacion.numero if n.operacion else '' }}</td>
+    <td class="small">{{ TIPOS.get(n.tipo, 'Prueba') }}</td><td>{{ CANALES.get(n.canal, n.canal) }}</td><td class="small">{{ n.destino or '' }}</td>
+    <td><span class="badge text-bg-{{ {'enviado': 'success', 'simulado': 'info', 'error': 'danger'}.get(n.estado, 'secondary') }}">{{ n.estado }}</span></td><td class="small">{{ n.detalle or '' }}</td></tr>
+  {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin avisos.</td></tr>{% endfor %}</tbody></table></div></div>
+{{ paginacion(pagina) }}
+{% endblock %}

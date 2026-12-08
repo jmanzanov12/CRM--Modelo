@@ -62,6 +62,7 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `CRM_HORA_RESPALDO` | Hora del respaldo diario (por defecto 02:00). |
 | `CRM_DIAS_RESPALDO` | Días que se conservan los respaldos (por defecto 30). |
 | `CRM_CARPETA_RESPALDOS` | Carpeta de respaldos (por defecto `instance/respaldos`). |
+| `CRM_SIN_MENSAJES` | `1` = no envía SMS ni WhatsApp de verdad (quedan como simulados). Para pruebas. |
 | `CRM_PG_DUMP` | Ruta de `pg_dump` si no está en el PATH (Windows: `C:\Program Files\PostgreSQL\16\bin\pg_dump.exe`). |
 
 ### Actualizaciones

@@ -34,7 +34,7 @@ CERO = Decimal("0")
 PESOS_ALERTA = {"abandono": (45, "Riesgo de abandono del juicio"), "gasto": (25, "Gasto judicial por pagar"),
                 "cuota_vencida": (40, "Acuerdo con cuota vencida"), "promesa": (30, "Promesa de pago incumplida"),
                 "accion": (20, "Acción pendiente para hoy o atrasada"), "plazo": (35, "Plazo o audiencia próxima"),
-                "cuota_por_vencer": (15, "Cuota por vencer"), "nueva": (15, "Caso nuevo sin gestión"),
+                "cuota_por_vencer": (15, "Cuota por vencer"), "pago_proximo": (10, "Pago próximo"), "nueva": (15, "Caso nuevo sin gestión"),
                 "sin_gestion": (10, "Sin gestión reciente")}
 
 

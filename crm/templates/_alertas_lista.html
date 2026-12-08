@@ -1,4 +1,4 @@
-{% set iconos = {'accion': 'calendar-check', 'promesa': 'cash-coin', 'cuota_vencida': 'exclamation-octagon', 'cuota_por_vencer': 'hourglass-split', 'nueva': 'inbox', 'sin_gestion': 'clock-history'} %}
+{% set iconos = {'accion': 'calendar-check', 'promesa': 'cash-coin', 'cuota_vencida': 'exclamation-octagon', 'cuota_por_vencer': 'hourglass-split', 'pago_proximo': 'calendar-event', 'nueva': 'inbox', 'sin_gestion': 'clock-history'} %}
 <div class="list-group list-group-flush">
 {% for a in alertas %}
   <a href="{{ a.url }}" class="list-group-item list-group-item-action d-flex gap-3 align-items-start">
