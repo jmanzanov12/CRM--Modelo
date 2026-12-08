@@ -16,18 +16,115 @@ CATALOGOS = {
         "Acepta acuerdo de pago", "No contesta", "Número equivocado o inexistente", "Mensaje con tercero",
         "Dirección no ubicada", "Socio fallecido", "Otro",
     ],
-    "estado_procesal": [
-        "Preparación de demanda", "Demanda presentada", "Demanda calificada", "Citación en curso",
-        "Citado", "Contestación / excepciones", "Audiencia única convocada", "Audiencia realizada",
-        "Sentencia", "Mandamiento de ejecución", "Embargo", "Avalúo", "Remate", "Adjudicación",
-        "Suspendido por acuerdo", "Terminado por pago", "Archivado",
-    ],
     "tipo_documento": [
         "Demanda", "Providencia / auto", "Razón de citación", "Sentencia", "Acuerdo de pago firmado",
         "Acta transaccional", "Comprobante de pago", "Pagaré", "Notificación", "Fotografía de visita",
         "Cédula", "Reclamo / resolución SEPS", "Otro",
     ],
 }
+
+
+# Estados procesales por tipo de proceso, según el COGEP (Código Orgánico General de Procesos).
+# (valor, tipo de proceso, base legal). "comun" = aparece en todas las causas; "Práctica" = no está en el
+# COGEP pero el juzgado lo exige en la práctica. Los usuarios y el administrador pueden agregar más.
+ETAPAS_COGEP = [
+    ("Preparación de demanda", "comun", "Práctica"),
+    ("Demanda presentada", "comun", "Arts. 142-143"),
+    ("Demanda por completar o aclarar", "comun", "Art. 146 (3 días para completar)"),
+    ("Demanda calificada / admitida", "comun", "Art. 146"),
+    ("Medidas cautelares / providencias preventivas ordenadas", "comun", "Art. 351 en ejecutivo; en otros procesos, según el juzgador"),
+    ("Copias para citar", "comun", "Práctica: el juzgado las pide para la citación"),
+    ("Citación en trámite", "comun", ""),
+    ("Citación por la prensa", "comun", ""),
+    ("Citado", "comun", ""),
+    ("Contestación a la demanda", "comun", "Art. 151"),
+    ("Sentencia", "comun", "Arts. 93-95"),
+    ("Apelación", "comun", ""),
+    ("Casación", "comun", "No procede en el procedimiento ejecutivo"),
+    ("Suspendido por acuerdo / transacción", "comun", ""),
+    ("Terminado por pago", "comun", ""),
+    ("Desistimiento", "comun", ""),
+    ("Abandono", "comun", ""),
+    ("Archivado", "comun", ""),
+    # Ejecutivo
+    ("Término para pagar u oponerse", "ejecutivo", "Art. 351"),
+    ("Sentencia sin audiencia por falta de oposición", "ejecutivo", "Art. 352"),
+    ("Oposición presentada (excepciones del art. 353)", "ejecutivo", "Arts. 351 y 353"),
+    ("Audiencia única convocada", "ejecutivo", "Art. 354 (dentro de 20 días)"),
+    ("Audiencia única realizada", "ejecutivo", "Art. 354"),
+    ("Apelación sin efecto suspensivo", "ejecutivo", "Art. 354"),
+    # Monitorio
+    ("Mandamiento de pago (requerimiento)", "monitorio", "Art. 358"),
+    ("Término de 15 días para pagar u oponerse", "monitorio", "Art. 358"),
+    ("Auto interlocutorio con fuerza de cosa juzgada (sin oposición)", "monitorio", "Art. 358"),
+    ("Oposición presentada", "monitorio", "Art. 359"),
+    ("Audiencia única convocada", "monitorio", "Art. 359"),
+    ("Audiencia única realizada", "monitorio", "Art. 359"),
+    ("Fórmula de pago acordada", "monitorio", "Art. 361"),
+    # Ordinario
+    ("Reconvención", "ordinario", "Art. 291"),
+    ("Audiencia preliminar convocada", "ordinario", "Art. 292 (entre 10 y 20 días)"),
+    ("Audiencia preliminar realizada", "ordinario", "Art. 294"),
+    ("Audiencia de juicio convocada", "ordinario", "Art. 297 (dentro de 30 días)"),
+    ("Audiencia de juicio realizada", "ordinario", "Art. 297"),
+    # Sumario
+    ("Audiencia única convocada", "sumario", ""),
+    ("Audiencia única realizada", "sumario", ""),
+    # Ejecución (sentencias, actas transaccionales, otros títulos de ejecución)
+    ("Solicitud de ejecución y perito liquidador", "ejecucion", "Arts. 363 y 371"),
+    ("Liquidación de capital e intereses", "ejecucion", "Art. 371"),
+    ("Mandamiento de ejecución notificado", "ejecucion", "Art. 372"),
+    ("Término de 5 días para pagar, oponerse o proponer fórmula de pago", "ejecucion", "Art. 372"),
+    ("Embargo ordenado", "ejecucion", "Art. 372"),
+    ("Embargo practicado", "ejecucion", "Arts. 389-390 (efectos del embargo)"),
+    ("Audiencia de ejecución", "ejecucion", "Art. 372"),
+    ("Avalúo pericial", "ejecucion", ""),
+    ("Señalamiento de remate", "ejecucion", ""),
+    ("Remate electrónico (presentación de posturas)", "ejecucion", "Arts. 398-401"),
+    ("Audiencia de calificación de posturas", "ejecucion", "Arts. 399 y 403"),
+    ("Adjudicación", "ejecucion", "Art. 402"),
+    ("Retasa / remate desierto", "ejecucion", ""),
+    ("Insolvencia / concurso de acreedores", "ejecucion", "Art. 392"),
+]
+
+
+ETAPAS_ANTERIORES = {
+    "Demanda calificada", "Citación en curso", "Contestación / excepciones", "Audiencia realizada",
+    "Mandamiento de ejecución", "Embargo", "Avalúo", "Remate", "Suspendido por acuerdo", "Audiencia única convocada",
+}
+
+
+def cargar_etapas_procesales():
+    """Agrega las etapas del COGEP que falten y clasifica las antiguas sin tipo como comunes.
+    No borra ni cambia las que agregaron los usuarios o el administrador."""
+    existentes = {(c.valor.lower(), c.categoria): c for c in Catalogo.query.filter_by(grupo="estado_procesal")}
+    for c in list(existentes.values()):
+        if c.categoria is None:
+            c.categoria = "comun"
+            existentes[(c.valor.lower(), "comun")] = c
+    orden = 0
+    for valor, categoria, nota in ETAPAS_COGEP:
+        orden += 1
+        c = existentes.get((valor.lower(), categoria))
+        if c is None and categoria != "comun" and (valor.lower(), "comun") in existentes \
+                and existentes[(valor.lower(), "comun")].creado_por_id is None:
+            c = existentes.pop((valor.lower(), "comun"))  # etapa antigua que ahora es de un proceso
+            c.categoria = categoria
+        if c is None:
+            c = Catalogo(grupo="estado_procesal", valor=valor, categoria=categoria)
+            db.session.add(c)
+            existentes[(valor.lower(), categoria)] = c
+        c.nota = c.nota or nota or None
+        if c.creado_por_id is None:
+            c.orden = orden
+    # Las etapas de la lista anterior (genérica) que ya no corresponden se desactivan una sola vez:
+    # siguen en el historial y el administrador puede volver a activarlas.
+    nombres = {v.lower() for v, _, _ in ETAPAS_COGEP}
+    for c in Catalogo.query.filter_by(grupo="estado_procesal", creado_por_id=None, nota=None):
+        if c.valor in ETAPAS_ANTERIORES and c.valor.lower() not in nombres:
+            c.activo = False
+            c.nota = "Lista anterior: reemplazada por las etapas del COGEP"
+    db.session.commit()
 
 
 def cargar_catalogos():
@@ -38,6 +135,7 @@ def cargar_catalogos():
             for i, v in enumerate(valores):
                 db.session.add(Catalogo(grupo=grupo, valor=v, orden=i))
     db.session.commit()
+    cargar_etapas_procesales()
     from .documentos import cargar_modelos_base
 
     cargar_modelos_base()
@@ -107,7 +205,7 @@ def _actividad_demo(filas_ext, filas_jud):
     tipos = CATALOGOS["gestion_prejudicial"][:6]
     resultados = ["Promesa de pago", "No contesta", "Contactado - sin compromiso", "Mensaje con tercero",
                   "Acepta acuerdo de pago", "Número equivocado o inexistente"]
-    etapas = CATALOGOS["estado_procesal"]
+    etapas = [e[0] for e in ETAPAS_COGEP if e[1] in ("comun", "ejecutivo")]
     for i, op in enumerate(Operacion.query.order_by(Operacion.id)):
         usuario = op.asignado_a
         if not usuario:
@@ -116,6 +214,7 @@ def _actividad_demo(filas_ext, filas_jud):
             cuando = datetime.combine(hoy() - timedelta(days=random.randint(0, 20)), datetime.min.time()) \
                 + timedelta(hours=random.randint(8, 17))
             if op.tipo_cartera == "judicial":
+                op.tipo_proceso = op.tipo_proceso or "ejecutivo"
                 registrar_gestion(op, usuario, categoria="judicial", tipo="Actuación procesal",
                                   estado_procesal=etapas[min(len(etapas) - 1, random.randint(1, 9))], fecha=cuando,
                                   observacion="Avance del proceso registrado por el abogado.")

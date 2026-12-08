@@ -12,7 +12,7 @@ from sqlalchemy import func, or_
 from . import exportar
 from .auth import puede_administrar_usuario, rol_requerido
 from .importer import Repartidor, asignar
-from .models import (CARTERA_POR_DEFECTO, GRUPOS_CATALOGO, RECIBE_CARTERA, ROLES, ApiKey, Auditoria, Catalogo,
+from .models import (CARTERA_POR_DEFECTO, CATEGORIAS_ETAPA, GRUPOS_CATALOGO, RECIBE_CARTERA, ROLES, ApiKey, Auditoria, Catalogo,
                      Operacion, User, db)
 from .utils import auditar, limpiar_texto, normalizar
 
@@ -198,7 +198,13 @@ def catalogos():
             grupo, valor = request.form.get("grupo"), (request.form.get("valor") or "").strip()
             if grupo in GRUPOS_CATALOGO and valor:
                 orden = (db.session.query(func.max(Catalogo.orden)).filter_by(grupo=grupo).scalar() or 0) + 1
-                db.session.add(Catalogo(grupo=grupo, valor=valor, orden=orden))
+                extra = {}
+                if grupo == "estado_procesal":
+                    cat = request.form.get("categoria")
+                    extra = dict(categoria=cat if cat in CATEGORIAS_ETAPA else "comun",
+                                 nota=(request.form.get("nota") or "").strip()[:200] or None,
+                                 creado_por_id=current_user.id)
+                db.session.add(Catalogo(grupo=grupo, valor=valor, orden=orden, **extra))
                 flash(f"'{valor}' agregado.", "success")
         elif accion == "alternar":
             c = db.get_or_404(Catalogo, request.form.get("id", type=int))
@@ -207,7 +213,8 @@ def catalogos():
         db.session.commit()
         return redirect(url_for("admin.catalogos", _anchor=request.form.get("grupo", "")))
     datos = {g: Catalogo.query.filter_by(grupo=g).order_by(Catalogo.orden).all() for g in GRUPOS_CATALOGO}
-    return render_template("admin/catalogos.html", datos=datos, grupos=GRUPOS_CATALOGO)
+    return render_template("admin/catalogos.html", datos=datos, grupos=GRUPOS_CATALOGO,
+                           CATEGORIAS_ETAPA=CATEGORIAS_ETAPA)
 
 
 # --------------------------------------------------------------------------

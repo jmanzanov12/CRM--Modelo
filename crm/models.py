@@ -145,6 +145,7 @@ class Operacion(db.Model):
     juzgado = db.Column(db.String(150))
     estado_procesal = db.Column(db.String(100))
     fecha_estado_procesal = db.Column(db.Date)
+    tipo_proceso = db.Column(db.String(20))  # ver TIPOS_PROCESO
     # Control de cartera
     estado = db.Column(db.String(15), default="activa", index=True)  # activa | retirada
     asignado_a_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
@@ -419,19 +420,55 @@ class Catalogo(db.Model):
     valor = db.Column(db.String(120), nullable=False)
     orden = db.Column(db.Integer, default=0)
     activo = db.Column(db.Boolean, default=True)
+    # Solo estados procesales: tipo de proceso al que pertenece (ver TIPOS_PROCESO) y base legal.
+    categoria = db.Column(db.String(30))
+    nota = db.Column(db.String(200))
+    # Quién la agregó desde la pantalla de gestión (vacío = lista de fábrica o del administrador).
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+
+    creado_por = db.relationship("User")
 
     @staticmethod
     def valores(grupo):
-        return [
-            c.valor
-            for c in Catalogo.query.filter_by(grupo=grupo, activo=True).order_by(Catalogo.orden, Catalogo.valor)
-        ]
+        vistos, res = set(), []
+        for c in Catalogo.query.filter_by(grupo=grupo, activo=True).order_by(Catalogo.orden, Catalogo.valor):
+            if c.valor not in vistos:
+                vistos.add(c.valor)
+                res.append(c.valor)
+        return res
+
+    @staticmethod
+    def etapas():
+        """Estados procesales activos, con su tipo de proceso, para el formulario de gestión judicial."""
+        return Catalogo.query.filter_by(grupo="estado_procesal", activo=True).order_by(Catalogo.orden, Catalogo.valor).all()
+
+
+TIPOS_PROCESO = {
+    "ejecutivo": "Ejecutivo (COGEP arts. 347-355)",
+    "monitorio": "Monitorio (COGEP arts. 356-361)",
+    "ordinario": "Ordinario (COGEP arts. 289-298)",
+    "sumario": "Sumario",
+    "ejecucion": "Ejecución de sentencias, actas y títulos (COGEP arts. 362 y ss.)",
+    "otro": "Otro",
+}
+CATEGORIAS_ETAPA = {"comun": "Todas las causas", **TIPOS_PROCESO}
+
+
+def tipo_proceso_de(texto):
+    """Reconoce el tipo de proceso escrito en el reporte del core o del abogado."""
+    t = (texto or "").lower()
+    for clave, palabra in (("ejecucion", "ejecuci"), ("ejecutivo", "ejecutiv"), ("monitorio", "monitor"),
+                           ("ordinario", "ordinar"), ("sumario", "sumari")):
+        if palabra in t:
+            return clave
+    return "otro" if t else None
 
 
 GRUPOS_CATALOGO = {
     "gestion_prejudicial": "Tipos de gestión prejudicial",
     "resultado": "Resultados de gestión",
-    "estado_procesal": "Estados procesales",
+    "estado_procesal": "Etapas procesales (por tipo de proceso)",
     "tipo_documento": "Tipos de documento",
 }
 

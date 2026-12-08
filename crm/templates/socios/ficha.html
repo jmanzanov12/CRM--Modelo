@@ -27,7 +27,7 @@
       <div class="text-muted">C.I. <strong class="text-body">{{ socio.cedula }}</strong>{% if socio.agencia %} · Agencia {{ socio.agencia }}{% endif %}</div>
       <div class="mt-2 d-flex flex-wrap gap-2">
         {% set juicios = activas|selectattr('tipo_cartera', 'equalto', 'judicial')|list %}
-        {% if juicios %}{% for j in juicios %}<span class="badge bg-danger-subtle text-danger-emphasis fs-6 fw-normal"><i class="bi bi-bank"></i> En juicio{% if j.numero_juicio %} {{ j.numero_juicio }}{% endif %} · Etapa: <strong>{{ j.estado_procesal or 'sin registrar' }}</strong></span>{% endfor %}
+        {% if juicios %}{% for j in juicios %}<span class="badge bg-danger-subtle text-danger-emphasis fs-6 fw-normal"><i class="bi bi-bank"></i> En juicio{% if j.numero_juicio %} {{ j.numero_juicio }}{% endif %}{% if j.tipo_proceso %} · {{ TIPOS_PROCESO.get(j.tipo_proceso, j.tipo_proceso).split(' (')[0] }}{% endif %} · Etapa: <strong>{{ j.estado_procesal or 'sin registrar' }}</strong></span>{% endfor %}
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-bank"></i> Sin juicio</span>{% endif %}
         {% if acuerdo_vigente %}<span class="badge bg-success-subtle text-success-emphasis fs-6 fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-file-earmark"></i> Sin acuerdo</span>{% endif %}
@@ -102,7 +102,7 @@
             <td>{{ mora(op.dias_mora) }}</td>
             <td class="small">{% if op.numero_juicio or op.estado_procesal %}
               <div><strong>{{ op.estado_procesal or 'Sin estado' }}</strong>{% if op.fecha_estado_procesal %} ({{ op.fecha_estado_procesal|fecha }}){% endif %}</div>
-              <div class="text-muted">{{ op.numero_juicio or '' }} {{ op.juzgado or '' }}</div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+              <div class="text-muted">{% if op.tipo_proceso %}{{ TIPOS_PROCESO.get(op.tipo_proceso, op.tipo_proceso).split(' (')[0] }} · {% endif %}{{ op.numero_juicio or '' }} {{ op.juzgado or '' }}</div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
             <td class="small">{{ op.asignado_a.nombre if op.asignado_a else 'Sin asignar' }}
               {% if op.asignado_a %}<div class="text-muted">{{ op.asignado_a.rol_nombre }} · desde {{ op.fecha_asignacion|fecha }}</div>{% endif %}
               {% if puede_reasignar and op.estado == 'activa' %}
@@ -244,8 +244,8 @@
             <label class="btn btn-outline-danger" for="catJud"><i class="bi bi-bank"></i> Judicial</label>
           </div>
           <div class="mb-2"><label class="form-label">Operación</label>
-            <select name="operacion_id" class="form-select" required>
-              {% for op in activas %}<option value="{{ op.id }}">{{ op.numero }} · {{ op.tipo_nombre }} · {{ op.saldo_total|dinero }}</option>{% endfor %}
+            <select name="operacion_id" class="form-select" required id="gOperacion">
+              {% for op in activas %}<option value="{{ op.id }}" data-proceso="{{ op.tipo_proceso or '' }}" data-etapa="{{ op.estado_procesal or '' }}">{{ op.numero }} · {{ op.tipo_nombre }} · {{ op.saldo_total|dinero }}</option>{% endfor %}
             </select></div>
           <div class="solo-pre">
             <div class="mb-2"><label class="form-label">Tipo de gestión</label>
@@ -253,9 +253,16 @@
                 {% for t in tipos_prejudicial %}<option>{{ t }}</option>{% endfor %}</select></div>
           </div>
           <div class="solo-jud">
+            <div class="mb-2"><label class="form-label">Tipo de proceso</label>
+              <select name="tipo_proceso" class="form-select" id="gProceso"><option value="">Seleccione…</option>
+                {% for k, v in TIPOS_PROCESO.items() %}<option value="{{ k }}" {{ 'selected' if activas[0].tipo_proceso == k }}>{{ v }}</option>{% endfor %}</select></div>
             <div class="mb-2"><label class="form-label">Estado procesal</label>
-              <select name="estado_procesal" class="form-select"><option value="">Seleccione…</option>
-                {% for e in estados_procesales %}<option {{ 'selected' if activas[0].estado_procesal == e }}>{{ e }}</option>{% endfor %}</select></div>
+              <select name="estado_procesal" class="form-select" id="gEtapa"><option value="">Seleccione…</option>
+                {% for e in etapas %}<option value="{{ e.valor }}" data-cat="{{ e.categoria or 'comun' }}" title="{{ e.nota or '' }}">{{ e.valor }}{% if e.nota %} · {{ e.nota }}{% endif %}</option>{% endfor %}
+                <option value="__nueva__">➕ Otra etapa (agregarla a la lista)…</option></select>
+              <div id="bloqueNuevaEtapa" style="display:none" class="mt-2">
+                <input name="nueva_etapa" class="form-control" placeholder="Ej.: Copias para citar" maxlength="120">
+                <div class="form-text">Queda en la lista para todos, dentro del tipo de proceso elegido. El administrador puede revisarla en Listas y catálogos.</div></div></div>
             <div class="row g-2 mb-2">
               <div class="col-6"><label class="form-label">N° juicio</label><input name="numero_juicio" class="form-control form-control-sm" placeholder="{{ activas[0].numero_juicio or '' }}"></div>
               <div class="col-6"><label class="form-label">Juzgado</label><input name="juzgado" class="form-control form-control-sm" placeholder="{{ activas[0].juzgado or '' }}"></div>
@@ -469,6 +476,30 @@ function actualizarCategoria() {
   document.querySelectorAll('.solo-pre').forEach(e => e.style.display = judicial ? 'none' : '');
 }
 document.querySelectorAll('input[name=categoria]').forEach(r => r.addEventListener('change', actualizarCategoria));
+// Etapas procesales: solo las comunes y las del tipo de proceso elegido
+function filtrarEtapas() {
+  const proc = document.getElementById('gProceso')?.value, sel = document.getElementById('gEtapa');
+  if (!sel) return;
+  sel.querySelectorAll('option[data-cat]').forEach(o => {
+    const ver = o.dataset.cat === 'comun' || !proc || o.dataset.cat === proc;
+    o.hidden = !ver; o.disabled = !ver;
+  });
+  if (sel.selectedOptions[0]?.disabled) sel.value = '';
+  document.getElementById('bloqueNuevaEtapa').style.display = sel.value === '__nueva__' ? '' : 'none';
+}
+function etapaDeLaOperacion() {
+  const o = document.getElementById('gOperacion')?.selectedOptions[0];
+  if (!o) return;
+  const p = document.getElementById('gProceso'); if (p) p.value = o.dataset.proceso || '';
+  filtrarEtapas();
+  const sel = document.getElementById('gEtapa');
+  const actual = [...sel.options].find(x => x.value === o.dataset.etapa && !x.disabled);
+  sel.value = actual ? actual.value : '';
+}
+document.getElementById('gProceso')?.addEventListener('change', filtrarEtapas);
+document.getElementById('gEtapa')?.addEventListener('change', filtrarEtapas);
+document.getElementById('gOperacion')?.addEventListener('change', etapaDeLaOperacion);
+etapaDeLaOperacion();
 actualizarCategoria();
 // Muestra monto/fecha de promesa cuando el resultado es una promesa de pago
 const res = document.getElementById('resultado');

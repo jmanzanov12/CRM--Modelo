@@ -8,12 +8,17 @@
 {% for grupo, nombre in grupos.items() %}
   <div class="col-lg-6" id="{{ grupo }}"><div class="card h-100"><div class="card-header">{{ nombre }}</div>
     <ul class="list-group list-group-flush">
-      {% for c in datos[grupo] %}<li class="list-group-item d-flex justify-content-between align-items-center py-1 {{ 'text-muted text-decoration-line-through' if not c.activo }}">{{ c.valor }}
+      {% for c in datos[grupo] %}<li class="list-group-item d-flex justify-content-between align-items-center py-1 {{ 'text-muted text-decoration-line-through' if not c.activo }}"><span>{{ c.valor }}
+          {% if grupo == 'estado_procesal' %}<span class="badge text-bg-light border">{{ CATEGORIAS_ETAPA.get(c.categoria or 'comun', c.categoria) }}</span>
+          {% if c.nota %}<small class="text-muted d-block">{{ c.nota }}</small>{% endif %}
+          {% if c.creado_por %}<small class="text-muted d-block">Agregada por {{ c.creado_por.nombre }}</small>{% endif %}{% endif %}</span>
         <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="alternar"><input type="hidden" name="id" value="{{ c.id }}"><input type="hidden" name="grupo" value="{{ grupo }}">
           <button class="btn btn-sm btn-link">{{ 'Desactivar' if c.activo else 'Activar' }}</button></form></li>{% endfor %}
     </ul>
     <div class="card-footer bg-white"><form method="post" class="d-flex gap-2">{{ csrf() }}<input type="hidden" name="accion" value="agregar"><input type="hidden" name="grupo" value="{{ grupo }}">
-      <input name="valor" class="form-control form-control-sm" placeholder="Nueva opción" required><button class="btn btn-sm btn-primary">Agregar</button></form></div>
+      <input name="valor" class="form-control form-control-sm" placeholder="{{ 'Nueva etapa (ej.: Copias para citar)' if grupo == 'estado_procesal' else 'Nueva opción' }}" required>
+      {% if grupo == 'estado_procesal' %}<select name="categoria" class="form-select form-select-sm" style="max-width:11rem">{% for k, v in CATEGORIAS_ETAPA.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+      <input name="nota" class="form-control form-control-sm" placeholder="Nota (artículo)" style="max-width:9rem">{% endif %}<button class="btn btn-sm btn-primary">Agregar</button></form></div>
   </div></div>
 {% endfor %}
 </div>

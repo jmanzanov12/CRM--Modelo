@@ -15,7 +15,7 @@ from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
 from .importer import RESULTADOS, CargaError, asignar, leer_excel, leer_plan_excel, procesar_carga
-from .models import (TIPOS_CARTERA, Acuerdo, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
+from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      HistorialAsignacion, Operacion, Pago, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
 from .reclamos import caso_reservado, exigir_no_reservado
@@ -147,7 +147,7 @@ def ficha(socio_id):
                      .order_by(Plantilla.tipo, Plantilla.nombre) if any(m.aplica_a(o.tipo_cartera) for o in operaciones)],
         alertas=alertas_de_socio(current_user, socio.id),
         tipos_prejudicial=Catalogo.valores("gestion_prejudicial"), resultados=Catalogo.valores("resultado"),
-        estados_procesales=Catalogo.valores("estado_procesal"), tipos_documento=Catalogo.valores("tipo_documento"),
+        etapas=Catalogo.etapas(), TIPOS_PROCESO=TIPOS_PROCESO, tipos_documento=Catalogo.valores("tipo_documento"),
         usuarios_asignables=_usuarios_asignables() if puede_reasignar(current_user) else [],
         puede_reasignar=puede_reasignar(current_user),
         ultima_gestion=gestiones.first(),
@@ -159,6 +159,24 @@ def _operacion_permitida(op_id):
     if not puede_ver_operacion(current_user, op):
         abort(403)
     return op
+
+
+def _agregar_etapa(nombre, categoria):
+    """Un usuario agrega una etapa procesal que no está en la lista (p. ej. «Copias para citar»)."""
+    nombre = " ".join((nombre or "").split())[:120]
+    if not nombre:
+        raise ValueError("Escriba el nombre de la nueva etapa procesal.")
+    existente = Catalogo.query.filter(Catalogo.grupo == "estado_procesal",
+                                      db.func.lower(Catalogo.valor) == nombre.lower()).first()
+    if existente:
+        existente.activo = True
+        nombre = existente.valor
+    else:
+        orden = (db.session.query(db.func.max(Catalogo.orden)).filter_by(grupo="estado_procesal").scalar() or 0) + 1
+        db.session.add(Catalogo(grupo="estado_procesal", valor=nombre, categoria=categoria, orden=orden,
+                                creado_por_id=current_user.id))
+        auditar("Etapa procesal agregada", f"{nombre} ({categoria})")
+    return nombre
 
 
 def _coordenada(valor, limite):
@@ -179,17 +197,24 @@ def nueva_gestion():
     categoria = request.form.get("categoria", "prejudicial")
     tipo = request.form.get("tipo") or ("Actuación procesal" if categoria == "judicial" else "")
     observacion = (request.form.get("observacion") or "").strip()
+    etapa = request.form.get("estado_procesal") or None
     try:
         if not tipo:
             raise ValueError("Seleccione el tipo de gestión.")
-        if categoria == "judicial" and not request.form.get("estado_procesal"):
+        if categoria == "judicial":
+            proceso = request.form.get("tipo_proceso")
+            if proceso in TIPOS_PROCESO:
+                op.tipo_proceso = proceso
+            if etapa == "__nueva__":
+                etapa = _agregar_etapa(request.form.get("nueva_etapa"), proceso if proceso in TIPOS_PROCESO else "comun")
+        if categoria == "judicial" and not etapa:
             raise ValueError("Seleccione el estado procesal.")
         if not observacion and not request.form.get("resultado") and categoria != "judicial":
             raise ValueError("Indique el resultado o una observación.")
         registrar_gestion(
             op, current_user, categoria=categoria, tipo=tipo,
             resultado=request.form.get("resultado") or None,
-            estado_procesal=request.form.get("estado_procesal") or None if categoria == "judicial" else None,
+            estado_procesal=etapa if categoria == "judicial" else None,
             contacto=(request.form.get("contacto") or "").strip() or None,
             observacion=observacion,
             monto_promesa=a_decimal(request.form.get("monto_promesa")),

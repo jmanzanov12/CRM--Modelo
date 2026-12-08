@@ -822,3 +822,62 @@ def test_logo_de_la_entidad(app):
     c.get("/salir")
     pagina = c.get("/ingresar").get_data(as_text=True)
     assert "/admin/logo" in pagina and c.get("/admin/logo").status_code == 200
+
+
+def test_etapas_procesales_por_proceso_y_agregadas_por_usuarios(app):
+    from crm.models import Catalogo
+    from crm.seed import cargar_etapas_procesales
+    with app.app_context():
+        etapas = {e.valor: e for e in Catalogo.etapas()}
+        assert etapas["Copias para citar"].categoria == "comun"
+        cats = {e.categoria for e in etapas.values()}
+        assert {"comun", "ejecutivo", "monitorio", "ordinario", "ejecucion"} <= cats
+        # Migración: una etapa vieja sin categoría pasa a "comun"; la carga es idempotente
+        db.session.add(Catalogo(grupo="estado_procesal", valor="Etapa antigua", orden=999))
+        db.session.commit()
+        total = Catalogo.query.filter_by(grupo="estado_procesal").count()
+        cargar_etapas_procesales()
+        cargar_etapas_procesales()
+        assert Catalogo.query.filter_by(grupo="estado_procesal").count() == total
+        assert Catalogo.query.filter_by(valor="Etapa antigua").one().categoria == "comun"
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPJ", "Matriz", 1400, 200, "Juicio monitorio")], tipo="judicial",
+          encabezado=("Cédula", "Nombre", "Número de operación", "Agencia", "Saldo total", "Días mora", "Tipo de proceso"))
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OPJ").one()
+        assert op.tipo_proceso == "monitorio"
+        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a.usuario
+
+    # El abogado agrega una etapa que no está en la lista desde la gestión
+    login(c, abogado)
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert 'data-cat="monitorio"' in html and "__nueva__" in html
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "tipo_proceso": "ejecutivo",
+                                   "estado_procesal": "__nueva__", "nueva_etapa": "  Oficio al  registrador ",
+                                   "observacion": "Se pidió oficio"})
+    with app.app_context():
+        nueva = Catalogo.query.filter_by(grupo="estado_procesal", valor="Oficio al registrador").one()
+        assert nueva.categoria == "ejecutivo" and nueva.creado_por.usuario == abogado
+        op = db.session.get(Operacion, op_id)
+        assert op.estado_procesal == "Oficio al registrador" and op.tipo_proceso == "ejecutivo"
+    # Repetirla (en otras mayúsculas) no la duplica
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "tipo_proceso": "ejecutivo",
+                                   "estado_procesal": "__nueva__", "nueva_etapa": "OFICIO AL REGISTRADOR"})
+    with app.app_context():
+        assert Catalogo.query.filter(db.func.lower(Catalogo.valor) == "oficio al registrador").count() == 1
+    # Sin nombre no se registra
+    r = c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial",
+                                       "estado_procesal": "__nueva__", "nueva_etapa": ""}, follow_redirects=True)
+    assert "nombre de la nueva etapa" in r.get_data(as_text=True)
+
+    # El administrador agrega una etapa con su tipo de proceso y nota
+    login(c, "admin")
+    c.post("/admin/catalogos", data={"accion": "agregar", "grupo": "estado_procesal", "valor": "Razón de no pago",
+                                     "categoria": "monitorio", "nota": "Práctica"})
+    with app.app_context():
+        e = Catalogo.query.filter_by(valor="Razón de no pago").one()
+        assert (e.categoria, e.nota, e.creado_por.usuario) == ("monitorio", "Práctica", "admin")
+    html = c.get("/admin/catalogos").get_data(as_text=True)
+    assert "Agregada por" in html and "Monitorio" in html

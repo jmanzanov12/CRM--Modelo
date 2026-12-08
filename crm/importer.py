@@ -27,7 +27,7 @@ from collections import defaultdict
 from openpyxl import load_workbook
 from sqlalchemy import func
 
-from .models import Carga, CargaDetalle, HistorialAsignacion, Operacion, Socio, User, db
+from .models import tipo_proceso_de, Carga, CargaDetalle, HistorialAsignacion, Operacion, Socio, User, db
 from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, limpiar_cedula, limpiar_texto, normalizar
 
 # Columna estándar -> nombres alternativos aceptados en el Excel del core.
@@ -58,12 +58,14 @@ COLUMNAS = {
     "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso"],
     "juzgado": ["juzgado", "unidad_judicial", "judicatura"],
     "estado_procesal": ["estado_procesal", "estado_juicio", "etapa_procesal"],
+    "tipo_proceso": ["tipo_proceso", "tipo_de_proceso", "procedimiento", "tipo_juicio", "tipo_de_juicio", "via"],
     "asignar_a": ["asignar_a", "responsable", "asignado_a", "usuario_asignado", "abogado", "gestor"],
 }
 OBLIGATORIAS = ("cedula", "nombre", "numero_operacion")
 CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total")
 CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo")
-CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal")
+CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal",
+                          "tipo_proceso")
 
 _ALIAS = {alias: canon for canon, alias_list in COLUMNAS.items() for alias in alias_list}
 
@@ -315,6 +317,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                 # saldos y mora siempre se actualizan con el core. Los acuerdos de pago no se tocan.
                 if op.origen == "manual" and campo in CAMPOS_OPERACION_TEXTO and getattr(op, campo):
                     continue
+                if campo == "tipo_proceso":
+                    valor = tipo_proceso_de(valor)
                 setattr(op, campo, valor)
         if resultado != "nuevo":
             op.saldo_anterior, op.dias_mora_anterior = saldo_previo, mora_previa
