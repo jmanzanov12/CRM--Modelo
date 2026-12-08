@@ -398,3 +398,49 @@ def _convertir(fila):
     if datos.get("saldo_total") is None and datos.get("saldo_capital") is not None:
         datos["saldo_total"] = datos["saldo_capital"]
     return datos
+
+
+# --------------------------------------------------------------------------
+# Plan de pagos desde Excel (para actas y acuerdos con cuotas variables)
+# --------------------------------------------------------------------------
+COLUMNAS_PLAN = {
+    "fecha": ["fecha", "fecha_pago", "fecha_de_pago", "vencimiento", "fecha_vencimiento", "fecha_cuota"],
+    "valor": ["valor", "monto", "cuota", "valor_cuota", "valor_a_pagar", "importe", "pago"],
+    "descripcion": ["descripcion", "concepto", "detalle", "tipo", "observacion"],
+}
+_ALIAS_PLAN = {a: c for c, lista in COLUMNAS_PLAN.items() for a in lista}
+
+
+def leer_plan_excel(archivo):
+    """Lee un Excel con columnas Fecha y Valor (y opcional Descripción). Devuelve [(fecha, valor, desc)]."""
+    try:
+        wb = load_workbook(archivo, read_only=True, data_only=True)
+    except Exception as exc:
+        raise ValueError(f"No se pudo leer el Excel del plan de pagos ({exc}).")
+    filas = list(wb.worksheets[0].iter_rows(values_only=True))
+    wb.close()
+    for idx, fila in enumerate(filas[:10]):
+        mapa = {i: _ALIAS_PLAN.get(normalizar(c)) for i, c in enumerate(fila or [])}
+        if "fecha" in mapa.values() and "valor" in mapa.values():
+            break
+    else:
+        raise ValueError("El Excel del plan debe tener las columnas 'Fecha' y 'Valor'.")
+    plan = []
+    for n, fila in enumerate(filas[idx + 1:], start=idx + 2):
+        d = {mapa[i]: v for i, v in enumerate(fila) if mapa.get(i)}
+        if all(v in (None, "") for v in d.values()):
+            continue
+        try:
+            fecha = a_fecha(d.get("fecha"))
+            valor = a_decimal(d.get("valor"))
+        except ValueError as exc:
+            raise ValueError(f"Fila {n} del plan: {exc}")
+        desc = limpiar_texto(d.get("descripcion")) or "Cuota"
+        if "abono" in desc.lower():
+            desc = "Abono extraordinario"
+        elif "entrada" in desc.lower() or "inicial" in desc.lower():
+            desc = "Entrada"
+        else:
+            desc = "Cuota"
+        plan.append((fecha, valor, desc))
+    return plan

@@ -49,8 +49,22 @@ class Config:
 
     ITEMS_POR_PAGINA = 50
 
+    # Correo para alertas (agenda diaria, acuerdos, reasignaciones).
+    MAIL_SERVER = os.environ.get("MAIL_SERVER")  # p. ej. smtp.office365.com o smtp.gmail.com
+    MAIL_PORT = int(os.environ.get("MAIL_PORT", "587"))
+    MAIL_USERNAME = os.environ.get("MAIL_USERNAME")
+    MAIL_PASSWORD = os.environ.get("MAIL_PASSWORD")
+    MAIL_USE_TLS = os.environ.get("MAIL_USE_TLS", "1") == "1"
+    MAIL_USE_SSL = os.environ.get("MAIL_USE_SSL", "0") == "1"
+    MAIL_FROM = os.environ.get("MAIL_FROM")
+    MAIL_SUPPRESS_SEND = False
+    HORA_CORREOS = os.environ.get("CRM_HORA_CORREOS", "07:00")
+    CORREO_COPIA = os.environ.get("CRM_CORREO_COPIA", "")
+    URL_PUBLICA = os.environ.get("CRM_URL_PUBLICA", "")
+
 
 class TestConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite://"
     WTF_CSRF_ENABLED = False
+    MAIL_SUPPRESS_SEND = True

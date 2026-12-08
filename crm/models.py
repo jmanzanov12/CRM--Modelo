@@ -289,7 +289,8 @@ class Acuerdo(db.Model):
     socio = db.relationship("Socio")
     usuario = db.relationship("User")
     cuotas = db.relationship(
-        "CuotaAcuerdo", back_populates="acuerdo", order_by="CuotaAcuerdo.numero", cascade="all, delete-orphan"
+        "CuotaAcuerdo", back_populates="acuerdo",
+        order_by="(CuotaAcuerdo.fecha_vencimiento, CuotaAcuerdo.numero)", cascade="all, delete-orphan"
     )
 
     @property
@@ -322,6 +323,7 @@ class CuotaAcuerdo(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     acuerdo_id = db.Column(db.Integer, db.ForeignKey("acuerdos.id"), index=True)
     numero = db.Column(db.Integer)  # 0 = cuota inicial
+    descripcion = db.Column(db.String(80))  # Cuota, Entrada, Abono extraordinario…
     fecha_vencimiento = db.Column(db.Date, index=True)
     monto = db.Column(db.Numeric(14, 2))
     monto_pagado = db.Column(db.Numeric(14, 2), default=0)
@@ -332,6 +334,16 @@ class CuotaAcuerdo(db.Model):
     @property
     def pagada(self):
         return (self.monto_pagado or 0) >= (self.monto or 0)
+
+    @property
+    def pendiente(self):
+        return max((self.monto or 0) - (self.monto_pagado or 0), 0)
+
+    @property
+    def nombre(self):
+        if self.descripcion:
+            return f"Cuota {self.numero}" if self.descripcion == "Cuota" else self.descripcion
+        return "Entrada" if self.numero == 0 else f"Cuota {self.numero}"
 
 
 class Pago(db.Model):
@@ -435,6 +447,23 @@ class Auditoria(db.Model):
     fecha = db.Column(db.DateTime, default=ahora, index=True)
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     accion = db.Column(db.String(60))
+    detalle = db.Column(db.String(500))
+
+    usuario = db.relationship("User")
+
+
+class EnvioCorreo(db.Model):
+    """Registro de cada correo de alerta (evita duplicados y permite revisar errores)."""
+
+    __tablename__ = "envios_correo"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    destinatario = db.Column(db.String(300))
+    asunto = db.Column(db.String(300))
+    tipo = db.Column(db.String(40))  # agenda_diaria | reasignacion | acuerdo | prueba
+    clave = db.Column(db.String(120), index=True)  # identifica el aviso para no repetirlo
+    estado = db.Column(db.String(20))  # enviado | error | sin_correo | no_configurado
     detalle = db.Column(db.String(500))
 
     usuario = db.relationship("User")

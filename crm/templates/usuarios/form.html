@@ -10,7 +10,7 @@
   <div class="col-md-4"><label class="form-label">Rol</label><select name="rol" class="form-select" id="rol">
     {% for k, v in roles.items() %}<option value="{{ k }}" {{ 'selected' if val('rol', 'oficial') == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-md-4"><label class="form-label">Agencia</label><input name="agencia" class="form-control" value="{{ current_user.agencia if current_user.rol == 'jefe_agencia' else val('agencia') }}" {{ 'readonly' if current_user.rol == 'jefe_agencia' }}></div>
-  <div class="col-md-4"><label class="form-label">Email</label><input name="email" type="email" class="form-control" value="{{ val('email') }}"></div>
+  <div class="col-md-4"><label class="form-label">Email (recibe las alertas)</label><input name="email" type="email" class="form-control" value="{{ val('email') }}"></div>
   <div class="col-md-4"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" value="{{ val('telefono') }}"></div>
   <div class="col-md-4"><label class="form-label">Recibe cartera en la asignación automática</label><select name="recibe_cartera" class="form-select" id="recibe">
     {% for k, v in RECIBE_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if val('recibe_cartera') == k }}>{{ v }}</option>{% endfor %}</select>

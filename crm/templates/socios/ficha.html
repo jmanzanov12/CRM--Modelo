@@ -140,10 +140,11 @@
             <table class="table table-sm tabla-compacta mt-2 mb-1">
               <thead><tr><th>Cuota</th><th>Vence</th><th class="text-end">Valor</th><th class="text-end">Pagado</th><th>Estado</th></tr></thead>
               <tbody>{% for c in a.cuotas %}
-                <tr><td>{{ 'Entrada' if c.numero == 0 else c.numero }}</td><td>{{ c.fecha_vencimiento|fecha }}</td><td class="text-end">{{ c.monto|dinero }}</td><td class="text-end">{{ c.monto_pagado|dinero }}</td>
+                <tr><td>{{ c.nombre }}</td><td>{{ c.fecha_vencimiento|fecha }}</td><td class="text-end">{{ c.monto|dinero }}</td><td class="text-end">{{ c.monto_pagado|dinero }}</td>
                   <td>{% if c.pagada %}<span class="badge bg-success">Pagada {{ c.fecha_pago|fecha }}</span>{% elif c.fecha_vencimiento < hoy() %}<span class="badge bg-danger">Vencida</span>{% else %}<span class="badge bg-light text-dark border">Pendiente</span>{% endif %}</td></tr>
               {% endfor %}</tbody>
             </table>
+            {% if a.estado in ('vigente', 'incumplido') %}<a class="btn btn-sm btn-outline-primary mb-2 no-imprimir" href="{{ url_for('main.editar_plan', acuerdo_id=a.id) }}"><i class="bi bi-calendar-week"></i> Modificar plan de pagos</a>{% endif %}
             {% if a.estado == 'vigente' %}
             <form method="post" action="{{ url_for('main.estado_acuerdo', acuerdo_id=a.id) }}" class="d-flex flex-wrap gap-2 no-imprimir">{{ csrf() }}
               <select name="estado" class="form-select form-select-sm w-auto"><option value="incumplido">Marcar incumplido</option><option value="cumplido">Marcar cumplido</option><option value="anulado">Anular</option></select>
@@ -239,7 +240,7 @@
 </div>
 
 {# ---------- Ventanas (modales) ---------- #}
-<div class="modal fade" id="modalAcuerdo" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+<div class="modal fade" id="modalAcuerdo" tabindex="-1"><div class="modal-dialog modal-xl"><div class="modal-content">
   <form method="post" action="{{ url_for('main.nuevo_acuerdo') }}" enctype="multipart/form-data">{{ csrf() }}
   <div class="modal-header"><h5 class="modal-title">Nuevo acuerdo de pago / acta transaccional</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
@@ -248,17 +249,29 @@
       <div class="col-md-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select"><option value="acuerdo">Acuerdo de pago</option><option value="acta">Acta transaccional</option></select></div>
       <div class="col-md-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" id="acOp">
         {% for op in activas %}<option value="{{ op.id }}" data-saldo="{{ op.saldo_total or 0 }}">{{ op.numero }} · saldo {{ op.saldo_total|dinero }}</option>{% endfor %}</select></div>
-      <div class="col-md-4"><label class="form-label">Monto total acordado</label><input name="monto_total" id="acMonto" type="number" step="0.01" min="0.01" class="form-control" required value="{{ activas[0].saldo_total or '' }}"></div>
-      <div class="col-md-4"><label class="form-label">Cuota inicial (entrada)</label><input name="cuota_inicial" id="acEntrada" type="number" step="0.01" min="0" class="form-control" value="0"></div>
-      <div class="col-md-4"><label class="form-label">N° de cuotas</label><input name="numero_cuotas" id="acCuotas" type="number" min="0" max="360" class="form-control" value="6"></div>
-      <div class="col-md-4"><label class="form-label">Fecha del acuerdo</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
-      <div class="col-md-4"><label class="form-label">Primera cuota</label><input name="fecha_primera_cuota" type="date" class="form-control"></div>
-      <div class="col-md-4"><label class="form-label">Frecuencia</label><select name="frecuencia_dias" class="form-select"><option value="30">Mensual</option><option value="15">Quincenal</option><option value="7">Semanal</option></select></div>
-      <div class="col-12"><div class="alert alert-info py-2 mb-0 small" id="acResumen"></div></div>
+      <div class="col-md-6"><label class="form-label">Fecha del acuerdo</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
+      <div class="col-md-6"><label class="form-label">Forma de pago</label>
+        <div class="btn-group w-100" role="group">
+          <input type="radio" class="btn-check" name="modo_plan" value="personalizado" id="mpPers" checked><label class="btn btn-outline-primary" for="mpPers">Plan de pagos libre</label>
+          <input type="radio" class="btn-check" name="modo_plan" value="iguales" id="mpIg"><label class="btn btn-outline-primary" for="mpIg">Cuotas iguales</label>
+        </div></div>
+      <div class="col-12" id="bloquePers">
+        <p class="small text-muted mb-2">Defina cada fecha y valor. Puede variar montos y agregar abonos extraordinarios (ej.: 500 los días 5, un abono de 2.000, luego 500).</p>
+        {% set plan_inicial = [] %}{% include "_plan_pagos.html" %}
+        <div class="mt-2"><label class="form-label">O cargue el plan desde Excel (columnas Fecha, Valor y opcional Concepto)</label><input type="file" name="plan_excel" accept=".xlsx" class="form-control form-control-sm"></div>
+      </div>
+      <div class="col-12" id="bloqueIguales" style="display:none"><div class="row g-3">
+        <div class="col-md-4"><label class="form-label">Monto total acordado</label><input name="monto_total" id="acMonto" type="number" step="0.01" min="0.01" class="form-control" value="{{ activas[0].saldo_total or '' }}"></div>
+        <div class="col-md-4"><label class="form-label">Cuota inicial (entrada)</label><input name="cuota_inicial" id="acEntrada" type="number" step="0.01" min="0" class="form-control" value="0"></div>
+        <div class="col-md-4"><label class="form-label">N° de cuotas</label><input name="numero_cuotas" id="acCuotas" type="number" min="0" max="360" class="form-control" value="6"></div>
+        <div class="col-md-6"><label class="form-label">Primera cuota</label><input name="fecha_primera_cuota" type="date" class="form-control"></div>
+        <div class="col-md-6"><label class="form-label">Frecuencia</label><select name="frecuencia_dias" class="form-select"><option value="30">Mensual</option><option value="15">Quincenal</option><option value="7">Semanal</option></select></div>
+        <div class="col-12"><div class="alert alert-info py-2 mb-0 small" id="acResumen"></div></div>
+      </div></div>
       <div class="col-12"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="2"></textarea></div>
       <div class="col-12"><label class="form-label">Documento firmado (opcional)</label><input type="file" name="archivo" class="form-control"></div>
     </div>
-    <p class="small text-muted mt-2 mb-0">Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
+    <p class="small text-muted mt-2 mb-0">El responsable del caso recibirá por correo un aviso antes de cada fecha de pago, el mismo día y si se vence. Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
     {% endif %}
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Guardar acuerdo</button></div>
@@ -320,7 +333,13 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
 <script>
+document.querySelectorAll('input[name=modo_plan]').forEach(r => r.addEventListener('change', () => {
+  const libre = document.getElementById('mpPers').checked;
+  document.getElementById('bloquePers').style.display = libre ? '' : 'none';
+  document.getElementById('bloqueIguales').style.display = libre ? 'none' : '';
+}));
 // Muestra campos según gestión prejudicial o judicial
 function actualizarCategoria() {
   const judicial = document.getElementById('catJud') && document.getElementById('catJud').checked;

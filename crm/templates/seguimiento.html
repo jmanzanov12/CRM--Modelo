@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "macros.html" import badge_tipo, mora %}
+{% block titulo %}Seguimiento de casos{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-clipboard-check"></i> Seguimiento de casos
+    <small class="text-muted fs-6">{{ 'toda la cartera' if current_user.ve_todo else ('agencia ' ~ current_user.agencia if current_user.rol == 'jefe_agencia' else 'mis casos') }}</small></h1>
+  <a class="btn btn-success" href="{{ url_for('seguimiento.exportar_lista', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar esta lista</a>
+</div>
+<ul class="nav nav-pills mb-3 flex-wrap gap-1">
+  {% for k, v in VISTAS.items() %}
+  {% set args = a.to_dict() %}{% set _ = args.update(vista=k, page=1) %}
+  <li class="nav-item"><a class="nav-link {{ 'active' if vista == k }}" href="{{ url_for('seguimiento.lista', **args) }}">{{ v }}
+    <span class="badge {{ 'bg-light text-dark' if vista == k else ('bg-danger' if k == 'vencidos' and conteos[k] else 'bg-secondary') }}">{{ conteos[k] }}</span></a></li>
+  {% endfor %}
+</ul>
+<form class="d-flex flex-wrap gap-2 mb-3"><input type="hidden" name="vista" value="{{ vista }}">
+  <input name="q" class="form-control form-control-sm w-auto" placeholder="Cédula, nombre u operación" value="{{ a.get('q', '') }}">
+  <select name="tipo" class="form-select form-select-sm w-auto"><option value="">Toda la cartera</option>{% for k, v in TIPOS_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if a.get('tipo') == k }}>{{ v }}</option>{% endfor %}</select>
+  {% if usuarios %}<select name="responsable" class="form-select form-select-sm w-auto"><option value="">Todos los responsables</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('responsable') == u.id|string }}>{{ u.nombre }}</option>{% endfor %}</select>{% endif %}
+  <button class="btn btn-sm btn-primary">Filtrar</button>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Socio</th><th>Operación</th><th class="text-end">Saldo</th><th>Acuerdo</th><th>Pagos vencidos</th><th>Próximo pago</th><th>Última gestión</th><th>Próxima acción</th>{% if usuarios %}<th>Responsable</th>{% endif %}</tr></thead>
+  <tbody>{% for c in filas %}{% set op = c.op %}
+    <tr>
+      <td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=c.socio.id) }}">{{ c.socio.nombre }}</a><div class="small text-muted">{{ c.socio.cedula }}{% if c.socio.celular %} · {{ c.socio.celular }}{% endif %}</div></td>
+      <td>{{ op.numero }} {{ badge_tipo(op.tipo_cartera) }}<div class="small">{{ mora(op.dias_mora) }}{% if op.estado_procesal %} <span class="text-muted">{{ op.estado_procesal }}</span>{% endif %}</div></td>
+      <td class="text-end">{{ op.saldo_total|dinero }}</td>
+      <td class="small">{% if c.acuerdo %}<span class="badge bg-success">{{ c.acuerdo.tipo_nombre }}</span><div>{{ c.acuerdo.total_pagado|dinero }} de {{ c.acuerdo.monto_total|dinero }}</div>{% else %}<span class="text-muted">Sin acuerdo</span>{% endif %}</td>
+      <td class="small">{% if c.vencidas %}<span class="text-danger fw-semibold">{{ c.vencidas|length }} · {{ c.monto_vencido|dinero }}</span><div class="text-muted">desde {{ c.vencidas[0].fecha_vencimiento|fecha }}</div>{% else %}—{% endif %}</td>
+      <td class="small">{% if c.proxima %}{{ c.proxima.fecha_vencimiento|fecha }}<div>{{ c.proxima.pendiente|dinero }} · {{ c.proxima.nombre }}</div>{% else %}—{% endif %}</td>
+      <td class="small">{% if c.ultima %}{{ c.ultima.fecha|fecha }}<div class="text-muted">{{ c.ultima.tipo }}{% if c.ultima.resultado %} · {{ c.ultima.resultado }}{% endif %}</div>{% endif %}
+        {% if c.sin_gestion %}<span class="badge bg-warning text-dark">{{ 'Nunca gestionado' if not c.ultima else c.dias_sin_gestion ~ ' días sin gestión' }}</span>{% endif %}</td>
+      <td class="small">{% if c.ultima and c.ultima.fecha_proxima_accion %}<span class="{{ 'text-danger fw-semibold' if c.ultima.fecha_proxima_accion <= hoy() }}">{{ c.ultima.fecha_proxima_accion|fecha }}</span><div class="text-muted">{{ c.ultima.proxima_accion or '' }}</div>{% else %}—{% endif %}</td>
+      {% if usuarios %}<td class="small">{{ op.asignado_a.nombre if op.asignado_a else 'Sin asignar' }}</td>{% endif %}
+    </tr>
+  {% else %}<tr><td colspan="9" class="text-center text-muted py-4"><i class="bi bi-check-circle text-success fs-4 d-block"></i>No hay casos en esta vista.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% if total_paginas > 1 %}
+<nav class="mt-3"><ul class="pagination pagination-sm justify-content-center">
+  {% for p in range(1, total_paginas + 1) %}<li class="page-item {{ 'active' if p == pagina }}"><a class="page-link" href="{{ url_pagina(p) }}">{{ p }}</a></li>{% endfor %}
+  <li class="page-item disabled"><span class="page-link">{{ total }} casos</span></li>
+</ul></nav>
+{% endif %}
+<p class="small text-muted mt-2">"Sin gestión reciente" = más de {{ dias_sin }} días sin registrar una gestión. Los responsables reciben cada mañana por correo su agenda con los pagos del día, los vencidos y los próximos.</p>
+{% endblock %}

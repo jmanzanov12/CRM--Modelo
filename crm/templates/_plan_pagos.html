@@ -1,0 +1,28 @@
+{# Editor reutilizable del plan de pagos. Variable opcional: plan_inicial = [[fecha_iso, valor, desc], ...] #}
+<div class="plan-pagos" data-inicial='{{ (plan_inicial or [])|tojson }}'>
+  <div class="row g-2 align-items-end mb-2 p-2 bg-light rounded">
+    <div class="col-12 small fw-semibold">Generar cuotas mensuales iguales (luego puede cambiar cualquier valor o fecha)</div>
+    <div class="col-3"><label class="form-label">Valor cuota</label><input type="number" step="0.01" min="0" class="form-control form-control-sm gen-valor" placeholder="500"></div>
+    <div class="col-2"><label class="form-label">N° cuotas</label><input type="number" min="1" max="360" class="form-control form-control-sm gen-cuotas" placeholder="12"></div>
+    <div class="col-2"><label class="form-label">Día de pago</label><input type="number" min="1" max="28" class="form-control form-control-sm gen-dia" placeholder="5"></div>
+    <div class="col-3"><label class="form-label">Desde (mes)</label><input type="month" class="form-control form-control-sm gen-desde"></div>
+    <div class="col-2"><button type="button" class="btn btn-sm btn-primary w-100 plan-generar">Generar</button></div>
+  </div>
+  <table class="table table-sm align-middle mb-1">
+    <thead><tr><th style="width:34%">Fecha de pago</th><th style="width:28%">Valor</th><th>Concepto</th><th></th></tr></thead>
+    <tbody class="plan-filas"></tbody>
+  </table>
+  <template class="plan-fila"><tr>
+    <td><input type="date" name="plan_fecha" class="form-control form-control-sm"></td>
+    <td><input type="number" step="0.01" min="0" name="plan_valor" class="form-control form-control-sm"></td>
+    <td><select name="plan_desc" class="form-select form-select-sm"><option>Cuota</option><option>Entrada</option><option>Abono extraordinario</option></select></td>
+    <td><button type="button" class="btn btn-sm btn-link text-danger plan-quitar" title="Quitar"><i class="bi bi-x-lg"></i></button></td>
+  </tr></template>
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    <button type="button" class="btn btn-sm btn-outline-primary plan-agregar"><i class="bi bi-plus"></i> Agregar cuota</button>
+    <button type="button" class="btn btn-sm btn-outline-success plan-abono"><i class="bi bi-plus"></i> Agregar abono extraordinario</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary plan-ordenar">Ordenar por fecha</button>
+    <button type="button" class="btn btn-sm btn-link text-danger plan-limpiar">Vaciar</button>
+    <span class="ms-auto fw-semibold plan-total"></span>
+  </div>
+</div>

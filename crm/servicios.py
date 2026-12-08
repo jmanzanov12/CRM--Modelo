@@ -22,8 +22,48 @@ def registrar_gestion(operacion, usuario, **datos):
     return gestion
 
 
+def normalizar_plan(plan):
+    """Valida un plan de pagos [(fecha, valor, descripción), ...] y lo ordena por fecha."""
+    limpio = []
+    for i, item in enumerate(plan, start=1):
+        fecha, valor = item[0], a_decimal(item[1])
+        descripcion = (item[2] if len(item) > 2 else None) or "Cuota"
+        if fecha is None and (valor is None or valor == 0):
+            continue  # fila vacía
+        if fecha is None:
+            raise ValueError(f"Falta la fecha en la fila {i} del plan de pagos.")
+        if valor is None or valor <= 0:
+            raise ValueError(f"El valor de la fila {i} del plan de pagos debe ser mayor que cero.")
+        limpio.append((fecha, valor, descripcion.strip()[:80]))
+    if not limpio:
+        raise ValueError("El plan de pagos no tiene cuotas.")
+    if len(limpio) > 500:
+        raise ValueError("El plan de pagos no puede tener más de 500 cuotas.")
+    return sorted(limpio, key=lambda x: x[0])
+
+
+def _numerar(acuerdo):
+    n = 0  # solo las cuotas normales se numeran; entradas y abonos extraordinarios quedan con 0
+    for c in sorted(acuerdo.cuotas, key=lambda c: (c.fecha_vencimiento, c.id or 0)):
+        if c.descripcion in ("Entrada", "Abono extraordinario") or (c.descripcion is None and c.numero == 0):
+            c.numero = 0
+        else:
+            n += 1
+            c.numero = n
+    acuerdo.cuotas.sort(key=lambda c: (c.fecha_vencimiento, c.numero))
+
+
 def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_cuotas, frecuencia_dias,
-                  fecha, fecha_primera_cuota, observacion=""):
+                  fecha, fecha_primera_cuota, observacion="", plan=None):
+    """Crea un acuerdo o acta. Con `plan` (lista de (fecha, valor, descripción)) las cuotas son libres:
+    pueden tener distinto valor y fechas, incluidos abonos extraordinarios."""
+    if plan:
+        plan = normalizar_plan(plan)
+        monto_total = sum(v for _, v, _ in plan)
+        cuota_inicial = sum((v for _, v, d in plan if d == "Entrada"), Decimal("0"))
+        numero_cuotas = sum(1 for _, _, d in plan if d != "Entrada")
+        fecha_primera_cuota = next((f for f, _, d in plan if d != "Entrada"), plan[0][0])
+        frecuencia_dias = frecuencia_dias or 30
     monto_total = a_decimal(monto_total)
     cuota_inicial = a_decimal(cuota_inicial) or Decimal("0")
     numero_cuotas = int(numero_cuotas or 0)
@@ -34,7 +74,7 @@ def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_c
         raise ValueError("La cuota inicial no puede ser negativa ni mayor que el total.")
     if numero_cuotas < 0 or numero_cuotas > 360:
         raise ValueError("El número de cuotas debe estar entre 0 y 360.")
-    if numero_cuotas == 0 and cuota_inicial != monto_total:
+    if not plan and numero_cuotas == 0 and cuota_inicial != monto_total:
         raise ValueError("Sin cuotas, la cuota inicial debe ser igual al total (pago único).")
     fecha = fecha or hoy()
     fecha_primera_cuota = fecha_primera_cuota or (fecha + timedelta(days=frecuencia_dias))
@@ -49,15 +89,21 @@ def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_c
         monto_total=monto_total, cuota_inicial=cuota_inicial, numero_cuotas=numero_cuotas,
         frecuencia_dias=frecuencia_dias, fecha_primera_cuota=fecha_primera_cuota, observacion=observacion,
     )
-    if cuota_inicial > 0:
-        acuerdo.cuotas.append(CuotaAcuerdo(numero=0, fecha_vencimiento=fecha, monto=cuota_inicial))
-    if numero_cuotas:
+    if plan:
+        for f, v, d in plan:
+            acuerdo.cuotas.append(CuotaAcuerdo(fecha_vencimiento=f, monto=v, descripcion=d))
+        _numerar(acuerdo)
+    elif cuota_inicial > 0:
+        acuerdo.cuotas.append(CuotaAcuerdo(numero=0, fecha_vencimiento=fecha, monto=cuota_inicial,
+                                           descripcion="Entrada"))
+    if numero_cuotas and not plan:
         resto = monto_total - cuota_inicial
         valor = (resto / numero_cuotas).quantize(Decimal("0.01"))
         for n in range(1, numero_cuotas + 1):
             monto = valor if n < numero_cuotas else resto - valor * (numero_cuotas - 1)
             acuerdo.cuotas.append(CuotaAcuerdo(
                 numero=n, fecha_vencimiento=fecha_primera_cuota + timedelta(days=frecuencia_dias * (n - 1)), monto=monto,
+                descripcion="Cuota",
             ))
     db.session.add(acuerdo)
     db.session.flush()
@@ -66,7 +112,8 @@ def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_c
         categoria="judicial" if operacion.tipo_cartera == "judicial" else "prejudicial",
         tipo="Registro de " + acuerdo.tipo_nombre.lower(), resultado="Acepta acuerdo de pago",
         observacion=f"{acuerdo.tipo_nombre} por {monto_total} en {numero_cuotas} cuota(s)"
-                    + (f" con entrada de {cuota_inicial}" if cuota_inicial else "") + ".",
+                    + (f" con entrada de {cuota_inicial}" if cuota_inicial else "")
+                    + (" (plan de pagos personalizado)" if plan else "") + ".",
     )
     auditar("acuerdo_creado", f"Acuerdo #{acuerdo.id} operación {operacion.numero} por {monto_total}", usuario)
     return acuerdo
@@ -102,3 +149,31 @@ def aplicar_pago(operacion, monto, fecha=None, referencia=None, origen="manual",
             acuerdo.estado = "cumplido"
     auditar("pago", f"Pago {monto} operación {operacion.numero} ({origen})", usuario)
     return pago
+
+
+def modificar_plan(acuerdo, plan, usuario, motivo=""):
+    """Reemplaza las cuotas aún no pagadas de un acuerdo por un nuevo plan. Las cuotas con pagos se conservan."""
+    plan = normalizar_plan(plan)
+    conservadas = [c for c in acuerdo.cuotas if (c.monto_pagado or 0) > 0]
+    for c in list(acuerdo.cuotas):
+        if c not in conservadas:
+            acuerdo.cuotas.remove(c)
+    # Una cuota pagada en parte se cierra por lo pagado; el saldo va en el nuevo plan.
+    for c in conservadas:
+        c.monto = c.monto_pagado
+    for f, v, d in plan:
+        acuerdo.cuotas.append(CuotaAcuerdo(fecha_vencimiento=f, monto=v, descripcion=d))
+    _numerar(acuerdo)
+    anterior = acuerdo.monto_total
+    acuerdo.monto_total = sum((c.monto or 0) for c in acuerdo.cuotas)
+    acuerdo.numero_cuotas = len(acuerdo.cuotas)
+    acuerdo.estado = "vigente"
+    registrar_gestion(
+        acuerdo.operacion, usuario,
+        categoria="judicial" if acuerdo.operacion.tipo_cartera == "judicial" else "prejudicial",
+        tipo="Modificación del plan de pagos", resultado="Acepta acuerdo de pago",
+        observacion=f"{acuerdo.tipo_nombre}: total {anterior} → {acuerdo.monto_total}, "
+                    f"{len(plan)} cuota(s) pendientes nuevas." + (f" Motivo: {motivo}" if motivo else ""),
+    )
+    auditar("plan_modificado", f"Acuerdo #{acuerdo.id}: {len(plan)} cuotas nuevas. {motivo}", usuario)
+    return acuerdo

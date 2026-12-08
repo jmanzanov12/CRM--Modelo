@@ -346,3 +346,115 @@ def test_tablero_e_historicos(app):
     login(c, "g2")
     assert c.get(f"/socio/{socio_id}/exportar").status_code == 403
     assert c.get("/tablero").status_code == 200
+
+
+def test_plan_de_pagos_libre_y_modificacion(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        op_id = Operacion.query.one().id
+    h = hoy()
+    plan = [(h + timedelta(days=5), "500", "Cuota"), (h + timedelta(days=35), "500", "Cuota"),
+            (h + timedelta(days=40), "2000", "Abono extraordinario"), (h + timedelta(days=65), "500", "Cuota")]
+    r = c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acta", "modo_plan": "personalizado",
+                                       "plan_fecha": [p[0].isoformat() for p in plan],
+                                       "plan_valor": [p[1] for p in plan], "plan_desc": [p[2] for p in plan]},
+               follow_redirects=True)
+    assert "pago(s) programado(s)" in r.get_data(as_text=True)
+    with app.app_context():
+        a = Acuerdo.query.one()
+        assert float(a.monto_total) == 3500 and [float(x.monto) for x in a.cuotas] == [500, 500, 2000, 500]
+        assert a.cuotas[2].descripcion == "Abono extraordinario" and a.tipo == "acta"
+        aid = a.id
+    c.post("/pago/nuevo", data={"operacion_id": op_id, "monto": "700"})  # 500 + 200 de la segunda
+    # Modificar: lo pendiente pasa a 2 cuotas de 1400
+    r = c.post(f"/acuerdo/{aid}/plan", data={"plan_fecha": [(h + timedelta(days=30)).isoformat(),
+                                                             (h + timedelta(days=60)).isoformat()],
+                                             "plan_valor": ["1400", "1400"], "plan_desc": ["Cuota", "Cuota"],
+                                             "motivo": "reprogramación"}, follow_redirects=True)
+    assert "Plan de pagos actualizado" in r.get_data(as_text=True)
+    with app.app_context():
+        a = db.session.get(Acuerdo, aid)
+        assert float(a.total_pagado) == 700 and float(a.monto_total) == 3500
+        assert sorted(float(x.monto) for x in a.cuotas) == [200, 500, 1400, 1400]
+    # Plan desde Excel
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Fecha de pago", "Valor a pagar", "Concepto"])
+    ws.append([h + timedelta(days=10), 300, "Cuota"])
+    ws.append([h + timedelta(days=20), 1000, "Abono"])
+    b = BytesIO()
+    wb.save(b)
+    b.seek(0)
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
+                                   "plan_excel": (b, "plan.xlsx")}, content_type="multipart/form-data")
+    with app.app_context():
+        a = Acuerdo.query.filter_by(estado="vigente").one()
+        assert float(a.monto_total) == 1300 and a.cuotas[1].descripcion == "Abono extraordinario"
+        assert db.session.get(Acuerdo, aid).estado == "anulado"
+    assert c.get(f"/acuerdo/{a.id}/plan").status_code == 200
+
+
+def test_alertas_por_correo_y_reasignacion(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 5000, 40)])
+    with app.app_context():
+        for u in User.query.all():
+            u.email = f"{u.usuario}@coop.test"
+        db.session.commit()
+        op = Operacion.query.one()
+        op_id = op.id
+        assert op.asignado_a.usuario == "g1"
+    h = hoy()
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
+                                   "plan_fecha": [h.isoformat(), (h - timedelta(days=3)).isoformat(),
+                                                  (h + timedelta(days=2)).isoformat()],
+                                   "plan_valor": ["500", "100", "500"], "plan_desc": ["Cuota"] * 3})
+    enviados = app.extensions["correos_enviados"]
+    assert enviados[-1]["para"] == ["g1@coop.test"]  # aviso del acuerdo registrado por el admin
+    with app.app_context():
+        from crm.correo import enviar_agenda_diaria
+        r = enviar_agenda_diaria()
+        assert r["enviados"] == 1
+        assert enviar_agenda_diaria()["enviados"] == 0  # no repite el mismo día
+    agenda = [e for e in enviados if e["asunto"].startswith("Agenda")][-1]
+    assert agenda["para"] == ["g1@coop.test"] and "1 pago(s) hoy, 1 vencido(s)" in agenda["asunto"]
+    assert any(e["para"] == ["admin@coop.test"] and e["asunto"].startswith("Resumen") for e in enviados)
+    # Reasignación: aviso al nuevo y la agenda pasa a él
+    with app.app_context():
+        g2 = User.query.filter_by(usuario="g2").one().id
+    c.post(f"/operacion/{op_id}/reasignar", data={"usuario_id": g2})
+    assert enviados[-1]["para"] == ["g2@coop.test"] and "asignados" in enviados[-1]["asunto"]
+    with app.app_context():
+        from crm.correo import pendientes_del_dia
+        assert g2 in pendientes_del_dia() and User.query.filter_by(usuario="g1").one().id not in pendientes_del_dia()
+    assert c.get("/admin/correos").status_code == 200
+    r = c.post("/admin/correos", data={"accion": "prueba"}, follow_redirects=True)
+    assert "Correo de prueba enviado" in r.get_data(as_text=True)
+
+
+def test_seguimiento(app):
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 5000, 40),
+              ("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 10)])
+    with app.app_context():
+        op_id = Operacion.query.filter_by(numero="OP1").one().id
+    h = hoy()
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
+                                   "plan_fecha": [(h - timedelta(days=2)).isoformat(), (h + timedelta(days=3)).isoformat()],
+                                   "plan_valor": ["100", "200"], "plan_desc": ["Cuota", "Cuota"]})
+    html = c.get("/seguimiento?vista=vencidos").get_data(as_text=True)
+    assert "PEREZ JUAN" in html and "LOPEZ ANA" not in html
+    assert "PEREZ JUAN" in c.get("/seguimiento?vista=proximos").get_data(as_text=True)
+    html = c.get("/seguimiento?vista=sin_acuerdo").get_data(as_text=True)
+    assert "LOPEZ ANA" in html and "PEREZ JUAN" not in html
+    for v in ("acuerdos", "sin_gestion", "todos"):
+        assert c.get(f"/seguimiento?vista={v}").status_code == 200
+    r = c.get("/seguimiento/exportar?vista=vencidos")
+    assert load_workbook(BytesIO(r.data)).active["B2"].value == "PEREZ JUAN"
+    login(c, "g2")  # solo ve lo suyo (OP2)
+    html = c.get("/seguimiento?vista=todos").get_data(as_text=True)
+    assert "LOPEZ ANA" in html and "PEREZ JUAN" not in html

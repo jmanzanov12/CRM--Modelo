@@ -16,7 +16,9 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Asignación automática** y equilibrada en cada carga. Respeta al responsable anterior, mantiene un solo responsable por socio y los oficiales solo reciben de su agencia. Permite reasignar a mano o en lote. | Automático; *Cartera* para reasignar |
 | **Ficha del socio en una sola pantalla**: datos de contacto, acuerdo vigente (en verde, o en rojo si tiene cuotas vencidas), operaciones, historial completo, acuerdos, documentos y el formulario para registrar la gestión. | Buscador superior |
 | **Gestiones prejudiciales** (llamadas, WhatsApp, visitas…) con resultado, promesa de pago y próxima acción. **Gestiones judiciales** con estado procesal, número de juicio y juzgado. No se pueden borrar. | Ficha del socio |
-| **Acuerdos de pago y actas transaccionales** con tabla de cuotas automática; los pagos se aplican a las cuotas solos. | Ficha del socio, menú *Acuerdos* |
+| **Acuerdos de pago y actas transaccionales** con **plan de pagos libre**: fechas y valores distintos por cuota (ej. 500 cada día 5, un abono extraordinario de 2.000 y luego 500 otra vez), generador de cuotas iguales, carga del plan desde Excel y opción *Modificar plan de pagos*. Los pagos se aplican a las cuotas solos. | Ficha del socio, menú *Acuerdos* |
+| **Alertas por correo**: cada mañana el responsable actual de cada caso recibe su agenda (cuotas de hoy, vencidas y próximas, promesas y acciones). El administrador recibe el resumen de toda la cartera. También se avisa al crear o modificar un acuerdo en un caso ajeno y al reasignar casos. | *Alertas por correo* (administración) |
+| **Seguimiento de casos**: vistas de acuerdos con pagos vencidos, pagos de los próximos 7 días, acuerdos vigentes, casos sin gestión reciente y sin acuerdo. Cada usuario ve lo suyo y el administrador toda la cartera. Exportable. | Menú *Seguimiento* |
 | **Alertas**: próximas acciones, promesas incumplidas, cuotas vencidas o por vencer, nuevas asignaciones y operaciones sin gestión. | Menú *Alertas* e *Inicio* |
 | **Documentos** (demandas, actas, comprobantes, fotos) por socio u operación. | Ficha del socio |
 | **Exportar a Excel**: cartera, gestiones, acuerdos, cuotas y resultado de cada carga, respetando los filtros. | Botón verde en cada lista |
@@ -66,6 +68,15 @@ Si olvida la clave del administrador: `flask --app app crear-admin` genera una n
 3. Cada usuario entra y ve **su cartera y sus alertas**. Busca al socio, registra la gestión
    en la misma pantalla y, si corresponde, registra el acuerdo o el acta.
 4. Supervisores y administración exportan a Excel lo que necesiten.
+
+## Configurar los correos de alerta
+
+1. En el archivo `.env` complete `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`,
+   `MAIL_FROM` y `MAIL_USE_TLS` (vea `.env.ejemplo`). Sirve Office 365, Gmail o el correo de la cooperativa.
+2. Registre el email de cada usuario en *Usuarios*: las alertas van al correo del responsable asignado.
+3. La hora del envío diario se define con `CRM_HORA_CORREOS` (por defecto 07:00). También se puede
+   enviar a mano desde *Alertas por correo* o con `flask --app app enviar-alertas`.
+4. Si actualiza desde una versión anterior, ejecute una vez `flask --app app actualizar-db`.
 
 ## Publicarlo para todos los usuarios
 

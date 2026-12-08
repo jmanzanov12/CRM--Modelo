@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, paginacion %}
+{% block titulo %}Alertas por correo{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-3"><i class="bi bi-envelope"></i> Alertas por correo</h1>
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-body">
+    {% if configurado %}<div class="alert alert-success py-2"><i class="bi bi-check-circle"></i> Correo configurado: {{ servidor }}</div>
+    {% else %}<div class="alert alert-warning py-2"><i class="bi bi-exclamation-triangle"></i> El correo aún no está configurado. Agregue MAIL_SERVER, MAIL_USERNAME y MAIL_PASSWORD en el archivo <code>.env</code> (vea <code>.env.ejemplo</code>) y reinicie el CRM. Mientras tanto los avisos quedan registrados abajo.</div>{% endif %}
+    <p class="small mb-2">Cada día a las <strong>{{ hora }}</strong> cada responsable recibe su agenda: pagos de acuerdos y actas que vencen hoy, vencidos y próximos ({{ dias_aviso }} días antes), promesas del día y acciones pendientes. El administrador recibe el resumen de toda la cartera. Si un caso se reasigna, las alertas pasan al nuevo responsable.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="prueba"><button class="btn btn-outline-primary btn-sm">Enviarme un correo de prueba</button></form>
+      <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="agenda"><button class="btn btn-primary btn-sm" data-confirmar="¿Enviar ahora la agenda de hoy a todos los responsables?">Enviar la agenda de hoy ahora</button></form>
+    </div>
+  </div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Usuarios sin correo (no reciben alertas)</div>
+    <ul class="list-group list-group-flush small">{% for u in sin_correo %}<li class="list-group-item d-flex justify-content-between"><span>{{ u.nombre }} · {{ u.rol_nombre }}</span><a href="{{ url_for('admin.usuario', user_id=u.id) }}">Agregar correo</a></li>{% else %}<li class="list-group-item text-muted">Todos los usuarios con cartera tienen correo.</li>{% endfor %}</ul>
+  </div></div>
+</div>
+<div class="card"><div class="card-header">Últimos envíos</div><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Para</th><th>Asunto</th><th>Tipo</th><th>Estado</th></tr></thead>
+  <tbody>{% for e in pagina.items %}
+    <tr><td class="small text-nowrap">{{ e.fecha|fecha }}</td><td class="small">{{ e.destinatario or (e.usuario.nombre if e.usuario else '') }}</td><td class="small">{{ e.asunto }}</td><td class="small">{{ e.tipo|replace('_', ' ') }}</td>
+      <td class="small">{% set col = {'enviado': 'success', 'error': 'danger', 'sin_correo': 'warning', 'no_configurado': 'secondary'} %}<span class="badge bg-{{ col.get(e.estado, 'secondary') }}">{{ (e.estado or '')|replace('_', ' ') }}</span>{% if e.detalle %}<div class="text-muted">{{ e.detalle }}</div>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Aún no hay envíos.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{{ paginacion(pagina) }}
+{% endblock %}

@@ -39,6 +39,7 @@ def create_app(config_class=Config):
     from .views import bp as main_bp
     from .admin import bp as admin_bp
     from .tablero import bp as tablero_bp
+    from .seguimiento import bp as seguimiento_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
@@ -46,6 +47,7 @@ def create_app(config_class=Config):
     app.register_blueprint(admin_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(tablero_bp)
+    app.register_blueprint(seguimiento_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
@@ -148,6 +150,14 @@ def registrar_comandos(app):
         """Carga usuarios y cartera de ejemplo para probar el sistema."""
         cargar_catalogos()
         click.echo(cargar_demo())
+
+    @app.cli.command("enviar-alertas")
+    @click.option("--forzar", is_flag=True, help="Reenvía aunque ya se haya enviado hoy.")
+    def enviar_alertas(forzar):
+        """Envía por correo la agenda de cobranza del día (útil para programarlo en el servidor)."""
+        from .correo import enviar_agenda_diaria
+
+        click.echo(enviar_agenda_diaria(forzar=forzar))
 
     @app.cli.command("actualizar-db")
     def actualizar_db():

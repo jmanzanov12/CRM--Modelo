@@ -73,7 +73,7 @@ def calcular_alertas(usuario):
         alertas.append(_alerta(
             "cuota_vencida" if vencida else "cuota_por_vencer", "danger" if vencida else "info",
             "Cuota vencida" if vencida else "Cuota por vencer",
-            f"{c.acuerdo.tipo_nombre}: cuota {c.numero or 'inicial'} de "
+            f"{c.acuerdo.tipo_nombre}: {c.nombre.lower()} de "
             f"{current_app.jinja_env.filters['dinero'](c.monto)}",
             c.fecha_vencimiento, c.acuerdo.socio, c.acuerdo.operacion,
         ))

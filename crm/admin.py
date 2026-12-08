@@ -235,3 +235,38 @@ def integracion():
 def bitacora():
     pagina = (Auditoria.query.order_by(Auditoria.fecha.desc())).paginate(per_page=100, error_out=False)
     return render_template("admin/bitacora.html", pagina=pagina)
+
+
+# --------------------------------------------------------------------------
+# Alertas por correo
+# --------------------------------------------------------------------------
+@bp.route("/correos", methods=["GET", "POST"])
+@rol_requerido("admin")
+def correos():
+    from flask import current_app
+
+    from .correo import correo_configurado, enviar, enviar_agenda_diaria
+    from .models import EnvioCorreo
+
+    if request.method == "POST":
+        if request.form.get("accion") == "prueba":
+            reg = enviar(current_user.email, "Prueba de correo del CRM de Cobranza",
+                         "<p>Si recibe este mensaje, las alertas por correo funcionan.</p>", "prueba",
+                         usuario=current_user)
+            db.session.commit()
+            mensajes = {"enviado": ("Correo de prueba enviado a " + (current_user.email or ""), "success"),
+                        "sin_correo": ("Su usuario no tiene correo. Agréguelo en Usuarios.", "warning"),
+                        "no_configurado": ("El correo no está configurado todavía (archivo .env).", "warning")}
+            flash(*mensajes.get(reg.estado, (f"No se pudo enviar: {reg.detalle}", "danger")))
+        elif request.form.get("accion") == "agenda":
+            r = enviar_agenda_diaria(forzar=True)
+            flash(f"Agenda enviada: {r['enviados']} correo(s) enviados, {r['errores']} con error, "
+                  f"{r['sin_correo']} usuario(s) sin correo.", "success")
+        return redirect(url_for("admin.correos"))
+    pagina = EnvioCorreo.query.filter(EnvioCorreo.tipo != "corrida").order_by(EnvioCorreo.fecha.desc()) \
+        .paginate(per_page=100, error_out=False)
+    sin_correo = User.query.filter(User.activo.is_(True), or_(User.email.is_(None), User.email == ""),
+                                   or_(User.recibe_cartera != "ninguna", User.rol == "admin")).order_by(User.nombre).all()
+    return render_template("admin/correos.html", pagina=pagina, configurado=correo_configurado(),
+                           servidor=current_app.config.get("MAIL_SERVER"), hora=current_app.config["HORA_CORREOS"],
+                           dias_aviso=current_app.config["DIAS_AVISO_CUOTA"], sin_correo=sin_correo)

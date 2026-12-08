@@ -14,10 +14,11 @@ from . import exportar
 from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
-from .importer import RESULTADOS, CargaError, asignar, leer_excel, procesar_carga
+from .importer import RESULTADOS, CargaError, asignar, leer_excel, leer_plan_excel, procesar_carga
 from .models import (TIPOS_CARTERA, Acuerdo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      HistorialAsignacion, Operacion, Pago, Socio, User, db)
-from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, registrar_gestion
+from .correo import notificar_acuerdo, notificar_reasignacion
+from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, modificar_plan, registrar_gestion
 from .utils import a_decimal, a_fecha, ahora, auditar, hoy, limpiar_cedula
 
 bp = Blueprint("main", __name__)
@@ -231,8 +232,9 @@ def actualizar_datos(socio_id):
 def nuevo_acuerdo():
     op = _operacion_permitida(request.form.get("operacion_id", type=int))
     try:
+        plan = _plan_del_formulario() if request.form.get("modo_plan") == "personalizado" else None
         acuerdo = crear_acuerdo(
-            op, current_user, tipo=request.form.get("tipo", "acuerdo"),
+            op, current_user, plan=plan, tipo=request.form.get("tipo", "acuerdo"),
             monto_total=request.form.get("monto_total"), cuota_inicial=request.form.get("cuota_inicial"),
             numero_cuotas=request.form.get("numero_cuotas", 1), frecuencia_dias=request.form.get("frecuencia_dias", 30),
             fecha=a_fecha(request.form.get("fecha")), fecha_primera_cuota=a_fecha(request.form.get("fecha_primera_cuota")),
@@ -242,12 +244,57 @@ def nuevo_acuerdo():
         if archivo and archivo.filename:
             _guardar_documento(archivo, op.socio_id, op.id, acuerdo.tipo_nombre, f"{acuerdo.tipo_nombre} firmado",
                                acuerdo_id=acuerdo.id)
+        notificar_acuerdo(acuerdo, current_user)
         db.session.commit()
-        flash(f"{acuerdo.tipo_nombre} registrado con {len(acuerdo.cuotas)} cuota(s).", "success")
+        flash(f"{acuerdo.tipo_nombre} registrado con {len(acuerdo.cuotas)} pago(s) programado(s). "
+              "El responsable recibirá alertas por correo en cada fecha de pago.", "success")
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
     return redirect(url_for("main.ficha", socio_id=op.socio_id) + "#acuerdos")
+
+
+def _plan_del_formulario():
+    """Plan de pagos desde el Excel adjunto o desde la tabla editable del formulario."""
+    archivo = request.files.get("plan_excel")
+    if archivo and archivo.filename:
+        return leer_plan_excel(archivo)
+    fechas = request.form.getlist("plan_fecha")
+    valores = request.form.getlist("plan_valor")
+    descs = request.form.getlist("plan_desc")
+    plan = []
+    for i, f in enumerate(fechas):
+        plan.append((a_fecha(f), valores[i] if i < len(valores) else None, descs[i] if i < len(descs) else "Cuota"))
+    return plan
+
+
+@bp.route("/acuerdo/<int:acuerdo_id>/plan", methods=["GET", "POST"])
+@login_required
+def editar_plan(acuerdo_id):
+    """Cambia fechas y valores de las cuotas pendientes (p. ej. un abono extra o una cuota distinta)."""
+    acuerdo = db.get_or_404(Acuerdo, acuerdo_id)
+    _operacion_permitida(acuerdo.operacion_id)
+    if acuerdo.estado not in ("vigente", "incumplido"):
+        flash("Solo se puede modificar el plan de acuerdos vigentes o incumplidos.", "warning")
+        return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
+    if request.method == "POST":
+        try:
+            modificar_plan(acuerdo, _plan_del_formulario(), current_user, request.form.get("motivo", "").strip())
+            notificar_acuerdo(acuerdo, current_user, modificado=True)
+            db.session.commit()
+            flash("Plan de pagos actualizado.", "success")
+            return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    pendientes = [[c.fecha_vencimiento.isoformat(), float(c.pendiente), c.descripcion or "Cuota"]
+                  for c in acuerdo.cuotas if (c.monto_pagado or 0) == 0]
+    parciales = [c for c in acuerdo.cuotas if 0 < (c.monto_pagado or 0) < (c.monto or 0)]
+    for c in parciales:  # el saldo de una cuota pagada en parte pasa al nuevo plan
+        pendientes.append([c.fecha_vencimiento.isoformat(), float(c.pendiente), c.descripcion or "Cuota"])
+    pendientes.sort()
+    return render_template("acuerdos/plan.html", acuerdo=acuerdo, plan_inicial=pendientes,
+                           pagadas=[c for c in acuerdo.cuotas if (c.monto_pagado or 0) > 0])
 
 
 @bp.route("/acuerdo/<int:acuerdo_id>/estado", methods=["POST"])
@@ -292,6 +339,7 @@ def reasignar(op_id):
     asignar(op, nuevo.id, motivo, current_user)
     auditar("reasignacion", f"Operación {op.numero} -> {nuevo.usuario}. {motivo}")
     db.session.commit()
+    notificar_reasignacion(nuevo, [op], current_user)
     flash(f"Operación {op.numero} asignada a {nuevo.nombre}.", "success")
     return redirect(request.referrer or url_for("main.ficha", socio_id=op.socio_id))
 
@@ -301,10 +349,12 @@ def reasignar(op_id):
 def reasignar_lote():
     nuevo = db.get_or_404(User, request.form.get("usuario_id", type=int))
     ids = request.form.getlist("ids", type=int)
-    for op in Operacion.query.filter(Operacion.id.in_(ids)):
+    ops = Operacion.query.filter(Operacion.id.in_(ids)).all()
+    for op in ops:
         asignar(op, nuevo.id, "Reasignación en lote", current_user)
     auditar("reasignacion_lote", f"{len(ids)} operaciones -> {nuevo.usuario}")
     db.session.commit()
+    notificar_reasignacion(nuevo, ops, current_user)
     flash(f"{len(ids)} operación(es) asignadas a {nuevo.nombre}.", "success")
     return redirect(request.referrer or url_for("main.cartera"))
 
