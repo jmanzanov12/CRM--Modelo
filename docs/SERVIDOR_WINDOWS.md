@@ -98,7 +98,7 @@ Copie `WinSW-x64.exe` como `C:\crm\crm-servicio.exe` y cree al lado `C:\crm\crm-
 ```xml
 <service>
   <id>crm-cobranza</id>
-  <name>CRM de Cobranza</name>
+  <name>ManzCore 360</name>
   <description>CRM de cobranza</description>
   <executable>C:\crm\.venv\Scripts\python.exe</executable>
   <arguments>app.py</arguments>

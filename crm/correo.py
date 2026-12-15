@@ -99,7 +99,7 @@ def _plantilla(titulo, intro, secciones):
             partes.append(f"<tr style='background:{fondo}'>" + "".join(
                 f"<td style='padding:6px;border-bottom:1px solid #e5e5e5'>{c}</td>" for c in fila) + "</tr>")
         partes.append("</table>")
-    partes.append(f"<p style='color:#888;font-size:12px;margin-top:24px'>CRM de Cobranza · "
+    partes.append(f"<p style='color:#888;font-size:12px;margin-top:24px'>{escape(current_app.config.get('MARCA', 'ManzCore 360'))} · "
                   f"{escape(current_app.config.get('NOMBRE_INSTITUCION', ''))}. "
                   "Este aviso se envía automáticamente.</p></div>")
     return "".join(partes)

@@ -165,7 +165,7 @@ PLANTILLA = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <title>Consola del creador</title><link href="/static/vendor/bootstrap.min.css" rel="stylesheet">
 <link href="/static/vendor/bootstrap-icons.min.css" rel="stylesheet"></head>
 <body style="background:#f3f5f8">
-<nav class="navbar" style="background:#0e1b2e;border-bottom:3px solid #c9973f"><div class="container">
+<nav class="navbar" style="background:#1b2a41;border-bottom:3px solid #8a9bb0"><div class="container">
 <span class="navbar-brand text-white"><img src="/static/iconos/logo-abogado.png" alt="" style="height:34px"> Consola del creador</span>
 {% if vista == 'inicio' %}<form method="post" action="salir"><input type="hidden" name="_csrf" value="{{ csrf }}">
 <button class="btn btn-sm btn-outline-light">Salir</button></form>{% endif %}</div></nav>

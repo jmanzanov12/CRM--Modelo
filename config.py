@@ -58,6 +58,9 @@ class Config:
     TIMEZONE = os.environ.get("CRM_TIMEZONE", "America/Guayaquil")
     MONEDA = os.environ.get("CRM_MONEDA", "$")
     NOMBRE_INSTITUCION = os.environ.get("CRM_INSTITUCION", "Cooperativa")
+    # Marca del producto y firma propietaria: siempre visibles, aunque cada cliente ponga su logo y colores.
+    MARCA = os.environ.get("CRM_MARCA", "ManzCore 360")
+    FIRMA = os.environ.get("CRM_FIRMA", "Ab. José Alberto Manzano Villena")
 
     # Reglas de alertas.
     DIAS_SIN_GESTION = int(os.environ.get("CRM_DIAS_SIN_GESTION", "8"))

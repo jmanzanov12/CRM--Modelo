@@ -3,11 +3,11 @@
 {% block publico %}
 <div class="login-fondo d-flex align-items-center justify-content-center p-3">
   <div class="card shadow-lg" style="max-width: 400px; width: 100%;">
-    <div class="login-cabecera text-center py-3"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="Ab. José Alberto Manzano Villena"></div>
+    <div class="login-cabecera text-center py-3"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="{{ firma }}"></div>
     <div class="card-body p-4">
       <div class="text-center mb-4">
-        {% if logo_entidad %}<img src="{{ logo_entidad }}" alt="" style="max-height:60px;max-width:220px">{% endif %}
-        <h1 class="h4 mt-2 mb-0">CRM de Cobranza</h1>
+        {% if logo_entidad %}<img src="{{ logo_entidad }}" alt="Logo de {{ institucion }}" style="max-height:60px;max-width:220px">{% endif %}
+        <h1 class="h4 mt-2 mb-0">{{ marca }}</h1>
         <div class="{{ 'fw-semibold text-primary' if config.ENTIDAD_CLAVE else 'text-muted small' }}">{{ institucion }}</div>
       </div>
       {% with mensajes = get_flashed_messages(with_categories=true) %}
@@ -23,6 +23,7 @@
       </form>
       <p class="text-muted small text-center mt-3 mb-0">¿Olvidó su clave? El administrador puede restablecerla.<br>
         La sesión se cierra tras 60 minutos sin actividad.</p>
+      <p class="text-center small text-muted mt-2 mb-0 border-top pt-2">{{ marca }} · {{ firma }}</p>
     </div>
   </div>
 </div>

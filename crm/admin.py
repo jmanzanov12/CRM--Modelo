@@ -412,7 +412,7 @@ def correos():
 
     if request.method == "POST":
         if request.form.get("accion") == "prueba":
-            reg = enviar(current_user.email, "Prueba de correo del CRM de Cobranza",
+            reg = enviar(current_user.email, "Prueba de correo de ManzCore 360",
                          "<p>Si recibe este mensaje, las alertas por correo funcionan.</p>", "prueba",
                          usuario=current_user)
             db.session.commit()
@@ -464,6 +464,13 @@ def institucion():
             reg = db.session.get(Configuracion, "logo_archivo")
             if reg:
                 reg.valor = None
+        from . import TEMA_INSTITUCIONAL, _hex_valido
+
+        for clave in TEMA_INSTITUCIONAL:
+            valor = (request.form.get(clave) or "").strip()
+            reg = db.session.get(Configuracion, clave) or Configuracion(clave=clave)
+            reg.valor = None if request.form.get("tema_institucional") or not _hex_valido(valor) else valor
+            db.session.add(reg)
         for clave, _, _ in CAMPOS_INSTITUCION:
             valor = (request.form.get(clave) or "").strip()
             reg = db.session.get(Configuracion, clave) or Configuracion(clave=clave)

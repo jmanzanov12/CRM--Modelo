@@ -97,7 +97,7 @@ def configurar():
     qr = uri = None
     if not u.doble_factor:
         session.setdefault("totp_nuevo", generar_secreto())
-        emisor = current_app.config.get("NOMBRE_INSTITUCION") or "CRM"
+        emisor = current_app.config.get("MARCA") or "ManzCore 360"
         uri = (f"otpauth://totp/{quote(emisor)}:{quote(u.usuario)}?secret={session['totp_nuevo']}"
                f"&issuer={quote(emisor)}&digits=6&period={PASO}")
         qr = _qr_svg(uri)

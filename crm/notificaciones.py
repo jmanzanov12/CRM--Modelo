@@ -355,7 +355,7 @@ def configurar():
         elif accion == "prueba":
             canal = request.form.get("canal_prueba")
             destino = (request.form.get("destino_prueba") or "").strip()
-            texto = "Mensaje de prueba del CRM de cobranza: la configuración funciona."
+            texto = "Mensaje de prueba de ManzCore 360: la configuración funciona."
             if canal == "correo":
                 from .correo import enviar
                 reg = enviar(destino, "Prueba de notificaciones", f"<p>{texto}</p>", "prueba", usuario=current_user)

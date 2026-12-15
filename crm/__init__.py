@@ -92,7 +92,9 @@ def create_app(config_class=Config):
 
     @app.context_processor
     def contexto():
-        datos = {"institucion": app.config["NOMBRE_INSTITUCION"], "logo_entidad": _logo_entidad()}
+        datos = {"institucion": app.config["NOMBRE_INSTITUCION"], "logo_entidad": _logo_entidad(),
+                 "marca": app.config.get("MARCA", "ManzCore 360"), "firma": app.config.get("FIRMA", ""),
+                 "tema": _tema()}
         if current_user.is_authenticated:
             from .alertas import contar_alertas
 
@@ -171,6 +173,54 @@ def _url_pagina(numero):
     args = request.args.to_dict()
     args["page"] = numero
     return url_for(request.endpoint, **(request.view_args or {}), **args)
+
+
+TEMA_INSTITUCIONAL = {"color_menu": "#1b2a41", "color_acento": "#2f5d8a"}
+
+
+def _hex_valido(valor):
+    import re
+
+    return bool(valor) and re.fullmatch(r"#[0-9a-fA-F]{6}", valor) is not None
+
+
+def _luminancia(color):
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contraste_con_blanco(color):
+    return 1.05 / (_luminancia(color) + 0.05)
+
+
+def texto_sobre(color):
+    """Blanco o casi negro, el que contraste más con el fondo (WCAG 2.1, contraste 4.5:1)."""
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return "#ffffff" if (1.05 / (lum + 0.05)) >= ((lum + 0.05) / 0.05) else "#111827"
+
+
+def _tema():
+    """Colores del cliente (Datos de la institución) o el tema institucional de ManzCore 360."""
+    from .models import Configuracion
+
+    tema = dict(TEMA_INSTITUCIONAL)
+    try:
+        for clave in tema:
+            reg = db.session.get(Configuracion, clave)
+            if reg and _hex_valido(reg.valor):
+                tema[clave] = reg.valor
+    except Exception:  # base aún sin la tabla
+        db.session.rollback()
+    tema["texto_menu"] = texto_sobre(tema["color_menu"])
+    tema["texto_acento"] = texto_sobre(tema["color_acento"])
+    # Enlaces y cifras sobre fondo blanco: el color de la entidad solo si se lee (contraste 4.5:1);
+    # si no, el otro color de la entidad o el institucional.
+    tema["color_texto"] = next((c for c in (tema["color_acento"], tema["color_menu"]) if contraste_con_blanco(c) >= 4.5),
+                               TEMA_INSTITUCIONAL["color_acento"])
+    return tema
 
 
 def _logo_entidad():

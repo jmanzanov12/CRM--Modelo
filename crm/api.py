@@ -320,7 +320,7 @@ def openapi():
             "dias_mora": "integer", "agencia": "string"}
     spec = {
         "openapi": "3.0.3",
-        "info": {"title": "CRM de cobranza - API de integración", "version": "1.1",
+        "info": {"title": "ManzCore 360 - API de integración", "version": "1.1",
                  "description": "Autenticación con la cabecera X-API-Key. Fechas ISO 8601 (AAAA-MM-DD). "
                                 "Montos en dólares con punto decimal. Ver docs/API.md."},
         "servers": [{"url": request.host_url.rstrip("/") + "/api/v1"}],

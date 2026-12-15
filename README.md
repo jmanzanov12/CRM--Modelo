@@ -1,4 +1,8 @@
-# CRM de Cobranza
+# ManzCore 360
+
+CRM de cobranza de la firma del Ab. José Alberto Manzano Villena. Cada cliente (empresa, banco o
+cooperativa) pone su logo y sus colores en *Datos de la institución*; el nombre ManzCore 360 y la firma
+se mantienen.
 
 Aplicación web para gestionar la cobranza judicial y extrajudicial: carga de cartera desde Excel,
 asignación automática, registro de gestiones y estados procesales, alertas, acuerdos de pago,

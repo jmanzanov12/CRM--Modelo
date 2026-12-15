@@ -320,3 +320,24 @@ def test_doble_factor_y_clave_temporal_obligatoria(app):
     r = c.get("/cartera")
     assert r.status_code == 302 and r.headers["Location"].endswith("/mi-clave")
     assert generar_secreto() != generar_secreto()
+
+
+def test_marca_manzcore_y_colores_del_cliente(app):
+    from crm import contraste_con_blanco
+
+    c = app.test_client()
+    html = c.get("/ingresar").get_data(as_text=True)
+    assert "ManzCore 360" in html and "Ab. José Alberto Manzano Villena" in html
+    login(c, "admin")
+    assert "--crm-primario: #1b2a41" in c.get("/").get_data(as_text=True)  # tema institucional
+    c.post("/admin/institucion", data={"color_menu": "#7a0019", "color_acento": "#f2b705"})
+    html = c.get("/").get_data(as_text=True)
+    assert "--crm-primario: #7a0019" in html and "--crm-acento: #f2b705" in html
+    assert "--crm-texto-acento: #111827" in html  # botón amarillo: texto oscuro para que se lea
+    assert "--crm-texto-marca: #7a0019" in html and contraste_con_blanco("#7a0019") >= 4.5  # enlaces legibles
+    assert "ManzCore 360" in html and "Ab. José Alberto Manzano Villena" in html  # la marca se conserva
+    c.post("/admin/institucion", data={"color_menu": "#7a0019", "tema_institucional": "1"})
+    assert "--crm-primario: #1b2a41" in c.get("/").get_data(as_text=True)
+    c.post("/admin/institucion", data={"color_menu": "rojo</style><script>"})  # solo colores válidos
+    assert "<script>alert" not in c.get("/").get_data(as_text=True)
+    assert "--crm-primario: #1b2a41" in c.get("/").get_data(as_text=True)
