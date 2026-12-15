@@ -6,4 +6,5 @@ waitress==3.0.2
 python-docx==1.2.0
 psycopg2-binary==2.9.10
 Pillow==12.0.0
+pillow-heif==1.9.0
 pyHanko==0.38.2

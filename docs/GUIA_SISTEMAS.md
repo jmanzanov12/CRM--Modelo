@@ -82,6 +82,21 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 - Documentos: la carpeta `instance/` (o el volumen `datos_crm` en Docker).
 - Pruebe la restauración al menos una vez al trimestre.
 
+### Compatibilidad
+
+- **Usuarios:** cualquier navegador actual (Chrome, Edge, Firefox, Safari) en Windows, Mac y Linux, y en
+  celulares y tabletas Android y iPhone/iPad. En el celular se instala como aplicación desde el navegador
+  (Android: Chrome → *Instalar aplicación*; iPhone: Safari → *Compartir* → *Agregar a inicio*); no
+  depende de tiendas de aplicaciones.
+- **Cámara, GPS y seguimiento en línea** necesitan HTTPS (los navegadores no los permiten sin él). Las
+  fotos HEIC del iPhone se convierten a JPG para verse en cualquier equipo.
+- **Servidor:** Windows Server o Windows 10/11, Linux o Docker, con Python 3.12 o superior; base de datos
+  SQLite (pruebas) o PostgreSQL (recomendado); MySQL o SQL Server son posibles con su controlador y `DATABASE_URL`.
+- **Archivos:** PDF, JPG, PNG, WEBP, HEIC, Word, Excel, TXT y correos (MSG/EML). Exportaciones en Excel
+  y Word.
+- **Otros sistemas:** API REST con llave (docs/API.md) e importación por Excel, para conectar cualquier
+  core financiero.
+
 ## 4. Integración con el core financiero
 
 Dos caminos, combinables:

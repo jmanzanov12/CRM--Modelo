@@ -4,12 +4,23 @@ import io
 
 LADO_MAXIMO = 2200  # píxeles: suficiente para leer un documento, liviano para subir con datos móviles
 CALIDAD = 82
-EXT_IMAGEN = ("jpg", "jpeg", "png", "webp")
+EXT_IMAGEN = ("jpg", "jpeg", "png", "webp", "heic", "heif")
+
+
+def _soporte_heic():
+    """Fotos HEIC del iPhone: se convierten a JPG para que se vean en Windows, Android y cualquier navegador."""
+    try:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+    except ImportError:  # sin la librería, el HEIC se guarda tal cual
+        pass
 
 
 def _abrir(datos):
     from PIL import Image, ImageOps
 
+    _soporte_heic()
     img = Image.open(io.BytesIO(datos))
     img = ImageOps.exif_transpose(img)  # la foto queda derecha aunque el celular estuviera girado
     if img.mode not in ("RGB", "L"):

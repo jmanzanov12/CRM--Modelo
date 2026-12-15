@@ -1531,7 +1531,17 @@ def test_fotos_de_documentos_y_georreferencia(app):
     c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Fotografía de visita",
                                      "archivo": (foto_jpg(4000, 3000), "fachada.png")},
            content_type="multipart/form-data")
+    # Foto HEIC de iPhone: se convierte a JPG para verse en cualquier equipo
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+    heic = BytesIO()
+    Image.new("RGB", (300, 200), "green").save(heic, "HEIF")
+    heic.seek(0)
+    c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Cédula", "archivo": (heic, "IMG_0001.HEIC")},
+           content_type="multipart/form-data")
     with app.app_context():
+        assert Documento.query.filter_by(tipo="Cédula").one().nombre_original == "IMG_0001.jpg"
         pdf = Documento.query.filter_by(tipo="Pagaré").one()
         assert pdf.nombre_original.endswith(".pdf") and "2 páginas" in pdf.descripcion
         assert pdf.latitud == -0.180653 and pdf.firma_estado == "sin_firma"
