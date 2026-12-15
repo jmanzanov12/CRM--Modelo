@@ -107,7 +107,9 @@ def crear_consola(entidades, apps, base):
             admins = [dict(id=u.id, usuario=u.usuario, nombre=u.nombre, activo=u.activo,
                            ultimo=u.ultimo_ingreso.strftime("%d/%m/%Y %H:%M") if u.ultimo_ingreso else "nunca")
                       for u in User.query.filter_by(rol="admin").order_by(User.usuario)]
-            return dict(clave=clave, nombre=e["nombre"], admins=admins,
+            from .entidades import TIPOS_ENTIDAD
+
+            return dict(clave=clave, nombre=e["nombre"], tipo=TIPOS_ENTIDAD.get(e.get("tipo"), ""), admins=admins,
                         usuarios=User.query.filter_by(activo=True).count(),
                         operaciones=Operacion.query.filter_by(estado="activa").count(),
                         direccion=(f"https://{e['dominios'][0]}/" if e["dominios"] else f"/{clave}/"))
@@ -184,7 +186,7 @@ Aquí no se muestra la cartera de ninguna: solo lo necesario para administrarlas
 clave temporal <code>{{ nueva.clave }}</code>. Entréguela por un medio seguro; se pedirá cambiarla en el primer ingreso. No se volverá a mostrar.</div>{% endif %}
 {% for e in entidades %}
 <div class="card mb-3 shadow-sm"><div class="card-header d-flex flex-wrap justify-content-between gap-2">
-<strong><i class="bi bi-building"></i> {{ e.nombre }}</strong>
+<strong><i class="bi bi-building"></i> {{ e.nombre }}</strong>{% if e.tipo %} <span class="badge text-bg-light border">{{ e.tipo }}</span>{% endif %}
 <span class="small">Dirección: <a href="{{ e.direccion }}" target="_blank" rel="noopener">{{ e.direccion }}</a> · {{ e.usuarios }} usuarios activos · {{ e.operaciones }} operaciones activas</span></div>
 <div class="card-body"><div class="row g-3"><div class="col-lg-6"><h2 class="h6">Administradores</h2>
 <ul class="list-group">{% for a in e.admins %}<li class="list-group-item d-flex justify-content-between align-items-center">

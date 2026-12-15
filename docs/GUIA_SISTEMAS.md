@@ -63,6 +63,8 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `CRM_DIAS_RESPALDO` | Días que se conservan los respaldos (por defecto 30). |
 | `CRM_CARPETA_RESPALDOS` | Carpeta de respaldos (por defecto `instance/respaldos`). |
 | `CRM_SIN_MENSAJES` | `1` = no envía SMS ni WhatsApp de verdad (quedan como simulados). Para pruebas. |
+| `CRM_FIRMA_REVOCACION` | `1` (por defecto) consulta en línea (OCSP/CRL) si el certificado de una firma electrónica fue revocado. `0` si el servidor no tiene salida a Internet. |
+| `CRM_MAPA_MOSAICOS` | Capa de calles de los mapas (por defecto OpenStreetMap). Para uso intensivo, un proveedor propio de mosaicos. |
 | `CRM_PG_DUMP` | Ruta de `pg_dump` si no está en el PATH (Windows: `C:\Program Files\PostgreSQL\16\bin\pg_dump.exe`). |
 
 ### Actualizaciones

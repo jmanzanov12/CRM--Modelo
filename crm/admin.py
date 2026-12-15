@@ -92,6 +92,12 @@ def usuario(user_id=None):
             CARTERA_POR_DEFECTO.get(rol, "ninguna")
         u.peso_asignacion = max(0, min(int(f.get("peso_asignacion") or 1), 10))
         u.activo = f.get("activo") == "1" if not nuevo else True
+        seguimiento = f.get("seguimiento_en_linea") == "1"
+        if seguimiento != bool(u.seguimiento_en_linea):
+            auditar("Seguimiento en línea " + ("activado" if seguimiento else "desactivado"), login)
+        u.seguimiento_en_linea = seguimiento
+        if not seguimiento:
+            u.jornada_desde = None
         if f.get("desbloquear") or f.get("restablecer"):
             u.intentos_fallidos, u.bloqueado_hasta = 0, None
         clave = (f.get("clave") or "").strip()

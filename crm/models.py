@@ -61,6 +61,10 @@ class User(UserMixin, db.Model):
     intentos_fallidos = db.Column(db.Integer, default=0)
     bloqueado_hasta = db.Column(db.DateTime)
     honorario_porcentaje = db.Column(db.Numeric(5, 2))  # sin uso (se dejó para no alterar bases existentes)
+    # Seguimiento en línea (solo si la administración lo activa para este usuario): mientras su jornada está
+    # iniciada, el celular envía su ubicación cada pocos minutos y la administración la ve en un mapa.
+    seguimiento_en_linea = db.Column(db.Boolean, default=False)
+    jornada_desde = db.Column(db.DateTime)  # jornada iniciada (None = no comparte ubicación)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -109,6 +113,12 @@ class Socio(db.Model):
     # "manual" = registrado a mano (p. ej. vino a la oficina y no estaba en la base). Cuando luego llega
     # en una carga masiva, la carga solo completa los datos que faltan y no cambia lo registrado a mano.
     origen = db.Column(db.String(10), default="carga")  # carga | manual
+    # Georreferencia del domicilio y del trabajo, tomada en una visita (GPS del celular) o puesta a mano.
+    domicilio_lat = db.Column(db.Float)
+    domicilio_lng = db.Column(db.Float)
+    trabajo_lat = db.Column(db.Float)
+    trabajo_lng = db.Column(db.Float)
+    fecha_georreferencia = db.Column(db.DateTime)
     creado = db.Column(db.DateTime, default=ahora)
     actualizado = db.Column(db.DateTime, default=ahora, onupdate=ahora)
 
@@ -427,8 +437,61 @@ class Documento(db.Model):
     archivo = db.Column(db.String(255))  # nombre interno en la carpeta de documentos
     tamano = db.Column(db.Integer)
     fecha = db.Column(db.DateTime, default=ahora)
+    origen = db.Column(db.String(10))  # movil | web | generado (desde un modelo)
+    # Dónde se tomó la foto o se cargó el documento (GPS del celular)
+    latitud = db.Column(db.Float)
+    longitud = db.Column(db.Float)
+    # Firma electrónica (solo PDF): sin_firma | valida | integra | invalida | error. Ver crm/firmas.py
+    firma_estado = db.Column(db.String(15))
+    firma_detalle = db.Column(db.Text)  # JSON con firmantes, emisor, fechas y observaciones
+    firma_revisada = db.Column(db.DateTime)
 
     operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+    socio = db.relationship("Socio")
+
+    @property
+    def mapa_url(self):
+        if self.latitud is None or self.longitud is None:
+            return None
+        return f"https://www.google.com/maps?q={self.latitud:.6f},{self.longitud:.6f}"
+
+    @property
+    def causal(self):
+        return self.tipo or "Sin clasificar"
+
+    @property
+    def es_imagen(self):
+        return (self.nombre_original or "").lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".heic"))
+
+    @property
+    def es_pdf(self):
+        return (self.nombre_original or "").lower().endswith(".pdf")
+
+    @property
+    def firmas(self):
+        import json
+
+        try:
+            return json.loads(self.firma_detalle or "{}")
+        except ValueError:
+            return {}
+
+
+class UbicacionUsuario(db.Model):
+    """Posición de un gestor durante su jornada (seguimiento en línea). Se borra sola pasado el plazo
+    de conservación configurado (por defecto 90 días)."""
+
+    __tablename__ = "ubicaciones_usuarios"
+    id = db.Column(db.Integer, primary_key=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False, index=True)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    latitud = db.Column(db.Float, nullable=False)
+    longitud = db.Column(db.Float, nullable=False)
+    precision = db.Column(db.Integer)  # metros
+    bateria = db.Column(db.Integer)  # % (si el celular lo informa)
+    evento = db.Column(db.String(10), default="posicion")  # inicio | posicion | fin
+
     usuario = db.relationship("User")
 
 

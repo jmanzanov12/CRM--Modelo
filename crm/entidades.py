@@ -21,7 +21,9 @@ Hay dos formas de instalar el CRM para una entidad:
 Se configuran en instance/entidades.json (o el archivo indicado en CRM_ENTIDADES):
 
     {"entidades": [
-      {"clave": "entidad1", "nombre": "Cooperativa Uno", "dominio": "crm.entidad-uno.fin.ec"},
+      {"clave": "entidad1", "nombre": "Cooperativa Uno", "tipo": "cooperativa", "dominio": "crm.entidad-uno.fin.ec"},
+      {"clave": "b9q4", "nombre": "Banco Tres", "tipo": "banco", "dominio": "cobranza.banco-tres.com"},
+      {"clave": "m2v8", "nombre": "Estudio Jurídico Cuatro", "tipo": "abogados", "dominio": "crm.estudio-cuatro.ec"},
       {"clave": "x7k2", "nombre": "Cooperativa Dos",
        "config": {"DATABASE_URL": "postgresql://usuario:clave@servidor/crm_dos", "MAIL_FROM": "cobranzas@…"}}
     ]}
@@ -36,6 +38,9 @@ import re
 
 from config import INSTANCE_DIR, Config
 
+# Tipo de entidad (opcional en entidades.json, campo "tipo"): solo es una etiqueta para la consola del creador.
+TIPOS_ENTIDAD = {"cooperativa": "Cooperativa", "banco": "Banco", "empresa": "Empresa de cobranza",
+                 "abogados": "Abogado o estudio jurídico", "otra": "Otra"}
 CLAVE_VALIDA = re.compile(r"^[a-z0-9][a-z0-9_-]{0,29}$")
 RUTAS_RESERVADAS = {"static", "creador"}
 
@@ -59,6 +64,7 @@ def leer_entidades(ruta=None):
             raise ValueError(f"Clave de entidad repetida: {e['clave']}")
         claves.add(e["clave"])
         e.setdefault("nombre", e["clave"])
+        e["tipo"] = e.get("tipo") if e.get("tipo") in TIPOS_ENTIDAD else "cooperativa"
         doms = e.get("dominio") or []
         e["dominios"] = [d.strip().lower() for d in ([doms] if isinstance(doms, str) else doms) if d.strip()]
         for d in e["dominios"]:
