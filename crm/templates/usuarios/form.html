@@ -17,6 +17,9 @@
     <div class="form-text">Por defecto: abogados judicial; empresas, gestores y oficiales extrajudicial.</div></div>
   <div class="col-md-4"><label class="form-label">Peso de asignación (0 a 10)</label><input name="peso_asignacion" type="number" min="0" max="10" class="form-control" value="{{ val('peso_asignacion', 1) }}">
     <div class="form-text">2 recibe el doble que 1. 0 = no recibe nuevas.</div></div>
+  <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" name="seguimiento_en_linea" value="1" id="segLinea" {{ 'checked' if (form.get('seguimiento_en_linea') == '1') or (not form and u and u.seguimiento_en_linea) }}>
+    <label class="form-check-label" for="segLinea"><i class="bi bi-broadcast"></i> <strong>Seguimiento en línea</strong> (para gestores o cobradores de campo que lo requieran)</label></div>
+    <div class="form-text">El usuario verá el botón «Iniciar jornada»; mientras la jornada esté iniciada y dentro del horario de trabajo, su ubicación se ve en <em>Equipo en línea</em>. Infórmele antes de activarlo (Ley de Protección de Datos).</div></div>
   {% if u %}
   {% if u.bloqueado_hasta %}<div class="col-12"><div class="alert alert-warning py-2 mb-0"><div class="form-check"><input class="form-check-input" type="checkbox" name="desbloquear" value="1" id="desb">
     <label class="form-check-label" for="desb">Usuario bloqueado por intentos fallidos hasta {{ u.bloqueado_hasta.strftime('%d/%m/%Y %H:%M') }}. Desbloquear ahora</label></div></div></div>{% endif %}

@@ -481,7 +481,7 @@ def generar_documento(plantilla, operacion, usuario, acuerdo=None, extra=None):
     acuerdo = acuerdo or acuerdo_del_caso(operacion)
     nombre_archivo = re.sub(r"[^\w\- ]", "", f"{plantilla.nombre} {operacion.socio.cedula}").strip() + ".docx"
     tipo_doc = {"acta": "Acta transaccional", "acuerdo": "Acuerdo de pago firmado"}.get(plantilla.tipo, "Notificación")
-    registro = Documento(socio_id=operacion.socio_id, operacion_id=operacion.id,
+    registro = Documento(origen="generado", socio_id=operacion.socio_id, operacion_id=operacion.id,
                          acuerdo_id=acuerdo.id if acuerdo and plantilla.tipo in ("acta", "acuerdo") else None,
                          usuario_id=usuario.id, tipo=tipo_doc, descripcion=f"Generado con el modelo «{plantilla.nombre}»",
                          nombre_original=nombre_archivo, archivo=interno, tamano=os.path.getsize(ruta))

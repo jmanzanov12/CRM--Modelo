@@ -33,7 +33,7 @@ class Config:
     # Carpeta donde se guardan los documentos cargados (demandas, actas, etc.).
     UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(INSTANCE_DIR, "documentos"))
     MAX_CONTENT_LENGTH = int(os.environ.get("MAX_UPLOAD_MB", "25")) * 1024 * 1024
-    ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png", "doc", "docx", "xls", "xlsx", "txt", "msg", "eml"}
+    ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png", "webp", "heic", "doc", "docx", "xls", "xlsx", "txt", "msg", "eml"}
 
     # Zona horaria y moneda (supuesto: Ecuador).
     TIMEZONE = os.environ.get("CRM_TIMEZONE", "America/Guayaquil")
@@ -69,9 +69,17 @@ class Config:
     CORREO_COPIA = os.environ.get("CRM_CORREO_COPIA", "")
     URL_PUBLICA = os.environ.get("CRM_URL_PUBLICA", "")
 
+    # Firma electrónica: 1 = consulta en línea a la entidad emisora si el certificado está revocado.
+    FIRMA_REVISAR_REVOCACION = os.environ.get("CRM_FIRMA_REVOCACION", "1") == "1"
+
+    # Mapas: capa de calles (OpenStreetMap por defecto; puede usar otro proveedor de mosaicos).
+    MAPA_MOSAICOS = os.environ.get("CRM_MAPA_MOSAICOS", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+    MAPA_ATRIBUCION = os.environ.get("CRM_MAPA_ATRIBUCION", "© colaboradores de OpenStreetMap")
+
 
 class TestConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite://"
     WTF_CSRF_ENABLED = False
     MAIL_SUPPRESS_SEND = True
+    FIRMA_REVISAR_REVOCACION = False

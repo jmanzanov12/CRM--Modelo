@@ -45,8 +45,8 @@
           <a class="text-success ms-1" target="_blank" title="Abrir WhatsApp" href="https://wa.me/{{ '593' ~ cel[1:] if cel.startswith('0') else cel }}"><i class="bi bi-whatsapp"></i></a></span>{% endif %}
         {% if socio.telefono %}<span><i class="bi bi-telephone"></i> <a href="tel:{{ socio.telefono }}">{{ socio.telefono }}</a></span>{% endif %}
         {% if socio.email %}<span><i class="bi bi-envelope"></i> <a href="mailto:{{ socio.email }}">{{ socio.email }}</a></span>{% endif %}
-        {% if socio.direccion %}<span><i class="bi bi-geo-alt"></i> {{ socio.direccion }}</span>{% endif %}
-        {% if socio.direccion_trabajo %}<span><i class="bi bi-building"></i> {{ socio.direccion_trabajo }}</span>{% endif %}
+        {% if socio.direccion or socio.domicilio_lat is not none %}<span><i class="bi bi-geo-alt"></i> {{ socio.direccion or 'Domicilio' }}{% if socio.domicilio_lat is not none %} <a href="{{ geo.enlace_ruta(socio.domicilio_lat, socio.domicilio_lng) }}" target="_blank" rel="noopener" class="badge text-bg-primary text-decoration-none" title="Ruta en Google Maps desde donde estoy"><i class="bi bi-sign-turn-right"></i> Cómo llegar</a>{% endif %}</span>{% endif %}
+        {% if socio.direccion_trabajo or socio.trabajo_lat is not none %}<span><i class="bi bi-building"></i> {{ socio.direccion_trabajo or 'Trabajo' }}{% if socio.trabajo_lat is not none %} <a href="{{ geo.enlace_ruta(socio.trabajo_lat, socio.trabajo_lng) }}" target="_blank" rel="noopener" class="badge text-bg-primary text-decoration-none"><i class="bi bi-sign-turn-right"></i> Cómo llegar</a>{% endif %}</span>{% endif %}
       </div>
       <div class="mt-1 small no-imprimir">
         {% if bloqueados %}<span class="text-danger"><i class="bi bi-slash-circle"></i> No contactar por: {% for m in bloqueados|sort %}{{ MEDIOS[m] }}{{ ', ' if not loop.last }}{% endfor %}.</span>
@@ -157,7 +157,7 @@
           <li><span class="icono bg-{{ color }}"><i class="bi bi-{{ 'bank' if o.categoria == 'judicial' else ('telephone' if 'Llamada' in o.tipo else ('whatsapp' if 'WhatsApp' in o.tipo else ('house' if 'Visita' in o.tipo else 'chat-dots'))) }}"></i></span>
             <div class="d-flex justify-content-between flex-wrap"><strong>{{ o.tipo }}{% if o.estado_procesal %}: {{ o.estado_procesal }}{% endif %}{% if o.resultado %} <span class="fw-normal">· {{ o.resultado }}</span>{% endif %}</strong>
               <small class="text-muted">{{ o.fecha|fecha }}</small></div>
-            <div class="small text-muted">{{ o.usuario.nombre }} ({{ o.usuario.rol_nombre }}){% if o.operacion %} · Op. {{ o.operacion.numero }}{% endif %}{% if o.contacto %} · {{ o.contacto }}{% endif %}{% if o.mapa_url %} · <a href="{{ o.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a>{% endif %}{% if o.origen == 'movil' %} · <i class="bi bi-phone" title="Registrada desde el celular"></i>{% endif %}</div>
+            <div class="small text-muted">{{ o.usuario.nombre }} ({{ o.usuario.rol_nombre }}){% if o.operacion %} · Op. {{ o.operacion.numero }}{% endif %}{% if o.contacto %} · {{ o.contacto }}{% endif %}{% if o.mapa_url %} · <a href="{{ o.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a>{% set dist = geo.distancia_m(o.latitud, o.longitud, socio.domicilio_lat, socio.domicilio_lng) %}{% if dist is not none %} <span class="badge {{ 'text-bg-light border' if dist <= 300 else 'text-bg-warning' }}" title="Distancia entre donde se registró la gestión y el domicilio georreferenciado">a {{ geo.distancia_txt(dist) }} del domicilio</span>{% endif %}{% endif %}{% if o.origen == 'movil' %} · <i class="bi bi-phone" title="Registrada desde el celular"></i>{% endif %}</div>
             {% if o.observacion %}<div class="mt-1" style="white-space: pre-line">{{ o.observacion }}</div>{% endif %}
             {% if o.monto_promesa or o.fecha_promesa %}<div class="small mt-1"><span class="badge bg-success-subtle text-success-emphasis">Promesa: {{ o.monto_promesa|dinero }} para el {{ o.fecha_promesa|fecha }}</span></div>{% endif %}
             {% if o.fecha_proxima_accion %}<div class="small mt-1"><span class="badge bg-warning-subtle text-warning-emphasis">Próxima acción {{ o.fecha_proxima_accion|fecha }}{% if o.proxima_accion %}: {{ o.proxima_accion }}{% endif %}</span></div>{% endif %}
@@ -248,20 +248,55 @@
     </div>
     {% endif %}
 
+    {# ---------- Ubicaciones (georreferencia) ---------- #}
+    <div class="card mb-3" id="ubicaciones">
+      <div class="card-header d-flex justify-content-between flex-wrap gap-1"><span><i class="bi bi-geo-alt"></i> Ubicaciones{% if socio.fecha_georreferencia %} <small class="text-muted">· georreferenciado {{ socio.fecha_georreferencia|fecha }}</small>{% endif %}</span>
+        <a href="#" class="small no-imprimir" data-bs-toggle="collapse" data-bs-target="#panelUbicar"><i class="bi bi-crosshair"></i> Georreferenciar domicilio o trabajo</a></div>
+      <form method="post" action="{{ url_for('main.georreferenciar_socio', socio_id=socio.id) }}" class="collapse border-bottom p-3 bg-light no-imprimir" id="panelUbicar">{{ csrf() }}
+        <input type="hidden" name="latitud" id="uLat"><input type="hidden" name="longitud" id="uLng">
+        <div class="row g-2 align-items-end">
+          <div class="col-sm-3"><label class="form-label small">Lugar</label><select name="lugar" class="form-select form-select-sm"><option value="domicilio">Domicilio</option><option value="trabajo">Trabajo</option></select></div>
+          <div class="col-sm-4"><button type="button" class="btn btn-sm btn-outline-primary w-100" data-ubicacion="u"><i class="bi bi-crosshair"></i> Mi ubicación actual</button><div id="uTxt" class="small"></div></div>
+          <div class="col-sm-5"><label class="form-label small">o pegue coordenadas / enlace de Google Maps</label><input name="enlace" class="form-control form-control-sm" placeholder="-2.9001, -79.0045"></div>
+        </div>
+        <div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-primary">Guardar ubicación</button>
+          <button class="btn btn-sm btn-outline-danger" name="borrar" value="1" data-confirmar="¿Quitar la ubicación del lugar elegido?">Quitar</button></div>
+        <div class="form-text">En la visita, párese en la puerta del domicilio y use «Mi ubicación actual». También puede marcarlo al registrar la gestión.</div>
+      </form>
+      {% if puntos_mapa %}
+      <div id="mapaSocio" class="mapa-ficha"></div>
+      <div class="card-body py-2 small d-flex flex-wrap gap-3">
+        {% for lugar, lat, lng in [('Domicilio', socio.domicilio_lat, socio.domicilio_lng), ('Trabajo', socio.trabajo_lat, socio.trabajo_lng)] if lat is not none %}
+        <span><strong>{{ lugar }}:</strong> <a href="{{ geo.enlace_mapa(lat, lng) }}" target="_blank" rel="noopener">Google Maps</a> · <a href="{{ geo.enlace_ruta(lat, lng) }}" target="_blank" rel="noopener">Cómo llegar</a> · <a href="{{ geo.enlace_waze(lat, lng) }}" target="_blank" rel="noopener">Waze</a></span>{% endfor %}
+        <span class="text-muted"><i class="bi bi-house-fill text-primary"></i> domicilio · <i class="bi bi-building-fill text-secondary"></i> trabajo · <i class="bi bi-geo-alt-fill text-danger"></i> gestiones · <i class="bi bi-camera-fill text-success"></i> fotos</span>
+      </div>
+      {% else %}<div class="card-body small text-muted">Sin ubicaciones registradas. Las visitas y fotos con GPS aparecerán aquí en un mapa.</div>{% endif %}
+    </div>
+
     {# ---------- Documentos ---------- #}
     <div class="card mb-3" id="documentos">
       <div class="card-header d-flex justify-content-between"><span><i class="bi bi-paperclip"></i> Documentos ({{ documentos|length }})</span>
-        <span class="no-imprimir"><button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar">Generar</button>
+        <span class="no-imprimir"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.documentos_cargados', q=socio.cedula) }}" title="Ver en Documentos cargados"><i class="bi bi-box-arrow-up-right"></i></a>
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar">Generar</button>
         <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento">Subir</button></span></div>
       <ul class="list-group list-group-flush">
-      {% for d in documentos %}
+      {% for causal, docs in documentos|groupby('causal') %}
+        <li class="list-group-item bg-light py-1 small fw-semibold"><i class="bi bi-folder"></i> {{ causal }} ({{ docs|length }})</li>
+      {% for d in docs|sort(attribute='fecha', reverse=true) %}
         <li class="list-group-item d-flex justify-content-between align-items-center">
-          <div><i class="bi bi-file-earmark{{ '-pdf' if d.nombre_original.lower().endswith('.pdf') else ('-image' if d.nombre_original.lower().endswith(('.jpg','.jpeg','.png')) else '') }}"></i>
+          <div class="d-flex gap-2 align-items-start">{% if d.es_imagen %}<a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank" class="miniaturas"><img src="{{ url_for('main.ver_documento', doc_id=d.id) }}" alt="" loading="lazy"></a>{% endif %}
+          <div><i class="bi bi-file-earmark{{ '-pdf' if d.es_pdf else ('-image' if d.es_imagen else '') }}"></i>
             <a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank">{{ d.nombre_original }}</a>
             <span class="badge bg-light text-dark border">{{ d.tipo or 'Documento' }}</span>
-            <div class="small text-muted">{{ d.descripcion or '' }} · {{ d.fecha|fecha }} · {{ d.usuario.nombre if d.usuario else '' }}{% if d.operacion %} · Op. {{ d.operacion.numero }}{% endif %}</div></div>
-          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.ver_documento', doc_id=d.id, descargar=1) }}"><i class="bi bi-download"></i></a>
+            {% if d.firma_estado and d.firma_estado != 'sin_firma' %}{% set ef = ESTADOS_FIRMA.get(d.firma_estado, ESTADOS_FIRMA['error']) %}<a href="#" data-bs-toggle="collapse" data-bs-target="#firma{{ d.id }}" class="badge text-bg-{{ ef[1] }} text-decoration-none"><i class="bi {{ ef[2] }}"></i> {{ ef[0] }}</a>{% endif %}
+            <div class="small text-muted">{{ d.descripcion or '' }} · {{ d.fecha|fecha }} · {{ d.usuario.nombre if d.usuario else '' }}{% if d.operacion %} · Op. {{ d.operacion.numero }}{% endif %}{% if d.mapa_url %} · <a href="{{ d.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Dónde se tomó</a>{% endif %}</div>
+            {% if d.firma_estado and d.firma_estado != 'sin_firma' %}<div class="collapse mt-2" id="firma{{ d.id }}">{% with res = d.firmas %}{% set ESTADOS = ESTADOS_FIRMA %}{% include "firma/_resultado.html" %}{% endwith %}
+              <div class="small text-muted">Revisado {{ d.firma_revisada.strftime('%d/%m/%Y %H:%M') if d.firma_revisada else '' }}</div></div>{% endif %}
+          </div></div>
+          <div class="d-flex gap-1 no-imprimir">{% if d.es_pdf %}<form method="post" action="{{ url_for('main.revisar_firma_documento', doc_id=d.id) }}">{{ csrf() }}<button class="btn btn-sm btn-outline-secondary" title="Revisar firma electrónica"><i class="bi bi-patch-check"></i></button></form>{% endif %}
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.ver_documento', doc_id=d.id, descargar=1) }}"><i class="bi bi-download"></i></a></div>
         </li>
+      {% endfor %}
       {% else %}<li class="list-group-item text-muted">Sin documentos.</li>{% endfor %}
       </ul>
     </div>
@@ -308,7 +343,8 @@
                   Con un tercero no se informa ni negocia la deuda (norma SPDP 2026): solo deje recado para que el socio se comunique.</div></div>
               <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="iniciativa_socio" value="1" id="gIniciativa">
                 <label class="form-check-label small" for="gIniciativa">El socio se comunicó por su cuenta (no cuenta para el límite diario ni el horario)</label></div>
-              <details class="mb-2 small"><summary>¿El contacto fue a otra hora?</summary>
+              <details class="mb-2 small" {{ 'open' if fuera_horario }}><summary>¿El contacto fue a otra hora?</summary>
+                {% if fuera_horario %}<div class="text-muted mt-1"><i class="bi bi-clock"></i> El CRM se usa las 24 horas; la norma solo restringe <strong>contactar</strong> al socio fuera del horario. Si el contacto fue dentro del horario y lo registra ahora, indique cuándo ocurrió.</div>{% endif %}
                 <input type="datetime-local" name="fecha_contacto" class="form-control form-control-sm mt-1"></details>
               <div class="alert alert-warning py-2 small mb-2" id="avisoNorma" style="display:none"></div>
               <div class="mb-2" id="bloqueJustificacion" style="display:none"><label class="form-label small">Justificación (queda en el informe de cumplimiento)</label>
@@ -349,13 +385,15 @@
             <div class="col-5"><label class="form-label">Próxima acción</label><input name="fecha_proxima_accion" type="date" class="form-control"></div>
             <div class="col-7"><label class="form-label">&nbsp;</label><input name="proxima_accion" class="form-control" placeholder="Ej.: volver a llamar"></div>
           </div>
-          <div class="row g-2 mb-3 align-items-center">
+          <div class="row g-2 mb-3 align-items-start">
             <div class="col-sm-6"><input type="hidden" name="latitud" id="gLat"><input type="hidden" name="longitud" id="gLng"><input type="hidden" name="movil" id="gMovil">
-              <button type="button" class="btn btn-outline-secondary w-100" id="btnUbicacion"><i class="bi bi-geo-alt"></i> Agregar mi ubicación</button>
-              <div class="small mt-1" id="txtUbicacion"></div></div>
-            <div class="col-sm-6"><label class="btn btn-outline-secondary w-100 mb-0"><i class="bi bi-camera"></i> Foto de la visita
-              <input type="file" name="foto" accept="image/*" capture="environment" class="d-none" onchange="document.getElementById('txtFoto').textContent = this.files.length ? '✓ ' + this.files[0].name : ''"></label>
-              <div class="small mt-1 text-success" id="txtFoto"></div></div>
+              <button type="button" class="btn btn-outline-secondary w-100" data-ubicacion="g" id="btnUbicacion"><i class="bi bi-geo-alt"></i> Agregar mi ubicación</button>
+              <div class="small mt-1" id="gTxt"></div>
+              <div class="d-none mt-1" id="gGeoSocio"><select name="georreferenciar" class="form-select form-select-sm">
+                <option value="">Solo para esta gestión</option><option value="domicilio">Guardar también como domicilio del socio</option><option value="trabajo">Guardar también como trabajo del socio</option></select></div></div>
+            <div class="col-sm-6" data-fotos><input type="file" name="foto" accept="image/*" multiple class="form-control d-none" data-destino>
+              <button type="button" class="btn btn-outline-secondary w-100" data-tomar><i class="bi bi-camera"></i> Fotos de la visita</button>
+              <div class="small mt-1 text-success" data-cuenta></div><div class="miniaturas d-flex flex-wrap gap-2 mt-1"></div></div>
           </div>
           <button class="btn btn-primary w-100 btn-lg"><i class="bi bi-check2-circle"></i> Guardar gestión</button>
           <p class="small text-muted mt-2 mb-0">Las gestiones quedan registradas con fecha, hora y usuario y no se pueden borrar.</p>
@@ -539,13 +577,20 @@
   <input type="hidden" name="socio_id" value="{{ socio.id }}">
   <div class="modal-header"><h5 class="modal-title">Subir documento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
-    <div class="mb-2"><label class="form-label">Archivo(s)</label><input type="file" name="archivo" class="form-control" multiple required>
-      <div class="form-text">PDF, imágenes, Word o Excel. Puede elegir varios.</div></div>
+    <div class="mb-2" data-fotos><input type="file" name="archivo" class="form-control d-none" multiple data-destino>
+      <div class="d-flex gap-2"><button type="button" class="btn btn-outline-primary flex-fill" data-tomar><i class="bi bi-camera"></i> Tomar foto</button>
+        <button type="button" class="btn btn-outline-secondary flex-fill" data-elegir><i class="bi bi-folder2-open"></i> Elegir archivos</button></div>
+      <div class="form-text">Con el celular, tome una foto por página (puede tomar varias seguidas). También PDF, Word o Excel. Los PDF firmados electrónicamente se validan solos.</div>
+      <div class="small text-success mt-1" data-cuenta></div><div class="miniaturas d-flex flex-wrap gap-2 mt-1"></div>
+      <div class="form-check mt-2 d-none" data-si-varias><input class="form-check-input" type="checkbox" name="unir_pdf" value="1" id="dUnir" checked><label class="form-check-label" for="dUnir">Unir las fotos en un solo PDF (una página por foto)</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="modo_documento" value="1" id="dModo"><label class="form-check-label" for="dModo">Es un documento: mejorar la lectura (blanco y negro con más contraste)</label></div></div>
     <div class="row g-2">
       <div class="col-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select">{% for t in tipos_documento %}<option>{{ t }}</option>{% endfor %}</select></div>
       <div class="col-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select"><option value="">General del socio</option>{% for op in operaciones %}<option value="{{ op.id }}">{{ op.numero }}</option>{% endfor %}</select></div>
     </div>
     <div class="mt-2"><label class="form-label">Descripción</label><input name="descripcion" class="form-control"></div>
+    <div class="mt-2"><input type="hidden" name="latitud" id="dLat"><input type="hidden" name="longitud" id="dLng">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-ubicacion="d"><i class="bi bi-geo-alt"></i> Agregar dónde se tomó (GPS)</button><span class="ms-2" id="dTxt"></span></div>
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Subir</button></div>
   </form>
@@ -554,6 +599,27 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
+<script src="{{ url_for('static', filename='fotos.js') }}"></script>
+{% if puntos_mapa %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+(function () {
+  const puntos = {{ puntos_mapa|tojson }};
+  const mapa = L.map('mapaSocio', {scrollWheelZoom: false});
+  L.tileLayer({{ mapa_mosaicos|tojson }}, {maxZoom: 19, attribution: {{ mapa_atribucion|tojson }}}).addTo(mapa);
+  const estilo = {domicilio: ['#0d6efd', 'house-fill'], trabajo: ['#6c757d', 'building-fill'], gestion: ['#dc3545', 'geo-alt-fill'], foto: ['#198754', 'camera-fill']};
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const limites = [];
+  puntos.forEach(p => {
+    const [color, icono] = estilo[p.tipo];
+    const icon = L.divIcon({className: '', iconSize: [26, 26], iconAnchor: [13, 26],
+      html: `<i class="bi bi-${icono}" style="font-size:26px;color:${color};text-shadow:0 0 3px #fff"></i>`});
+    L.marker([p.lat, p.lng], {icon}).addTo(mapa).bindPopup(`<strong>${esc(p.titulo)}</strong><br>${esc(p.texto)}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">Cómo llegar</a>`);
+    limites.push([p.lat, p.lng]);
+  });
+  mapa.fitBounds(limites, {padding: [30, 30], maxZoom: 17});
+})();
+</script>{% endif %}
 <script>
 // Condonación: deuda reconocida menos total acordado
 function totalAcordado() {
@@ -574,19 +640,8 @@ document.getElementById('modalAcuerdo')?.addEventListener('click', () => setTime
 document.getElementById('acOp')?.addEventListener('change', e => {
   const d = document.getElementById('acDeuda'); if (d) d.value = e.target.selectedOptions[0].dataset.saldo || ''; verCondonacion();
 });
-// Ubicación GPS para visitas de campo (el celular pide permiso la primera vez)
-document.getElementById('btnUbicacion')?.addEventListener('click', () => {
-  const txt = document.getElementById('txtUbicacion');
-  if (!navigator.geolocation) { txt.textContent = 'Este dispositivo no permite tomar la ubicación.'; return; }
-  txt.className = 'small mt-1 text-muted'; txt.textContent = 'Obteniendo ubicación…';
-  navigator.geolocation.getCurrentPosition(p => {
-    document.getElementById('gLat').value = p.coords.latitude.toFixed(6);
-    document.getElementById('gLng').value = p.coords.longitude.toFixed(6);
-    txt.className = 'small mt-1 text-success';
-    txt.textContent = `✓ Ubicación agregada (precisión ${Math.round(p.coords.accuracy)} m)`;
-  }, e => { txt.className = 'small mt-1 text-danger'; txt.textContent = 'No se pudo obtener la ubicación: active el GPS y dé permiso al navegador.'; },
-  {enableHighAccuracy: true, timeout: 15000});
-});
+// Al tomar la ubicación en la gestión se ofrece guardarla como domicilio o trabajo del socio
+document.getElementById('btnUbicacion')?.addEventListener('ubicacion', () => document.getElementById('gGeoSocio')?.classList.remove('d-none'));
 if (window.matchMedia('(max-width: 991px)').matches && document.getElementById('gMovil')) document.getElementById('gMovil').value = '1';
 {% if request.args.get('descargar_doc') %}window.location = "{{ url_for('main.ver_documento', doc_id=request.args.get('descargar_doc')|int, descargar=1) }}";{% endif %}
 document.querySelectorAll('input[name=modo_plan]').forEach(r => r.addEventListener('change', () => {

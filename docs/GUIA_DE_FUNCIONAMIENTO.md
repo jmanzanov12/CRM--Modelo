@@ -162,14 +162,38 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
 - **Metas y comparativo:** metas mensuales de recuperación, acuerdos y gestiones, con avance y
   ranking, contactabilidad, reclamos y gestiones con observación de la norma.
 
-## 11. Control
+## 11. Trabajo de campo, firma electrónica y seguimiento en línea
+
+- **Fotos y GPS:** las fotos de documentos y visitas se toman desde el celular (CRM instalado como
+  aplicación, con HTTPS). Varias fotos se unen en un PDF; cada una guarda dónde se tomó.
+- **Georreferencia del socio:** domicilio y trabajo se fijan en la visita o pegando coordenadas o un
+  enlace de Google Maps. Las visitas muestran la distancia al domicilio: una visita a varios
+  kilómetros merece revisión.
+- **Firma electrónica:** en *Validar firma electrónica → Entidades de confianza* cargue los
+  certificados raíz de las entidades de certificación acreditadas (Banco Central, Security Data, ANF,
+  Consejo de la Judicatura, Uanataca y demás acreditadas por ARCOTEL; cada una los publica en su sitio).
+  Sin ellos, las firmas íntegras salen como *Firmado, revisar emisor*. El servidor consulta en línea si
+  el certificado fue revocado (necesita salida a Internet). Con un PDF ya cargado, el botón
+  <i>Revisar firma</i> lo valida de nuevo. Para respaldo oficial existe el validador de FirmaEC.
+- **Seguimiento en línea:** se activa por usuario (*Usuarios → editar → Seguimiento en línea*), solo
+  para quien lo requiera, y el jefe de agencia puede hacerlo con sus oficiales. Avise por escrito al
+  trabajador (Ley Orgánica de Protección de Datos Personales): solo se registra durante la jornada que
+  él inicia, dentro del horario configurado en *Equipo en línea → Horario y conservación*
+  (por defecto lunes a viernes de 07:00 a 20:00) y las ubicaciones se borran a los 90 días.
+  Ver o exportar un recorrido queda en la bitácora.
+- **Límite técnico:** al ser una aplicación web, el celular envía la ubicación mientras el CRM está
+  abierto (en pantalla o recién minimizado). Si el gestor cierra la aplicación o bloquea el teléfono
+  por mucho tiempo, aparecerá *sin señal reciente*. Un rastreo continuo con la pantalla apagada
+  requeriría una aplicación nativa (Android/iPhone).
+
+## 12. Control
 
 - **Bitácora:** cargas, reasignaciones, cambios de usuarios, acuerdos y configuración, con fecha y
   usuario.
 - **Tablero:** indicadores de recuperación y de gestión, exportables a Excel e imprimibles.
 - **Usuarios inactivos:** al desactivar un usuario, sus casos se reparten entre los demás.
 
-## 12. Buenas prácticas
+## 13. Buenas prácticas
 
 - Haga la carga completa con la misma frecuencia (por ejemplo, cada lunes) para que la comparación sea
   fiel.

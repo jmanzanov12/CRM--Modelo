@@ -35,6 +35,9 @@
     <li><a class="nav-link {% if ep == 'lideres.gastos' %}active{% endif %}" href="{{ url_for('lideres.gastos') }}"><i class="bi bi-receipt"></i> Gastos judiciales</a></li>
     <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
     <li><a class="nav-link {% if ep.startswith('modelos.') %}active{% endif %}" href="{{ url_for('modelos.lista') }}"><i class="bi bi-file-earmark-text"></i> Modelos de documentos</a></li>
+    <li><a class="nav-link {% if ep.startswith('main.documentos_cargados') %}active{% endif %}" href="{{ url_for('main.documentos_cargados') }}"><i class="bi bi-folder2-open"></i> Documentos cargados</a></li>
+    <li><a class="nav-link {% if ep.startswith('firma.') %}active{% endif %}" href="{{ url_for('firma.validar') }}"><i class="bi bi-patch-check"></i> Validar firma electrónica</a></li>
+    {% if current_user.rol in ('admin', 'lider', 'jefe_agencia') %}<li><a class="nav-link {% if ep.startswith('rastreo.') %}active{% endif %}" href="{{ url_for('rastreo.mapa') }}"><i class="bi bi-broadcast"></i> Equipo en línea</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider', 'jefe_agencia') %}<li><a class="nav-link {% if ep == 'lideres.comparativo' %}active{% endif %}" href="{{ url_for('lideres.comparativo') }}"><i class="bi bi-trophy"></i> Metas y comparativo</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider') %}
@@ -81,6 +84,15 @@
         <button class="btn btn-primary">Buscar</button>
       </div>
     </form>
+    {% if current_user.seguimiento_en_linea %}
+    <form method="post" action="{{ url_for('rastreo.terminar_jornada' if current_user.jornada_desde else 'rastreo.iniciar_jornada') }}" class="m-0" id="formJornada"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      {% if current_user.jornada_desde %}
+      <button class="btn btn-sm btn-success text-nowrap" title="Su ubicación se comparte con la administración desde las {{ current_user.jornada_desde.strftime('%H:%M') }}. Toque para terminar la jornada." data-confirmar="¿Terminar la jornada y dejar de compartir su ubicación?"><i class="bi bi-broadcast jornada-activa"></i> <span class="d-none d-sm-inline">Compartiendo ubicación</span></button>
+      {% else %}
+      <button class="btn btn-sm btn-outline-success text-nowrap" title="Inicie su jornada de campo: su ubicación se compartirá con la administración mientras el CRM esté abierto."><i class="bi bi-play-circle"></i> <span class="d-none d-sm-inline">Iniciar jornada</span></button>
+      {% endif %}
+    </form>
+    {% endif %}
     {% if config.ENTIDAD_CLAVE %}<span class="badge text-bg-light border fw-semibold d-none d-md-inline-block"><i class="bi bi-building"></i> {{ config.ENTIDAD_NOMBRE }}</span>{% endif %}
   </div>
   <main>
@@ -131,6 +143,32 @@
     }
   });
 </script>
+{% if current_user.is_authenticated and current_user.seguimiento_en_linea and current_user.jornada_desde %}
+<script>
+  // Seguimiento en línea: mientras la jornada esté iniciada y el CRM abierto, envía la ubicación cada minuto
+  // o cuando el gestor se mueve. Fuera del horario el servidor cierra la jornada.
+  (function () {
+    if (!navigator.geolocation) return;
+    const URL_POS = "{{ url_for('rastreo.registrar_ubicacion') }}", TOKEN = "{{ csrf_token() }}";
+    let ultima = null, enviada = 0, bateria = null;
+    navigator.getBattery?.().then(b => { bateria = Math.round(b.level * 100); b.addEventListener('levelchange', () => bateria = Math.round(b.level * 100)); }).catch(() => {});
+    async function enviar(forzar) {
+      if (!ultima || (!forzar && Date.now() - enviada < 55000)) return;
+      enviada = Date.now();
+      try {
+        const r = await fetch(URL_POS, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': TOKEN},
+          body: JSON.stringify({lat: ultima.latitude, lng: ultima.longitude, precision: Math.round(ultima.accuracy), bateria})});
+        const d = await r.json();
+        if (d.activa === false) location.reload();  // la jornada se cerró (fuera de horario o desde otro equipo)
+      } catch (e) { /* sin conexión: se reintenta en el próximo envío */ }
+    }
+    navigator.geolocation.watchPosition(p => { const nueva = !ultima; ultima = p.coords; enviar(nueva); }, () => {},
+      {enableHighAccuracy: true, maximumAge: 30000, timeout: 60000});
+    setInterval(() => enviar(true), 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) enviar(true); });
+  })();
+</script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

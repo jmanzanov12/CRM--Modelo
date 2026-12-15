@@ -69,6 +69,12 @@ def create_app(config_class=Config):
     from .ayuda import bp as ayuda_bp
 
     app.register_blueprint(ayuda_bp)
+    from .rastreo import bp as rastreo_bp
+
+    app.register_blueprint(rastreo_bp)
+    from .firma_web import bp as firma_bp
+
+    app.register_blueprint(firma_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
@@ -84,6 +90,8 @@ def create_app(config_class=Config):
             from .alertas import contar_alertas
 
             datos["total_alertas"] = contar_alertas(current_user)
+            datos["mapa_mosaicos"] = app.config["MAPA_MOSAICOS"]
+            datos["mapa_atribucion"] = app.config["MAPA_ATRIBUCION"]
         return datos
 
     @app.before_request

@@ -1496,3 +1496,290 @@ def test_avisos_preventivos_y_de_mora_temprana(app):
     r = c.post("/admin/notificaciones", data={"accion": "prueba", "canal_prueba": "sms", "destino_prueba": "0991112233"},
                follow_redirects=True)
     assert "simulado" in r.get_data(as_text=True)
+
+
+# --------------------------------------------------------------------------
+# Fotos desde el celular, georreferencia, firma electrónica y seguimiento en línea
+# --------------------------------------------------------------------------
+def foto_jpg(ancho=3000, alto=2000, color="red"):
+    from PIL import Image
+
+    b = BytesIO()
+    Image.new("RGB", (ancho, alto), color).save(b, "JPEG")
+    b.seek(0)
+    return b
+
+
+def test_fotos_de_documentos_y_georreferencia(app):
+    from crm.geo import distancia_m, leer_coordenadas
+    from crm.models import Documento, Socio
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+    # Varias fotos de un documento se unen en un PDF con la ubicación donde se tomaron
+    r = c.post("/documento/nuevo", data={
+        "socio_id": socio_id, "tipo": "Pagaré", "unir_pdf": "1", "modo_documento": "1",
+        "latitud": "-0.180653", "longitud": "-78.467838",
+        "archivo": [(foto_jpg(), "pagina1.jpg"), (foto_jpg(color="blue"), "pagina2.jpg")]},
+        content_type="multipart/form-data", follow_redirects=True)
+    assert "1 documento(s) cargado(s)" in r.get_data(as_text=True)
+    # Una foto suelta se endereza y reduce
+    c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Fotografía de visita",
+                                     "archivo": (foto_jpg(4000, 3000), "fachada.png")},
+           content_type="multipart/form-data")
+    with app.app_context():
+        pdf = Documento.query.filter_by(tipo="Pagaré").one()
+        assert pdf.nombre_original.endswith(".pdf") and "2 páginas" in pdf.descripcion
+        assert pdf.latitud == -0.180653 and pdf.firma_estado == "sin_firma"
+        foto = Documento.query.filter_by(tipo="Fotografía de visita").one()
+        assert foto.nombre_original == "fachada.jpg"
+        from PIL import Image
+        img = Image.open(f"{app.config['UPLOAD_FOLDER']}/{socio_id}/{foto.archivo}")
+        assert max(img.size) <= 2200
+    # Gestión de campo con dos fotos y la ubicación guardada como domicilio del socio
+    r = c.post("/gestion/nueva", data={
+        "operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Visita domiciliaria",
+        "resultado": "Promesa de pago", "observacion": "Visita", "latitud": "-2.900128", "longitud": "-79.004531",
+        "georreferenciar": "domicilio", "foto": [(foto_jpg(), "a.jpg"), (foto_jpg(), "b.jpg")]},
+        content_type="multipart/form-data", follow_redirects=True)
+    assert "ubicación del domicilio" in r.get_data(as_text=True)
+    with app.app_context():
+        s = db.session.get(Socio, socio_id)
+        assert (s.domicilio_lat, s.domicilio_lng) == (-2.900128, -79.004531) and s.fecha_georreferencia
+        fotos = Documento.query.filter(Documento.descripcion.like("Visita domiciliaria%")).all()
+        assert len(fotos) == 2 and all(f.latitud == -2.900128 for f in fotos)
+    ficha = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Cómo llegar" in ficha and "mapaSocio" in ficha and "a 0 m del domicilio" in ficha and "waze.com" in ficha
+    # El trabajo se georreferencia pegando un enlace de Google Maps
+    c.post(f"/socio/{socio_id}/ubicacion", data={"lugar": "trabajo",
+                                                  "enlace": "https://www.google.com/maps/place/x/@-2.8975,-79.0047,17z"})
+    c.post(f"/socio/{socio_id}/ubicacion", data={"lugar": "domicilio", "borrar": "1"})
+    r = c.post(f"/socio/{socio_id}/ubicacion", data={"lugar": "trabajo", "enlace": "sin coordenadas"}, follow_redirects=True)
+    assert "No se reconoció la ubicación" in r.get_data(as_text=True)
+    with app.app_context():
+        s = db.session.get(Socio, socio_id)
+        assert s.trabajo_lat == -2.8975 and s.domicilio_lat is None
+    assert leer_coordenadas("-2.9, -79.0") == (-2.9, -79.0)
+    assert leer_coordenadas("https://maps.google.com/?q=-2.123456,-79.654321") == (-2.123456, -79.654321)
+    assert leer_coordenadas("95, 10") is None
+    assert 1100 < distancia_m(-2.9, -79.0, -2.91, -79.0) < 1120
+
+
+def test_firma_electronica_de_estados_de_cuenta(app):
+    from tests import firmar_pdf
+    from cryptography.hazmat.primitives import serialization
+
+    from crm.models import Documento
+
+    ca, key, cert = firmar_pdf.crear_ca_y_firmante("MARIA LOPEZ")
+    firmado = firmar_pdf.pdf_firmado(key, cert, ca)
+    alterado = bytearray(firmado)
+    j = firmado.find(b"stream") + 10
+    alterado[j] = (alterado[j] + 1) % 256
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        socio_id = Operacion.query.one().socio_id
+    # Al cargar el PDF en la ficha se valida solo: íntegro, pero la entidad emisora aún no es de confianza
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Estado de cuenta",
+                                         "archivo": (BytesIO(firmado), "estado_cuenta.pdf")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "MARIA LOPEZ" in r.get_data(as_text=True)
+    with app.app_context():
+        doc = Documento.query.filter_by(tipo="Estado de cuenta").one()
+        assert doc.firma_estado == "integra" and doc.firmas["firmas"][0]["nombre"] == "MARIA LOPEZ"
+        doc_id = doc.id
+    # Solo el administrador agrega entidades de certificación de confianza
+    login(c, "g1")
+    assert c.post("/firma-electronica/confianza", data={}).status_code == 403
+    assert "Validar firma electrónica" in c.get("/firma-electronica").get_data(as_text=True)
+    login(c, "admin")
+    c.post("/firma-electronica/confianza", data={
+        "certificado": (BytesIO(ca.public_bytes(serialization.Encoding.DER)), "raiz.cer")},
+        content_type="multipart/form-data")
+    assert "CA DE PRUEBA" in c.get("/firma-electronica").get_data(as_text=True)
+    c.post(f"/documento/{doc_id}/firma")
+    with app.app_context():
+        assert db.session.get(Documento, doc_id).firma_estado == "valida"
+    assert "Firma válida" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    # Pantalla de validación: documento alterado después de firmar, y guardado en la ficha del socio
+    r = c.post("/firma-electronica", data={"archivo": (BytesIO(bytes(alterado)), "alterado.pdf"),
+                                           "guardar": "1", "cedula": "0401234567", "tipo": "Estado de cuenta firmado"},
+               content_type="multipart/form-data")
+    html = r.get_data(as_text=True)
+    assert "Firma NO válida" in html and "modificado después de firmar" in html
+    with app.app_context():
+        assert Documento.query.filter_by(tipo="Estado de cuenta firmado").one().firma_estado == "invalida"
+    r = c.post("/firma-electronica", data={"archivo": (BytesIO(firmar_pdf.pdf_simple()), "simple.pdf")},
+               content_type="multipart/form-data")
+    assert "Sin firma electrónica" in r.get_data(as_text=True)
+    r = c.post("/firma-electronica", data={"archivo": (BytesIO(b"no es pdf"), "x.pdf")},
+               content_type="multipart/form-data")
+    assert "No se pudo revisar" in r.get_data(as_text=True)
+    # Quitar la entidad de confianza
+    with app.app_context():
+        from crm.firmas import raices_confianza
+        huella = raices_confianza()[0].sha256.hex()[:16]
+    c.post("/firma-electronica/confianza", data={"quitar": huella})
+    with app.app_context():
+        assert raices_confianza() == []
+
+
+def test_seguimiento_en_linea_de_gestores(app):
+    from crm.models import Auditoria, Configuracion, UbicacionUsuario
+
+    with app.app_context():
+        for k, v in {"rastreo_dias": "0,1,2,3,4,5,6", "rastreo_desde": "00:00", "rastreo_hasta": "23:59"}.items():
+            db.session.merge(Configuracion(clave=k, valor=v))
+        db.session.commit()
+        g1_id = User.query.filter_by(usuario="g1").one().id
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    # Sin activarlo, el gestor no puede iniciar jornada ni enviar ubicaciones
+    login(c, "g1")
+    assert c.post("/jornada/iniciar").status_code == 403
+    assert c.post("/ubicacion", json={"lat": -2.9, "lng": -79.0}).get_json()["activa"] is False
+    # El administrador lo activa solo para quien lo requiere
+    login(c, "admin")
+    c.post(f"/admin/usuarios/{g1_id}", data={"nombre": "G1", "usuario": "g1", "rol": "gestor", "agencia": "Matriz",
+                                       "recibe_cartera": "extrajudicial", "peso_asignacion": "1", "activo": "1",
+                                       "seguimiento_en_linea": "1"})
+    login(c, "g1")
+    assert "Iniciar jornada" in c.get("/").get_data(as_text=True)
+    c.post("/jornada/iniciar")
+    html = c.get("/").get_data(as_text=True)
+    assert "Compartiendo ubicación" in html and "watchPosition" in html
+    assert c.post("/ubicacion", json={"lat": -2.900000, "lng": -79.000000, "precision": 12, "bateria": 80}).get_json()["guardado"]
+    # Un punto inmediato en el mismo lugar no se guarda; si se movió, sí
+    assert not c.post("/ubicacion", json={"lat": -2.900100, "lng": -79.000000}).get_json()["guardado"]
+    assert c.post("/ubicacion", json={"lat": -2.910000, "lng": -79.000000}).get_json()["guardado"]
+    assert c.post("/ubicacion", json={"lat": "x", "lng": 1}).status_code == 400
+    with app.app_context():
+        op_id = Operacion.query.one().id
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                   "tipo": "Visita domiciliaria", "resultado": "Promesa de pago", "observacion": "ok",
+                                   "latitud": "-2.910000", "longitud": "-79.000000"})
+    # Administración: mapa, recorrido con kilómetros y visitas, exportación y bitácora
+    login(c, "admin")
+    assert "Equipo en línea" in c.get("/equipo/en-linea").get_data(as_text=True)
+    d = c.get(f"/equipo/en-linea/datos?usuario={g1_id}&fecha={hoy().isoformat()}&registrar=1").get_json()
+    yo = next(p for p in d["equipo"] if p["id"] == g1_id)
+    assert yo["estado"] == "en_linea" and yo["bateria"] == 80 and yo["gestiones_hoy"] == 1
+    rec = d["recorrido"]
+    assert len(rec["puntos"]) == 2 and 1.0 < rec["km"] < 1.2 and len(rec["visitas"]) == 1
+    xls = c.get(f"/equipo/en-linea/exportar?usuario={g1_id}&fecha={hoy().isoformat()}")
+    assert xls.status_code == 200 and load_workbook(BytesIO(xls.data))["Visitas con GPS"].max_row == 2
+    with app.app_context():
+        assert Auditoria.query.filter_by(accion="Consulta de recorrido").count() == 1
+    # El jefe de agencia solo ve a los de su agencia; un gestor no entra al mapa
+    login(c, "jefe")
+    assert c.get("/equipo/en-linea/datos").get_json()["equipo"] == []
+    assert c.get(f"/equipo/en-linea/datos?usuario={g1_id}").status_code == 403
+    login(c, "g2")
+    assert c.get("/equipo/en-linea").status_code == 403
+    # Fuera del horario no se guarda y la jornada se cierra sola
+    with app.app_context():
+        db.session.merge(Configuracion(clave="rastreo_dias", valor=""))
+        db.session.merge(Configuracion(clave="rastreo_desde", valor="00:00"))
+        db.session.merge(Configuracion(clave="rastreo_hasta", valor="00:00"))
+        db.session.commit()
+    login(c, "g1")
+    r = c.post("/ubicacion", json={"lat": -2.92, "lng": -79.0}).get_json()
+    assert r["activa"] is False
+    with app.app_context():
+        assert db.session.get(User, g1_id).jornada_desde is None
+        assert UbicacionUsuario.query.filter_by(evento="fin").count() == 1
+        # Las ubicaciones antiguas se borran pasado el plazo de conservación
+        db.session.add(UbicacionUsuario(usuario_id=g1_id, latitud=0, longitud=0, fecha=datetime(2020, 1, 1)))
+        db.session.commit()
+        from crm.rastreo import depurar
+        assert depurar() == 1
+    # Horario configurable por el administrador
+    login(c, "admin")
+    c.post("/equipo/en-linea/horario", data={"dias": ["0", "1", "2", "3", "4", "5"], "desde": "07:00", "hasta": "19:00",
+                                             "conservar": "60"})
+    with app.app_context():
+        from crm.rastreo import reglas
+        assert reglas()["conservar"] == 60 and 5 in reglas()["dias"]
+
+
+def test_documentos_cargados_por_causal_y_fecha(app):
+    from crm.models import Documento
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40),
+              ("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 10)])
+    with app.app_context():
+        ops = {o.numero: (o.id, o.socio_id, o.asignado_a.usuario) for o in Operacion.query.all()}
+    # Desde el celular (el CRM lo reconoce por el navegador del teléfono)
+    movil = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) Mobile"}
+    c.post("/documento/nuevo", data={"socio_id": ops["OP1"][1], "operacion_id": ops["OP1"][0], "tipo": "Pagaré",
+                                     "archivo": (foto_jpg(), "pagare.jpg")}, content_type="multipart/form-data",
+           headers=movil)
+    c.post("/documento/nuevo", data={"socio_id": ops["OP1"][1], "tipo": "Cédula",
+                                     "archivo": (BytesIO(b"%PDF-1.4"), "cedula.pdf")}, content_type="multipart/form-data")
+    c.post("/documento/nuevo", data={"socio_id": ops["OP2"][1], "operacion_id": ops["OP2"][0], "tipo": "Pagaré",
+                                     "archivo": (BytesIO(b"%PDF-1.4"), "otro.pdf")}, content_type="multipart/form-data")
+    with app.app_context():
+        assert Documento.query.filter_by(nombre_original="pagare.jpg").one().origen == "movil"
+        assert Documento.query.filter_by(nombre_original="cedula.pdf").one().origen == "web"
+    html = c.get("/documentos-cargados").get_data(as_text=True)
+    assert "3 en total" in html and "Pagaré" in html and "Cédula" in html
+    html = c.get("/documentos-cargados?causal=Pagaré").get_data(as_text=True)
+    assert "pagare.jpg" in html and "otro.pdf" in html and "cedula.pdf" not in html
+    assert html.index("otro.pdf") < html.index("pagare.jpg")  # el más reciente primero
+    assert "pagare.jpg" in c.get("/documentos-cargados?origen=movil").get_data(as_text=True)
+    assert "otro.pdf" not in c.get("/documentos-cargados?q=0401234567").get_data(as_text=True)
+    xls = c.get("/documentos-cargados/exportar")
+    ws = load_workbook(BytesIO(xls.data)).active
+    assert ws.max_row >= 4 and "Causal / tipo" in [x.value for x in ws[1] + ws[2]]
+    # Cada usuario solo ve los documentos de su cartera
+    login(c, ops["OP1"][2])
+    html = c.get("/documentos-cargados").get_data(as_text=True)
+    assert "pagare.jpg" in html and "cedula.pdf" in html and "otro.pdf" not in html
+    # La ficha agrupa por causal
+    assert "Pagaré (1)" in c.get(f"/socio/{ops['OP1'][1]}").get_data(as_text=True)
+
+
+def test_el_crm_funciona_las_24_horas_y_la_norma_solo_limita_el_contacto(app):
+    from crm.models import Configuracion
+
+    with app.app_context():
+        for k, v in {"cumplimiento_dias": "", "cumplimiento_desde": "07:00", "cumplimiento_hasta": "07:01"}.items():
+            db.session.merge(Configuracion(clave=k, valor=v))
+        db.session.commit()
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        op_id, socio_id = Operacion.query.one().id, Operacion.query.one().socio_id
+    ficha = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "El CRM se usa las 24 horas" in ficha
+    # Una llamada fuera de horario se bloquea, con la indicación de registrar la hora real
+    r = c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                       "tipo": "Llamada telefónica", "resultado": "Promesa de pago", "observacion": "x"},
+               follow_redirects=True)
+    assert "se puede usar a cualquier hora" in r.get_data(as_text=True)
+    # Lo que no es contacto con el socio se registra a cualquier hora: avance procesal y documentos
+    with app.app_context():
+        etapa = Catalogo_etapa()
+    r = c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "estado_procesal": etapa,
+                                       "observacion_procesal": "Escrito presentado"}, follow_redirects=True)
+    assert "Registrado: Avance procesal" in r.get_data(as_text=True)
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Cédula",
+                                         "archivo": (BytesIO(b"%PDF-1.4"), "c.pdf")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "1 documento(s) cargado(s)" in r.get_data(as_text=True)
+
+
+def Catalogo_etapa():
+    from crm.models import Catalogo
+    return Catalogo.query.filter_by(grupo="estado_procesal", activo=True).first().valor
