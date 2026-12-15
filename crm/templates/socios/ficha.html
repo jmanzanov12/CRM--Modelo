@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge_estado_acuerdo, badge_tipo, mora, badge_reclamo %}
+{% from "macros.html" import csrf, badge_estado_acuerdo, badge_tipo, mora, badge_reclamo, firma_fisica %}
 {% block titulo %}{{ socio.nombre }}{% endblock %}
 {% block contenido %}
 {% set activas = operaciones|selectattr('estado', 'equalto', 'activa')|list %}
@@ -289,6 +289,7 @@
             <a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank">{{ d.nombre_original }}</a>
             <span class="badge bg-light text-dark border">{{ d.tipo or 'Documento' }}</span>
             {% if d.firma_estado and d.firma_estado != 'sin_firma' %}{% set ef = ESTADOS_FIRMA.get(d.firma_estado, ESTADOS_FIRMA['error']) %}<a href="#" data-bs-toggle="collapse" data-bs-target="#firma{{ d.id }}" class="badge text-bg-{{ ef[1] }} text-decoration-none"><i class="bi {{ ef[2] }}"></i> {{ ef[0] }}</a>{% endif %}
+            {{ firma_fisica(d) }}
             <div class="small text-muted">{{ d.descripcion or '' }} · {{ d.fecha|fecha }} · {{ d.usuario.nombre if d.usuario else '' }}{% if d.operacion %} · Op. {{ d.operacion.numero }}{% endif %}{% if d.mapa_url %} · <a href="{{ d.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Dónde se tomó</a>{% endif %}</div>
             {% if d.firma_estado and d.firma_estado != 'sin_firma' %}<div class="collapse mt-2" id="firma{{ d.id }}">{% with res = d.firmas %}{% set ESTADOS = ESTADOS_FIRMA %}{% include "firma/_resultado.html" %}{% endwith %}
               <div class="small text-muted">Revisado {{ d.firma_revisada.strftime('%d/%m/%Y %H:%M') if d.firma_revisada else '' }}</div></div>{% endif %}
@@ -583,7 +584,15 @@
       <div class="form-text">Con el celular, tome una foto por página (puede tomar varias seguidas). También PDF, Word o Excel. Los PDF firmados electrónicamente se validan solos.</div>
       <div class="small text-success mt-1" data-cuenta></div><div class="miniaturas d-flex flex-wrap gap-2 mt-1"></div>
       <div class="form-check mt-2 d-none" data-si-varias><input class="form-check-input" type="checkbox" name="unir_pdf" value="1" id="dUnir" checked><label class="form-check-label" for="dUnir">Unir las fotos en un solo PDF (una página por foto)</label></div>
-      <div class="form-check"><input class="form-check-input" type="checkbox" name="modo_documento" value="1" id="dModo"><label class="form-check-label" for="dModo">Es un documento: mejorar la lectura (blanco y negro con más contraste)</label></div></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="modo_documento" value="1" id="dModo"><label class="form-check-label" for="dModo">Es un documento: mejorar la lectura (blanco y negro con más contraste)</label></div>
+      <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="firma_fisica" value="1" id="dFirma"
+        onchange="document.getElementById('dSoporte').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="dFirma"><i class="bi bi-vector-pen"></i> Tiene <strong>firma física</strong> (a mano)</label></div>
+      <div class="border rounded p-2 mt-1 small d-none" id="dSoporte">
+        <div class="mb-1">¿Qué está fotografiando o escaneando?</div>
+        <div class="d-flex flex-wrap gap-3">{% for k, v in [('original', 'El original'), ('copia', 'Una copia simple'), ('copia_certificada', 'Copia certificada / notarizada'), ('no_sabe', 'No sé')] %}
+          <div class="form-check"><input class="form-check-input" type="radio" name="soporte" value="{{ k }}" id="sop{{ k }}"><label class="form-check-label" for="sop{{ k }}">{{ v }}</label></div>{% endfor %}</div>
+        <div class="text-muted mt-1">El CRM detecta si es foto o escaneo y busca tinta azul en la firma (indicio de original). Tome la foto a color y sin marcar «Es un documento».</div>
+      </div></div>
     <div class="row g-2">
       <div class="col-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select">{% for t in tipos_documento %}<option>{{ t }}</option>{% endfor %}</select></div>
       <div class="col-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select"><option value="">General del socio</option>{% for op in operaciones %}<option value="{{ op.id }}">{{ op.numero }}</option>{% endfor %}</select></div>

@@ -445,6 +445,13 @@ class Documento(db.Model):
     firma_estado = db.Column(db.String(15))
     firma_detalle = db.Column(db.Text)  # JSON con firmantes, emisor, fechas y observaciones
     firma_revisada = db.Column(db.DateTime)
+    # Firma física (manuscrita): soporte declarado por quien carga (original, copia simple, copia certificada),
+    # cómo se capturó (foto, escaneo, archivo digital; se detecta de los datos del archivo) y el análisis de
+    # la tinta (indicio de original o copia). Ver crm/imagenes.py
+    firma_fisica = db.Column(db.Boolean)
+    soporte = db.Column(db.String(20))
+    captura = db.Column(db.String(15))
+    analisis = db.Column(db.Text)
 
     operacion = db.relationship("Operacion")
     usuario = db.relationship("User")
@@ -455,6 +462,15 @@ class Documento(db.Model):
         if self.latitud is None or self.longitud is None:
             return None
         return f"https://www.google.com/maps?q={self.latitud:.6f},{self.longitud:.6f}"
+
+    @property
+    def analisis_firma(self):
+        import json
+
+        try:
+            return json.loads(self.analisis or "{}")
+        except ValueError:
+            return {}
 
     @property
     def causal(self):

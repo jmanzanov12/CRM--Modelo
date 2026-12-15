@@ -125,6 +125,11 @@ Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar p
   subirlos: verá *Firma válida*, *Firmado, revisar emisor* o *Firma NO válida* (alterado después de
   firmar o certificado revocado). Toque la etiqueta para ver firmante, cédula, entidad emisora y
   fecha. También puede validar un PDF suelto en el menú **Validar firma electrónica**.
+- **Firma física (a mano):** al subir un acta, pagaré o acuerdo firmado a mano, marque *Tiene firma
+  física* y diga si fotografía o escanea **el original, una copia simple o una copia certificada**. El
+  CRM detecta solo si el archivo es **foto** (y con qué celular) o **escaneo**, y busca **tinta azul** en
+  la firma, indicio de original. Si declaró original y no hay tinta de color, aparece **Revisar**.
+  Es un indicio, no una pericia: ante duda, pida el documento físico.
 - **Documentos cargados** (menú): todo lo que se subió desde el celular o la web, guardado en el
   servidor de la institución, separado por **causal** (tipo de documento) y del más reciente al más
   antiguo. Filtre por socio, fechas, quién lo cargó, origen (celular, web o generado), firma o GPS, y

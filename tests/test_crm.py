@@ -1793,3 +1793,80 @@ def test_el_crm_funciona_las_24_horas_y_la_norma_solo_limita_el_contacto(app):
 def Catalogo_etapa():
     from crm.models import Catalogo
     return Catalogo.query.filter_by(grupo="estado_procesal", activo=True).first().valor
+
+
+def imagen_firma(azul=True, marca=None, modelo=None, programa=None, dpi=None, gris=False):
+    """Hoja blanca con texto negro y una firma (azul o negra), con los datos internos de una cámara o escáner."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (1000, 700), (245, 244, 240))
+    d = ImageDraw.Draw(img)
+    for y in range(80, 400, 40):
+        d.line([(80, y), (900, y)], fill=(30, 30, 30), width=4)  # renglones de texto
+    tinta = (20, 50, 170) if azul else (25, 25, 25)
+    for i in range(6):
+        d.arc([(300 + i * 30, 470), (520 + i * 30, 600)], 200, 340, fill=tinta, width=5)  # firma
+    if gris:
+        img = img.convert("L")
+    exif = img.getexif()
+    if marca:
+        exif[271] = marca
+    if modelo:
+        exif[272] = modelo
+    if programa:
+        exif[305] = programa
+    b = BytesIO()
+    img.save(b, "JPEG", exif=exif, **({"dpi": (dpi, dpi)} if dpi else {}))
+    b.seek(0)
+    return b
+
+
+def test_firma_fisica_foto_o_escaneo_original_o_copia(app):
+    from crm.imagenes import analizar, analizar_pdf
+    from crm.models import Documento
+
+    # Indicios: foto de celular con tinta azul; escaneo en blanco y negro sin color
+    a = analizar(imagen_firma(marca="samsung", modelo="SM-A546E").getvalue(), "original")
+    assert a["captura"] == "foto" and "SM-A546E" in a["equipo"] and a["nivel"] == "original" and not a["alerta"]
+    a = analizar(imagen_firma(azul=False, programa="EPSON Scan", gris=True).getvalue(), "original")
+    assert a["captura"] == "escaneo" and a["nivel"] == "copia" and "ORIGINAL" in a["alerta"]
+    a = analizar(imagen_firma(azul=False, dpi=300).getvalue(), "copia")
+    assert a["captura"] == "escaneo" and a["nivel"] == "copia" and a["alerta"] is None
+    assert analizar_pdf(b"%PDF-1.4 ... /Producer (HP Scan) ...")["captura"] == "escaneo"
+    assert analizar_pdf(b"%PDF-1.4 ... /Producer (Microsoft Word) ...")["captura"] == "digital"
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        socio_id = Operacion.query.one().socio_id
+    # Hay que decir si es original o copia
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Acta transaccional", "firma_fisica": "1",
+                                         "archivo": (imagen_firma(), "acta.jpg")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "original, copia simple o copia certificada" in r.get_data(as_text=True)
+    # Se declara original, pero es un escaneo sin tinta de color: queda la alerta
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Acta transaccional", "firma_fisica": "1",
+                                         "soporte": "original",
+                                         "archivo": (imagen_firma(azul=False, programa="Canon ScanGear", gris=True), "acta.jpg")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "verifique que no sea una copia" in r.get_data(as_text=True)
+    # Dos fotos del original con tinta azul, unidas en un PDF
+    c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Pagaré", "firma_fisica": "1", "soporte": "original",
+                                     "unir_pdf": "1", "archivo": [(imagen_firma(marca="Apple", modelo="iPhone 15"), "p1.jpg"),
+                                                                  (imagen_firma(marca="Apple", modelo="iPhone 15"), "p2.jpg")]},
+           content_type="multipart/form-data")
+    with app.app_context():
+        escaneo = Documento.query.filter_by(tipo="Acta transaccional").one()
+        assert escaneo.firma_fisica and escaneo.soporte == "original" and escaneo.captura == "escaneo"
+        assert escaneo.analisis_firma["alerta"]
+        pagare = Documento.query.filter_by(tipo="Pagaré").one()
+        assert pagare.nombre_original.endswith(".pdf") and pagare.captura == "foto"
+        assert pagare.analisis_firma["nivel"] == "original" and pagare.analisis_firma["paginas"] == 2
+    ficha = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Firma física · Original · Escaneo" in ficha and "Tinta azul" in ficha and "Revisar" in ficha
+    lista = c.get("/documentos-cargados?soporte=revisar").get_data(as_text=True)
+    assert "acta.jpg" in lista and "Pagaré_" not in lista
+    ws = load_workbook(BytesIO(c.get("/documentos-cargados/exportar?soporte=cualquiera").data)).active
+    encabezado = [x.value for x in ws[1] + ws[2]]
+    assert "Firma física (soporte declarado)" in encabezado and ws.max_row >= 3

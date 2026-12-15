@@ -554,22 +554,31 @@ def reasignar_lote():
 # Documentos
 # --------------------------------------------------------------------------
 def _guardar_documento(archivo, socio_id, operacion_id, tipo, descripcion, acuerdo_id=None, latitud=None,
-                       longitud=None, modo_doc=False):
+                       longitud=None, modo_doc=False, firma_fisica=False, soporte=None):
     """Guarda un archivo subido. Las fotos se enderezan y se reducen; los PDF se revisan por si traen firma
     electrónica."""
     return guardar_bytes(archivo.read(), archivo.filename, socio_id, operacion_id, tipo, descripcion,
-                         acuerdo_id=acuerdo_id, latitud=latitud, longitud=longitud, modo_doc=modo_doc)
+                         acuerdo_id=acuerdo_id, latitud=latitud, longitud=longitud, modo_doc=modo_doc,
+                         firma_fisica=firma_fisica, soporte=soporte)
 
 
 def guardar_bytes(datos, nombre_original, socio_id, operacion_id, tipo, descripcion, acuerdo_id=None,
-                  latitud=None, longitud=None, modo_doc=False):
+                  latitud=None, longitud=None, modo_doc=False, firma_fisica=False, soporte=None, analisis=None):
     from .firmas import revisar_documento
-    from .imagenes import EXT_IMAGEN, optimizar
+    from .imagenes import EXT_IMAGEN, analizar, analizar_pdf, optimizar
 
     nombre = secure_filename(nombre_original or "") or "archivo"
     ext = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
     if ext not in current_app.config["ALLOWED_EXTENSIONS"]:
         raise ValueError(f"Tipo de archivo no permitido (.{ext}). Use PDF, imágenes, Word o Excel.")
+    # El origen (foto o escaneo) y la tinta se analizan antes de reducir la foto, que borra esos datos
+    if analisis is None:
+        if ext in EXT_IMAGEN:
+            analisis = analizar(datos, soporte if firma_fisica else None)
+            if analisis and not firma_fisica:
+                analisis = {k: analisis[k] for k in ("captura", "equipo", "fecha_toma")}
+        elif ext == "pdf":
+            analisis = analizar_pdf(datos)
     if ext in EXT_IMAGEN:
         reducida = optimizar(datos, documento=modo_doc)
         if reducida is not None:
@@ -584,7 +593,10 @@ def guardar_bytes(datos, nombre_original, socio_id, operacion_id, tipo, descripc
         fh.write(datos)
     doc = Documento(socio_id=socio_id, operacion_id=operacion_id, acuerdo_id=acuerdo_id, usuario_id=current_user.id,
                     tipo=tipo, descripcion=descripcion, nombre_original=nombre_original, archivo=interno,
-                    tamano=len(datos), latitud=latitud, longitud=longitud, origen=_origen_peticion())
+                    tamano=len(datos), latitud=latitud, longitud=longitud, origen=_origen_peticion(),
+                    firma_fisica=bool(firma_fisica) or None, soporte=soporte if firma_fisica else None,
+                    captura=(analisis or {}).get("captura"),
+                    analisis=json.dumps(analisis, ensure_ascii=False) if analisis else None)
     revisar_documento(doc, ruta)
     db.session.add(doc)
     return doc
@@ -622,6 +634,12 @@ def _filtrar_documentos():
         q = q.filter(Documento.firma_estado == f["firma"])
     if f.get("gps") == "1":
         q = q.filter(Documento.latitud.isnot(None))
+    if f.get("soporte") == "cualquiera":
+        q = q.filter(Documento.firma_fisica.is_(True))
+    elif f.get("soporte") == "revisar":
+        q = q.filter(Documento.firma_fisica.is_(True), Documento.analisis.like('%"alerta": "%'))
+    elif f.get("soporte"):
+        q = q.filter(Documento.firma_fisica.is_(True), Documento.soporte == f["soporte"])
     texto = (f.get("q") or "").strip()
     if texto:
         patron = f"%{texto}%"
@@ -652,6 +670,8 @@ def documentos_cargados():
 @bp.route("/documentos-cargados/exportar")
 @login_required
 def exportar_documentos():
+    from .imagenes import CAPTURAS, SOPORTES
+
     q = _filtrar_documentos()
     if request.args.get("causal"):
         c = request.args["causal"]
@@ -661,12 +681,16 @@ def exportar_documentos():
               d.operacion.numero if d.operacion else "", (d.operacion.numero_juicio or "") if d.operacion else "",
               d.nombre_original, d.descripcion, {"movil": "Celular", "web": "Web", "generado": "Generado"}.get(d.origen, ""),
               d.usuario.nombre if d.usuario else "", ESTADOS_FIRMA.get(d.firma_estado, ("",))[0] if d.firma_estado else "",
+              SOPORTES.get(d.soporte, "") if d.firma_fisica else "",
+              CAPTURAS.get(d.captura, "") if d.captura else "", d.analisis_firma.get("indicio") or "",
+              d.analisis_firma.get("alerta") or "",
               d.latitud, d.longitud, f"{base}/documento/{d.id}"]
              for d in q.options(joinedload(Documento.usuario), joinedload(Documento.operacion), contains_eager(Documento.socio))
              .order_by(Documento.tipo, Documento.fecha.desc()).limit(200000)]
     return exportar.excel("documentos_cargados", "Documentos", [
         "Fecha de carga", "Causal / tipo", "Cédula", "Socio", "Operación", "Juicio", "Archivo", "Descripción",
-        "Cargado desde", "Cargado por", "Firma electrónica", "Latitud", "Longitud", "Enlace"], filas)
+        "Cargado desde", "Cargado por", "Firma electrónica", "Firma física (soporte declarado)", "Captura",
+        "Indicio de la tinta", "Alerta", "Latitud", "Longitud", "Enlace"], filas)
 
 
 @bp.route("/documento/nuevo", methods=["POST"])
@@ -685,29 +709,46 @@ def nuevo_documento():
     lat, lng = _coordenada(f.get("latitud"), 90), _coordenada(f.get("longitud"), 180)
     modo_doc = f.get("modo_documento") == "1"
     tipo, descripcion = f.get("tipo"), f.get("descripcion")
+    from .imagenes import SOPORTES, analizar, combinar
+
+    firma_fisica = f.get("firma_fisica") == "1"
+    soporte = f.get("soporte") if f.get("soporte") in SOPORTES else None
     try:
         if not archivos:
             raise ValueError("Seleccione al menos un archivo o tome una foto.")
         fotos = [a for a in archivos if a.filename.rsplit(".", 1)[-1].lower() in EXT_IMAGEN]
         otros = [a for a in archivos if a not in fotos]
         guardados = []
+        if firma_fisica and not soporte:
+            raise ValueError("Indique si el documento con firma física es original, copia simple o copia certificada.")
         if f.get("unir_pdf") == "1" and len(fotos) > 1:
-            pdf = unir_en_pdf([a.read() for a in fotos], documento=modo_doc)
+            contenidos = [a.read() for a in fotos]
+            analisis = combinar([analizar(x, soporte if firma_fisica else None) for x in contenidos],
+                                soporte if firma_fisica else None)
+            if analisis and not firma_fisica:
+                analisis = {k: analisis[k] for k in ("captura", "equipo", "fecha_toma")}
+            pdf = unir_en_pdf(contenidos, documento=modo_doc)
             if pdf is None:
                 raise ValueError("No se pudieron leer las fotos.")
             nombre = secure_filename(f"{tipo or 'Documento'} {hoy().strftime('%Y-%m-%d')}.pdf") or "documento.pdf"
             guardados.append(guardar_bytes(pdf, nombre, socio.id, op_id, tipo,
-                                           f"{descripcion} ({len(fotos)} páginas)" if descripcion else f"{len(fotos)} páginas", latitud=lat, longitud=lng))
+                                           f"{descripcion} ({len(fotos)} páginas)" if descripcion else f"{len(fotos)} páginas", latitud=lat, longitud=lng,
+                                           firma_fisica=firma_fisica, soporte=soporte, analisis=analisis))
             fotos = []
         for archivo in fotos + otros:
             guardados.append(_guardar_documento(archivo, socio.id, op_id, tipo, descripcion, latitud=lat,
-                                                longitud=lng, modo_doc=modo_doc))
+                                                longitud=lng, modo_doc=modo_doc, firma_fisica=firma_fisica,
+                                                soporte=soporte))
         db.session.commit()
         msg = f"{len(guardados)} documento(s) cargado(s)."
         firmados = [d for d in guardados if d.firma_estado and d.firma_estado != "sin_firma"]
         for d in firmados:
             msg += f" {d.nombre_original}: {d.firmas.get('resumen', '')}"
-        flash(msg, "danger" if any(d.firma_estado == "invalida" for d in firmados) else "success")
+        alertas = [f"{d.nombre_original}: {d.analisis_firma['alerta']}" for d in guardados
+                   if d.firma_fisica and d.analisis_firma.get("alerta")]
+        msg += "".join(" " + a for a in alertas)
+        flash(msg, "danger" if any(d.firma_estado == "invalida" for d in firmados)
+              else ("warning" if alertas else "success"))
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")

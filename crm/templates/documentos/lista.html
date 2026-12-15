@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import paginacion %}
+{% from "macros.html" import paginacion, firma_fisica %}
 {% block titulo %}Documentos cargados{% endblock %}
 {% block contenido %}
 {% set a = request.args %}
@@ -16,6 +16,7 @@
   {% if usuarios %}<div class="col-md-2"><label class="form-label">Cargado por</label><select name="usuario" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('usuario') == u.id|string }}>{{ u.nombre }}</option>{% endfor %}</select></div>{% endif %}
   <div class="col-md-1"><label class="form-label">Origen</label><select name="origen" class="form-select form-select-sm"><option value="">Todos</option>{% for k, v in [('movil', 'Celular'), ('web', 'Web'), ('generado', 'Generado')] %}<option value="{{ k }}" {{ 'selected' if a.get('origen') == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-md-2"><label class="form-label">Firma electrónica</label><select name="firma" class="form-select form-select-sm"><option value="">Todas</option><option value="con" {{ 'selected' if a.get('firma') == 'con' }}>Firmados</option>{% for k in ['valida', 'integra', 'invalida'] %}<option value="{{ k }}" {{ 'selected' if a.get('firma') == k }}>{{ ESTADOS_FIRMA[k][0] }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label">Firma física</label><select name="soporte" class="form-select form-select-sm"><option value="">Todas</option>{% for k, v in [('cualquiera', 'Con firma física'), ('original', 'Original'), ('copia', 'Copia simple'), ('copia_certificada', 'Copia certificada'), ('revisar', 'Por revisar (no cuadra)')] %}<option value="{{ k }}" {{ 'selected' if a.get('soporte') == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-md-auto"><div class="form-check"><input class="form-check-input" type="checkbox" name="gps" value="1" id="fGps" {{ 'checked' if a.get('gps') }}><label class="form-check-label small" for="fGps">Con GPS</label></div></div>
   <div class="col-md-auto"><button class="btn btn-primary btn-sm">Filtrar</button></div>
 </div></form>
@@ -32,6 +33,7 @@
       <td class="small"><div class="d-flex gap-2 align-items-center">{% if d.es_imagen %}<a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank" class="miniaturas"><img src="{{ url_for('main.ver_documento', doc_id=d.id) }}" alt="" loading="lazy"></a>{% endif %}
         <div><a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank">{{ d.nombre_original }}</a>
         {% if d.firma_estado and d.firma_estado != 'sin_firma' %}{% set ef = ESTADOS_FIRMA.get(d.firma_estado, ESTADOS_FIRMA['error']) %}<span class="badge text-bg-{{ ef[1] }}"><i class="bi {{ ef[2] }}"></i> {{ ef[0] }}</span>{% endif %}
+        <div>{{ firma_fisica(d, detalle=false) }}</div>
         <div class="text-muted">{{ d.descripcion or '' }}{% if d.mapa_url %} · <a href="{{ d.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> GPS</a>{% endif %}</div></div></div></td>
       <td class="small"><a href="{{ url_for('main.ficha', socio_id=d.socio_id) }}#documentos">{{ d.socio.nombre }}</a><div class="text-muted">{{ d.socio.cedula }}</div></td>
       <td class="small">{{ d.operacion.numero if d.operacion else 'General' }}{% if d.operacion and d.operacion.numero_juicio %}<div class="text-muted">Juicio {{ d.operacion.numero_juicio }}</div>{% endif %}</td>

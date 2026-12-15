@@ -175,6 +175,12 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
   Sin ellos, las firmas íntegras salen como *Firmado, revisar emisor*. El servidor consulta en línea si
   el certificado fue revocado (necesita salida a Internet). Con un PDF ya cargado, el botón
   <i>Revisar firma</i> lo valida de nuevo. Para respaldo oficial existe el validador de FirmaEC.
+- **Firma física:** cada documento con firma a mano guarda el soporte declarado (original, copia simple o
+  certificada), si fue foto o escaneo (según los datos internos del archivo: marca y modelo del celular,
+  programa del escáner) y si la firma tiene tinta azul. En *Documentos cargados* filtre «Por revisar»
+  para ver los declarados como original sin tinta de color. Pida a los gestores fotos a color: el
+  modo «Es un documento» quita el color y la tinta ya no se puede analizar en el archivo guardado (el
+  análisis se hace antes, sobre la foto original).
 - **Seguimiento en línea:** se activa por usuario (*Usuarios → editar → Seguimiento en línea*), solo
   para quien lo requiera, y el jefe de agencia puede hacerlo con sus oficiales. Avise por escrito al
   trabajador (Ley Orgánica de Protección de Datos Personales): solo se registra durante la jornada que

@@ -34,3 +34,17 @@
 <span class="badge" style="{{ estilos.get(r.calificacion) }}" title="{{ r.calificacion_nombre }}{% if r.instrucciones %}: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
   {% if acuerdo %}Derivado de {{ r.tipo_nombre|lower }} ({{ textos.get(r.calificacion) }}){% else %}{{ r.tipo_nombre }} {{ textos.get(r.calificacion) }}{% endif %}{% if r.solo_administracion and r.calificacion != 'infundado' %} · solo administración{% endif %}</span>
 {% endmacro %}
+
+{# Firma física: soporte declarado, cómo se capturó y el indicio de la tinta #}
+{% macro firma_fisica(d, detalle=true) %}
+{% set a = d.analisis_firma %}
+{% set capturas = {'foto': 'Foto', 'escaneo': 'Escaneo', 'digital': 'Archivo digital', 'desconocida': 'Origen sin datos'} %}
+{% set soportes = {'original': 'Original', 'copia': 'Copia simple', 'copia_certificada': 'Copia certificada', 'no_sabe': 'Soporte sin confirmar'} %}
+{% if d.firma_fisica %}<span class="badge text-bg-light border"><i class="bi bi-vector-pen"></i> Firma física · {{ soportes.get(d.soporte, '') }}{% if d.captura %} · {{ capturas.get(d.captura, '') }}{% endif %}</span>
+  {% if a.nivel == 'original' %}<span class="badge text-bg-success" title="{{ a.indicio }}"><i class="bi bi-droplet-fill"></i> Tinta azul</span>
+  {% elif a.nivel == 'copia' %}<span class="badge text-bg-secondary" title="{{ a.indicio }}"><i class="bi bi-files"></i> Sin tinta de color</span>
+  {% elif a.nivel == 'revisar' %}<span class="badge text-bg-info" title="{{ a.indicio }}"><i class="bi bi-droplet-half"></i> Tinta de color</span>{% endif %}
+  {% if a.alerta %}<span class="badge text-bg-warning" title="{{ a.alerta }}"><i class="bi bi-exclamation-triangle"></i> Revisar</span>{% endif %}
+  {% if detalle %}<div class="small text-muted">{% if a.indicio %}{{ a.indicio }} {% endif %}{% if a.alerta %}<span class="text-warning-emphasis">{{ a.alerta }}</span> {% endif %}{% if a.equipo %}Equipo: {{ a.equipo }}. {% endif %}{% if a.fecha_toma %}Tomada: {{ a.fecha_toma }}.{% endif %}</div>{% endif %}
+{% elif d.captura in ('foto', 'escaneo') %}<span class="badge text-bg-light border" title="{{ a.equipo or '' }}"><i class="bi bi-{{ 'camera' if d.captura == 'foto' else 'printer' }}"></i> {{ capturas[d.captura] }}</span>{% endif %}
+{% endmacro %}
