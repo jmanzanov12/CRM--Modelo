@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Perfiles del core{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-diagram-3"></i> Perfiles del core financiero</h1>
+<p class="text-muted">Un perfil le dice al CRM cómo viene el reporte de su core: nombres de columnas, posiciones (si es de ancho fijo), formato de fecha y montos sin punto decimal. Se crea una sola vez subiendo un archivo de ejemplo; después solo se elige al cargar la cartera o en la carpeta de intercambio. <a href="{{ url_for('admin.integracion') }}">Volver a Integración</a></p>
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card"><div class="card-header">Perfiles guardados</div>
+      <ul class="list-group list-group-flush">{% for nombre, p in perfiles|dictsort %}
+        <li class="list-group-item d-flex justify-content-between align-items-center"><div><strong>{{ nombre }}</strong>
+          <div class="small text-muted">{{ 'Ancho fijo' if p.formato == 'ancho_fijo' else 'Con encabezados' }}{% if p.formato_fecha %} · fecha {{ FORMATOS_FECHA.get(p.formato_fecha, p.formato_fecha) }}{% endif %}{% if p.decimales_implicitos %} · {{ p.decimales_implicitos }} decimales implícitos{% endif %}</div></div>
+          <div class="d-flex gap-1">
+            <form method="post">{{ csrf() }}<input type="hidden" name="perfil" value="{{ nombre }}"><button name="accion" value="editar" class="btn btn-sm btn-outline-primary" aria-label="Editar {{ nombre }}"><i class="bi bi-pencil"></i></button></form>
+            <form method="post">{{ csrf() }}<input type="hidden" name="perfil" value="{{ nombre }}"><button name="accion" value="eliminar" class="btn btn-sm btn-outline-danger" data-confirmar="¿Eliminar el perfil {{ nombre }}?" aria-label="Eliminar {{ nombre }}"><i class="bi bi-trash"></i></button></form>
+          </div></li>
+      {% else %}<li class="list-group-item text-muted">Aún no hay perfiles. Si el reporte de su core trae columnas como «Cédula», «Nombre» y «Operación», no necesita uno: el CRM las reconoce solo.</li>{% endfor %}</ul>
+    </div>
+    <div class="alert alert-light border small mt-3 mb-0"><strong>¿Cuándo hace falta un perfil?</strong><ul class="mb-0 ps-3">
+      <li>Las columnas tienen nombres propios del core (p. ej. <code>NUM_IDEN</code>, <code>NRO_PREST</code>).</li>
+      <li>El archivo es de <strong>ancho fijo</strong> (AS/400, COBOL): cada dato ocupa posiciones fijas.</li>
+      <li>Las fechas vienen como <code>20261215</code>, <code>1261215</code> o juliana.</li>
+      <li>Los montos vienen sin punto (<code>000012345</code> = 123,45).</li></ul></div>
+  </div>
+  <div class="col-lg-8">
+    <form method="post" enctype="multipart/form-data" class="card">{{ csrf() }}
+      <div class="card-header">{{ 'Editar perfil' if borrador.nombre else 'Nuevo perfil' }}</div>
+      <div class="card-body">
+        <div class="row g-2">
+          <div class="col-md-6"><label class="form-label" for="pNombre">Nombre del perfil</label><input id="pNombre" name="nombre" class="form-control" value="{{ borrador.nombre or '' }}" placeholder="Ej.: Core actual - cartera diaria"></div>
+          <div class="col-md-6"><label class="form-label" for="pFormato">Tipo de archivo</label>
+            <select id="pFormato" name="formato" class="form-select">
+              <option value="" {{ 'selected' if borrador.formato != 'ancho_fijo' }}>Con encabezados (Excel, CSV, TXT, DBF, XML, JSON)</option>
+              <option value="ancho_fijo" {{ 'selected' if borrador.formato == 'ancho_fijo' }}>Texto de ancho fijo (sin separadores)</option></select></div>
+          <div class="col-md-3"><label class="form-label" for="pSep">Separador</label>
+            <select id="pSep" name="separador" class="form-select">{% for v, t in [('', 'Detectar solo'), (';', 'Punto y coma ;'), (',', 'Coma ,'), ('|', 'Barra |'), ('\\t', 'Tabulador')] %}<option value="{{ v }}" {{ 'selected' if borrador.separador == v }}>{{ t }}</option>{% endfor %}</select></div>
+          <div class="col-md-3"><label class="form-label" for="pCod">Codificación</label>
+            <select id="pCod" name="codificacion" class="form-select"><option value="">Detectar sola</option>{% for v, t in CODIFICACIONES.items() %}<option value="{{ v }}" {{ 'selected' if borrador.codificacion == v }}>{{ t }}</option>{% endfor %}</select></div>
+          <div class="col-md-3"><label class="form-label" for="pFecha">Formato de fecha</label>
+            <select id="pFecha" name="formato_fecha" class="form-select">{% for v, t in FORMATOS_FECHA.items() %}<option value="{{ v }}" {{ 'selected' if borrador.formato_fecha == v }}>{{ t }}</option>{% endfor %}</select></div>
+          <div class="col-md-3"><label class="form-label" for="pDec">Decimales implícitos</label>
+            <select id="pDec" name="decimales_implicitos" class="form-select">{% for v in [0, 2, 3, 4] %}<option value="{{ v }}" {{ 'selected' if (borrador.decimales_implicitos or 0) == v }}>{{ 'No (monto con punto o coma)' if v == 0 else v ~ ' (000012345 → ' ~ ('123.45' if v == 2 else ('12.345' if v == 3 else '1.2345')) ~ ')' }}</option>{% endfor %}</select></div>
+          <div class="col-md-3"><label class="form-label" for="pSaltar">Líneas a saltar al inicio</label><input id="pSaltar" type="number" min="0" name="saltar_lineas" class="form-control" value="{{ borrador.saltar_lineas or 0 }}"></div>
+          <div class="col-12" id="bloqueAncho" {% if borrador.formato != 'ancho_fijo' %}hidden{% endif %}>
+            <label class="form-label" for="pPos">Posiciones (una por línea: <code>campo,desde,largo</code>, contando desde 1)</label>
+            <textarea id="pPos" name="posiciones" rows="6" class="form-control font-monospace" placeholder="cedula,1,10&#10;nombre,11,40&#10;numero_operacion,51,12&#10;saldo_total,63,12">{{ borrador.posiciones_txt or '' }}</textarea>
+            <div class="form-text">Campos disponibles: {% for k in CAMPOS_CRM %}<code>{{ k }}</code>{{ ', ' if not loop.last }}{% endfor %}.</div></div>
+          <div class="col-12"><label class="form-label" for="pMuestra">Archivo de ejemplo del core</label><input id="pMuestra" type="file" name="muestra" class="form-control" accept=".xlsx,.xlsm,.xls,.csv,.txt,.prn,.dat,.dbf,.xml,.json">
+            <div class="form-text">Basta con unas pocas filas. El CRM muestra las columnas que encontró y sugiere a qué dato corresponde cada una.</div></div>
+        </div>
+        <button name="accion" value="analizar" class="btn btn-outline-primary mt-3"><i class="bi bi-search"></i> Analizar el ejemplo</button>
+        {% if columnas %}
+        <hr><h2 class="h6">Columnas encontradas: elija a qué dato del CRM corresponde cada una</h2>
+        <input type="hidden" name="total_columnas" value="{{ columnas|length }}">
+        <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Columna del archivo</th><th>Ejemplos</th><th>Dato en el CRM</th></tr></thead><tbody>
+        {% for c in columnas %}<tr><td><code>{{ c.columna }}</code><input type="hidden" name="col_{{ loop.index0 }}" value="{{ c.columna }}"></td>
+          <td class="small text-muted">{{ c.ejemplos|join(' · ') }}</td>
+          <td><select name="campo_{{ loop.index0 }}" class="form-select form-select-sm" aria-label="Dato para {{ c.columna }}"><option value="">(no usar)</option>{% for k, t in CAMPOS_CRM.items() %}<option value="{{ k }}" {{ 'selected' if c.sugerido == k }}>{{ t }}</option>{% endfor %}</select></td></tr>{% endfor %}
+        </tbody></table></div>
+        <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="solo_pagos" id="soloPagos"><label class="form-check-label" for="soloPagos">Este perfil es para archivos de <strong>pagos</strong> (no lleva cédula ni nombre)</label></div>
+        {% endif %}
+        {% if columnas or borrador.formato == 'ancho_fijo' %}<button name="accion" value="guardar" class="btn btn-primary mt-2"><i class="bi bi-save"></i> Guardar perfil</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+document.getElementById('pFormato').addEventListener('change', function () {
+  document.getElementById('bloqueAncho').hidden = this.value !== 'ancho_fijo';
+});
+</script>
+{% endblock %}

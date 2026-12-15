@@ -91,6 +91,14 @@ def mi_lista():
     resp = request.args.get("responsable", type=int) if current_user.ve_todo else None
     filas = lista_priorizada(current_user, resp)
     pendientes = [f for f in filas if not f["gestionado_hoy"]]
+    if request.args.get("exportar"):
+        return exportar.excel("mi_lista", "Mi lista", [
+            "Orden", "Socio", "Cédula", "Operación", "Tipo de cartera", "Responsable", "Saldo total", "Días de mora",
+            "Puntaje", "Motivos", "Gestionado hoy"], [
+            [i, f["socio"].nombre, f["socio"].cedula, f["op"].numero, f["op"].tipo_nombre,
+             f["op"].asignado_a.nombre if f["op"].asignado_a else "", f["op"].saldo_total, f["op"].dias_mora or 0,
+             f["puntos"], "; ".join(f"{m} ({p})" for p, m in f["motivos"]), "Sí" if f["gestionado_hoy"] else "No"]
+            for i, f in enumerate(filas, start=1)])
     usuarios = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre) \
         .all() if current_user.ve_todo else []
     return render_template("lideres/mi_lista.html", filas=filas[:300], pendientes=len(pendientes),
@@ -189,6 +197,14 @@ def plazos():
         q = q.filter(Plazo.cumplido.is_(False)).order_by(Plazo.vence)
     else:
         q = q.order_by(Plazo.vence.desc())
+    if request.args.get("exportar"):
+        return exportar.excel("plazos_audiencias", "Plazos", [
+            "Vence", "Tipo", "Descripción", "Lugar", "Socio", "Cédula", "Operación", "Juicio", "Juzgado", "Responsable",
+            "Cumplido", "Fecha cumplido"], [
+            [p.vence, TIPOS_PLAZO.get(p.tipo, p.tipo), p.descripcion, p.lugar, p.operacion.socio.nombre,
+             p.operacion.socio.cedula, p.operacion.numero, p.operacion.numero_juicio, p.operacion.juzgado,
+             p.operacion.asignado_a.nombre if p.operacion.asignado_a else "", "Sí" if p.cumplido else "No",
+             p.fecha_cumplido] for p in q.limit(50000)])
     filas = q.limit(500).all()
     return render_template("lideres/plazos.html", filas=filas, ver=ver, ahora=ahora(), TIPOS_PLAZO=TIPOS_PLAZO)
 

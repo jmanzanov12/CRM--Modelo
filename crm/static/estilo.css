@@ -77,3 +77,11 @@ main { padding: 1.5rem; }
 .jornada-activa { animation: latido 2s infinite; }
 @keyframes latido { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .miniaturas img { width: 64px; height: 64px; object-fit: cover; border-radius: .35rem; border: 1px solid #dee2e6; }
+
+/* Celulares: nada se sale de la pantalla (revisión de diciembre de 2026). */
+@media (max-width: 576px) {
+  .form-select.w-auto, .form-control.w-auto { max-width: calc(100vw - 2.5rem); }
+  form.d-flex { max-width: 100%; }
+  form.d-flex, .d-flex.gap-2 { flex-wrap: wrap; }
+  .badge.fs-6 { white-space: normal; text-align: left; }
+}

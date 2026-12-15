@@ -1,10 +1,11 @@
 """Arranque de la aplicación (patrón 'application factory' de Flask)."""
+import json
 import os
 import secrets
 from datetime import timedelta
 
 import click
-from flask import Flask, abort, render_template, request, session, url_for
+from flask import Flask, abort, redirect, render_template, request, session, url_for
 from flask_login import LoginManager, current_user
 
 from config import Config
@@ -32,6 +33,9 @@ def create_app(config_class=Config):
 
     db.init_app(app)
     login_manager.init_app(app)
+    from .intercambio import registrar_eventos
+
+    registrar_eventos()  # eventos en línea para el core (gestiones, acuerdos, pagos)
 
     from .alertas import bp as alertas_bp
     from .api import bp as api_bp
@@ -73,6 +77,9 @@ def create_app(config_class=Config):
 
     app.register_blueprint(rastreo_bp)
     from .firma_web import bp as firma_bp
+    from .doble_factor import bp as doble_factor_bp
+
+    app.register_blueprint(doble_factor_bp)
 
     app.register_blueprint(firma_bp)
 
@@ -102,11 +109,25 @@ def create_app(config_class=Config):
             token = request.form.get("_csrf") or request.headers.get("X-CSRF-Token")
             if not token or token != session.get("_csrf"):
                 abort(400, "La sesión expiró. Vuelva a cargar la página e intente de nuevo.")
+        # Clave temporal y doble factor exigido: no se puede usar el CRM hasta cumplirlos.
+        libres = ("auth.cambiar_clave", "auth.logout", "static", "doble_factor.configurar", "movil.service_worker",
+                  "movil.manifest", "movil.sin_conexion")
+        if current_user.is_authenticated and request.endpoint and request.endpoint not in libres \
+                and not request.path.startswith("/api/"):
+            if current_user.debe_cambiar_clave:
+                return redirect(url_for("auth.cambiar_clave"))
+            from .doble_factor import exigido
+
+            if not current_user.doble_factor and exigido(current_user):
+                return redirect(url_for("doble_factor.configurar"))
 
     @app.after_request
     def cabeceras(resp):
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        if request.is_secure:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         return resp
 
     @app.errorhandler(403)
@@ -225,6 +246,14 @@ def registrar_comandos(app):
         from .correo import enviar_agenda_diaria
 
         click.echo(enviar_agenda_diaria(forzar=forzar))
+
+    @app.cli.command("integracion")
+    def integracion_cmd():
+        """Procesa ya la carpeta de intercambio con el core y envía los eventos pendientes por webhook.
+        Sirve para programarlo en el Programador de tareas de Windows o en cron."""
+        from .intercambio import ciclo_integracion
+
+        click.echo(json.dumps(ciclo_integracion(forzar=True), ensure_ascii=False, indent=2, default=str))
 
     @app.cli.command("actualizar-db")
     def actualizar_db():

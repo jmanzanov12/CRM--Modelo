@@ -60,6 +60,10 @@ class User(UserMixin, db.Model):
     ultimo_ingreso = db.Column(db.DateTime)
     intentos_fallidos = db.Column(db.Integer, default=0)
     bloqueado_hasta = db.Column(db.DateTime)
+    # Doble factor (código de 6 dígitos de una app autenticadora, RFC 6238)
+    doble_factor = db.Column(db.Boolean, default=False)
+    totp_secreto = db.Column(db.String(64))
+    totp_ultimo_paso = db.Column(db.Integer)  # evita reutilizar el mismo código
     honorario_porcentaje = db.Column(db.Numeric(5, 2))  # sin uso (se dejó para no alterar bases existentes)
     # Seguimiento en línea (solo si la administración lo activa para este usuario): mientras su jornada está
     # iniciada, el celular envía su ubicación cada pocos minutos y la administración la ve en un mapa.
@@ -822,3 +826,22 @@ class Meta(db.Model):
 
     usuario = db.relationship("User")
     __table_args__ = (db.UniqueConstraint("usuario_id", "mes"),)
+
+
+class EventoIntegracion(db.Model):
+    """Bandeja de salida (patrón *outbox*) para trabajar en línea con el core u otros sistemas.
+
+    Cada gestión, acuerdo, cambio de estado de un acuerdo o pago genera un evento. El core puede
+    leerlos por la API (GET /api/v1/eventos?desde=<id>) o recibirlos al instante por *webhook* firmado.
+    Si el core está apagado, los eventos esperan aquí: no se pierde nada.
+    """
+
+    __tablename__ = "eventos_integracion"
+    id = db.Column(db.Integer, primary_key=True)
+    tipo = db.Column(db.String(40), nullable=False, index=True)
+    referencia_id = db.Column(db.Integer)
+    datos = db.Column(db.Text)
+    creado = db.Column(db.DateTime, default=ahora, index=True)
+    enviado = db.Column(db.DateTime)
+    intentos = db.Column(db.Integer, default=0)
+    ultimo_error = db.Column(db.String(300))

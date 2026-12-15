@@ -20,9 +20,28 @@ if os.path.exists(_env):
                 os.environ.setdefault(clave.strip(), valor.strip())
 
 
+def _clave_secreta():
+    """SECRET_KEY de la variable de entorno; si no existe, una al azar guardada en instance/.clave_secreta
+    (se crea la primera vez). Así ninguna instalación queda con una clave conocida."""
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    import secrets
+
+    ruta = os.path.join(INSTANCE_DIR, ".clave_secreta")
+    try:
+        if not os.path.exists(ruta):
+            os.makedirs(INSTANCE_DIR, exist_ok=True)
+            with open(ruta, "w", encoding="utf-8") as fh:
+                fh.write(secrets.token_hex(32))
+        with open(ruta, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:  # carpeta de solo lectura: clave al azar por proceso (las sesiones se cierran al reiniciar)
+        return secrets.token_hex(32)
+
+
 class Config:
-    # Clave para firmar las sesiones. En producción SIEMPRE defina SECRET_KEY.
-    SECRET_KEY = os.environ.get("SECRET_KEY", "cambie-esta-clave-en-produccion")
+    # Clave para firmar las sesiones: variable SECRET_KEY o una al azar propia de esta instalación.
+    SECRET_KEY = _clave_secreta()
 
     # Base de datos: SQLite por defecto (un archivo), PostgreSQL/MySQL/SQL Server en producción.
     SQLALCHEMY_DATABASE_URI = os.environ.get(

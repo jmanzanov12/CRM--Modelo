@@ -19,6 +19,7 @@ from .geo import puntos_del_socio
 from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
+from .conectores import EXTENSIONES, perfil as perfil_core, perfiles as perfiles_core
 from .importer import DECISIONES_DOBLE, RESULTADOS, CargaError, asignar, dobles_asignaciones, leer_excel, leer_plan_excel, procesar_carga
 from .lideres import TIPOS_PLAZO
 from .cumplimiento import (INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados,
@@ -110,6 +111,13 @@ def buscar():
         for op in ops.order_by(Socio.nombre).limit(300):
             socios.setdefault(op.socio_id, {"socio": op.socio, "operaciones": []})["operaciones"].append(op)
         resultados = list(socios.values())
+        if request.args.get("exportar"):
+            return exportar.excel("busqueda_socios", "Resultados", [
+                "Socio", "Cédula", "Operación", "Tipo de cartera", "Estado", "Saldo total", "Días de mora",
+                "Responsable", "Acuerdo vigente"], [
+                [r["socio"].nombre, r["socio"].cedula, op.numero, op.tipo_nombre, op.estado, op.saldo_total,
+                 op.dias_mora or 0, op.asignado_a.nombre if op.asignado_a else "",
+                 "Sí" if r["socio"].acuerdo_vigente else "No"] for r in resultados for op in r["operaciones"]])
         if len(resultados) == 1:
             return redirect(url_for("main.ficha", socio_id=resultados[0]["socio"].id))
     elif q:
@@ -896,9 +904,13 @@ def cargas():
         destino_id = None if sin_asignar else request.form.get("usuario_destino", type=int)
         try:
             if not archivo or not archivo.filename:
-                raise CargaError("Seleccione el archivo Excel.")
-            if not archivo.filename.lower().endswith((".xlsx", ".xlsm")):
-                raise CargaError("El archivo debe ser Excel (.xlsx). Si es .xls, ábralo y guárdelo como .xlsx.")
+                raise CargaError("Seleccione el archivo del core.")
+            if not archivo.filename.lower().endswith(EXTENSIONES):
+                raise CargaError("Formato no aceptado. Use Excel (.xlsx o .xls), texto (.csv o .txt), .dbf, .xml o .json.")
+            nombre_perfil = request.form.get("perfil") or ""
+            conf = perfil_core(nombre_perfil)
+            if nombre_perfil and conf is None:
+                raise CargaError("El perfil del core elegido ya no existe.")
             if tipo not in TIPOS_CARTERA:
                 raise CargaError("Seleccione el tipo de cartera.")
             solo_usuario = None
@@ -906,12 +918,12 @@ def cargas():
                 solo_usuario = db.session.get(User, destino_id)
                 if not solo_usuario or not solo_usuario.activo:
                     raise CargaError("El usuario elegido no existe o está inactivo.")
-            filas = leer_excel(archivo)
+            filas = leer_excel(archivo, archivo.filename, conf)
             conflictos = dobles_asignaciones(filas, tipo, solo_usuario)
             if conflictos:
                 # Nada se aplica hasta que la administración decida qué hacer con cada socio.
                 archivo.stream.seek(0)
-                token = _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar)
+                token = _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar, nombre_perfil)
                 return render_template("cartera/confirmar_dobles.html", conflictos=conflictos, token=token,
                                        tipo=tipo, archivo=archivo.filename, solo_usuario=solo_usuario,
                                        DECISIONES=DECISIONES_DOBLE, total=len(filas))
@@ -930,7 +942,7 @@ def cargas():
     receptores = {t: User.query.filter(User.activo.is_(True), User.recibe_cartera.in_([t, "ambas"]),
                                        User.peso_asignacion > 0).count() for t in TIPOS_CARTERA}
     return render_template("cartera/cargas.html", historial=historial, receptores=receptores,
-                           usuarios=_usuarios_asignables())
+                           usuarios=_usuarios_asignables(), perfiles=sorted(perfiles_core()))
 
 
 def _carpeta_pendientes():
@@ -944,13 +956,13 @@ def _carpeta_pendientes():
     return carpeta
 
 
-def _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar=False):
+def _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar=False, perfil=""):
     token = secrets.token_hex(16)
     carpeta = _carpeta_pendientes()
-    archivo.save(os.path.join(carpeta, f"{token}.xlsx"))
+    archivo.save(os.path.join(carpeta, f"{token}.xlsx"))  # se guarda con nombre fijo; el formato va en "archivo"
     with open(os.path.join(carpeta, f"{token}.json"), "w", encoding="utf-8") as f:
         json.dump({"tipo": tipo, "retirar": retirar, "destino_id": destino_id, "archivo": archivo.filename,
-                   "usuario_id": current_user.id, "sin_asignar": sin_asignar}, f)
+                   "usuario_id": current_user.id, "sin_asignar": sin_asignar, "perfil": perfil}, f)
     return token
 
 
@@ -980,7 +992,7 @@ def confirmar_carga(token):
         return redirect(url_for("main.cargas"))
     solo_usuario = db.session.get(User, meta["destino_id"]) if meta["destino_id"] else None
     try:
-        filas = leer_excel(ruta_xlsx)
+        filas = leer_excel(ruta_xlsx, meta["archivo"], perfil_core(meta.get("perfil")))
         conflictos = dobles_asignaciones(filas, meta["tipo"], solo_usuario)
         decisiones = {c["cedula"]: request.form.get(f"d_{c['cedula']}") for c in conflictos}
         faltan = [c for c in conflictos if decisiones[c["cedula"]] not in DECISIONES_DOBLE]

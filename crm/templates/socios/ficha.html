@@ -181,13 +181,13 @@
           </div>
           {% if a.observacion %}<div class="small text-muted mt-1" style="white-space: pre-line">{{ a.observacion }}</div>{% endif %}
           <div class="collapse {{ 'show' if a.estado == 'vigente' }}" id="cuotas{{ a.id }}">
-            <table class="table table-sm tabla-compacta mt-2 mb-1">
+            <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-1">
               <thead><tr><th>Cuota</th><th>Vence</th><th class="text-end">Valor</th><th class="text-end">Pagado</th><th>Estado</th></tr></thead>
               <tbody>{% for c in a.cuotas %}
                 <tr><td>{{ c.nombre }}</td><td>{{ c.fecha_vencimiento|fecha }}</td><td class="text-end">{{ c.monto|dinero }}</td><td class="text-end">{{ c.monto_pagado|dinero }}</td>
                   <td>{% if c.pagada %}<span class="badge bg-success">Pagada {{ c.fecha_pago|fecha }}</span>{% elif c.fecha_vencimiento < hoy() %}<span class="badge bg-danger">Vencida</span>{% else %}<span class="badge bg-light text-dark border">Pendiente</span>{% endif %}</td></tr>
               {% endfor %}</tbody>
-            </table>
+            </table></div>
             <div class="d-flex flex-wrap gap-2 mb-2 no-imprimir">
             {% if a.estado in ('vigente', 'incumplido') %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.editar_plan', acuerdo_id=a.id) }}"><i class="bi bi-calendar-week"></i> Modificar plan de pagos</a>{% endif %}
             {% if modelos_doc %}<form method="post" action="{{ url_for('modelos.generar', op_id=a.operacion_id) }}" class="d-flex gap-1" onsubmit="setTimeout(()=>location.reload(), 1500)">{{ csrf() }}<input type="hidden" name="acuerdo_id" value="{{ a.id }}">

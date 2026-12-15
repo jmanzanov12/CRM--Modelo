@@ -11,7 +11,7 @@ Tipos:
 """
 from datetime import datetime, time, timedelta
 
-from flask import Blueprint, current_app, g, render_template, url_for
+from flask import Blueprint, current_app, g, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import and_, func, or_
 
@@ -179,5 +179,16 @@ def alertas_de_socio(usuario, socio_id):
 def lista():
     alertas, total_sin = calcular_alertas(current_user)
     g._alertas = alertas
+    if request.args.get("exportar"):
+        from . import exportar
+
+        niveles = {"danger": "Urgente", "warning": "Para hoy", "info": "Próximo / nuevo", "secondary": "Sin gestión"}
+        return exportar.excel("alertas", "Alertas", [
+            "Prioridad", "Alerta", "Detalle", "Fecha", "Socio", "Cédula", "Operación", "Responsable"], [
+            [niveles.get(a["nivel"], a["nivel"]), a["titulo"], a["detalle"], a["fecha"],
+             a["socio"].nombre if a["socio"] else "", a["socio"].cedula if a["socio"] else "",
+             a["operacion"].numero if a["operacion"] else "",
+             a["operacion"].asignado_a.nombre if a["operacion"] and a["operacion"].asignado_a else ""]
+            for a in alertas])
     return render_template("alertas.html", alertas=alertas, total_sin=total_sin,
                            dias_sin=current_app.config["DIAS_SIN_GESTION"])

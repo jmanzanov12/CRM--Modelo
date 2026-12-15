@@ -3,8 +3,8 @@
 {% block contenido %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h1 class="h4 mb-0"><i class="bi bi-calendar-event"></i> Plazos y audiencias</h1>
-  <div class="btn-group"><a class="btn btn-sm {{ 'btn-primary' if ver == 'pendientes' else 'btn-outline-primary' }}" href="?ver=pendientes">Pendientes</a>
-    <a class="btn btn-sm {{ 'btn-primary' if ver == 'todos' else 'btn-outline-primary' }}" href="?ver=todos">Todos</a></div>
+  <div class="d-flex gap-2"><a class="btn btn-outline-success btn-sm" href="{{ request.path }}?{{ request.query_string.decode() }}{{ '&' if request.query_string }}exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a><div class="btn-group"><a class="btn btn-sm {{ 'btn-primary' if ver == 'pendientes' else 'btn-outline-primary' }}" href="?ver=pendientes">Pendientes</a>
+    <a class="btn btn-sm {{ 'btn-primary' if ver == 'todos' else 'btn-outline-primary' }}" href="?ver=todos">Todos</a></div></div>
 </div>
 <p class="text-muted small">Se registran desde la ficha del socio (sección <em>Plazos y audiencias</em>). Los términos en días hábiles excluyen sábados, domingos y los feriados configurados. Los vencidos y los de los próximos 3 días aparecen en Alertas y en la agenda diaria por correo.</p>
 <div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">

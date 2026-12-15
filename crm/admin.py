@@ -100,6 +100,9 @@ def usuario(user_id=None):
             u.jornada_desde = None
         if f.get("desbloquear") or f.get("restablecer"):
             u.intentos_fallidos, u.bloqueado_hasta = 0, None
+        if f.get("quitar_doble_factor") and current_user.rol == "admin":
+            u.doble_factor, u.totp_secreto, u.totp_ultimo_paso = False, None, None
+            auditar("Doble factor retirado", f"{u.usuario} (lo volverá a activar)")
         clave = (f.get("clave") or "").strip()
         clave_generada = None
         if nuevo or f.get("restablecer"):
@@ -244,8 +247,133 @@ def integracion():
             auditar("api_key_revocada", key.nombre)
             flash(f"Llave '{key.nombre}' revocada.", "success")
         db.session.commit()
+    from .conectores import perfiles as perfiles_core
+    from .intercambio import CODIFICACIONES, TIPOS_EVENTO, carpeta_base, ciclo_integracion, conf, guardar_conf
+    from .models import EventoIntegracion
+
+    if request.method == "POST" and request.form.get("accion") == "intercambio":
+        f = request.form
+        guardar_conf("intercambio_activo", "1" if f.get("activo") else "0")
+        guardar_conf("intercambio_carpeta", (f.get("carpeta") or "").strip())
+        guardar_conf("intercambio_minutos", str(max(f.get("minutos", 5, type=int) or 5, 1)))
+        guardar_conf("intercambio_perfil", f.get("perfil") or "")
+        guardar_conf("intercambio_codificacion", f.get("codificacion") if f.get("codificacion") in CODIFICACIONES
+                     else "utf-8-sig")
+        guardar_conf("intercambio_separador", f.get("separador") if f.get("separador") in (";", ",", "|") else ";")
+        url = (f.get("webhook_url") or "").strip()
+        if url and not url.lower().startswith(("https://", "http://")):
+            flash("La dirección del webhook debe empezar con https://", "danger")
+        else:
+            guardar_conf("webhook_url", url)
+            if f.get("webhook_secreto_nuevo"):
+                guardar_conf("webhook_secreto", secrets.token_hex(24))
+            guardar_conf("webhook_eventos", ",".join(t for t in TIPOS_EVENTO if f.get("ev_" + t)))
+            auditar("integracion_configurada", f"carpeta {'activa' if f.get('activo') else 'inactiva'}, "
+                                               f"webhook {'sí' if url else 'no'}")
+            flash("Configuración de integración guardada.", "success")
+        db.session.commit()
+    elif request.method == "POST" and request.form.get("accion") == "procesar_ahora":
+        try:
+            r = ciclo_integracion(forzar=True)
+            flash(f"Archivos procesados: {len(r.get('entrada', []))}. Archivos generados: "
+                  f"{', '.join(r.get('salida', [])) or 'ninguno'}. Eventos enviados: {r['webhooks']['enviados']}"
+                  + (f" (error: {r['webhooks']['error']})" if r['webhooks']['error'] else ""), "info")
+        except OSError as exc:
+            flash(f"No se pudo usar la carpeta de intercambio: {exc}", "danger")
+    try:
+        carpeta = carpeta_base()
+    except OSError:
+        carpeta = conf("intercambio_carpeta")
+    pendientes = EventoIntegracion.query.filter(EventoIntegracion.enviado.is_(None)).count()
+    ultimo_error = EventoIntegracion.query.filter(EventoIntegracion.enviado.is_(None),
+                                                  EventoIntegracion.ultimo_error.isnot(None)).first()
     return render_template("admin/integracion.html", llaves=ApiKey.query.order_by(ApiKey.creado.desc()).all(),
-                           token_nuevo=token_nuevo)
+                           token_nuevo=token_nuevo, perfiles=sorted(perfiles_core()), carpeta=carpeta,
+                           conf=conf, CODIFICACIONES=CODIFICACIONES, TIPOS_EVENTO=TIPOS_EVENTO,
+                           eventos_pendientes=pendientes, ultimo_error=ultimo_error)
+
+
+@bp.route("/integracion/perfiles", methods=["GET", "POST"])
+@rol_requerido("admin")
+def perfiles():
+    """Perfiles del core: cómo se llaman las columnas del reporte de cada core (o sus posiciones en
+    ancho fijo), formato de fecha y montos sin punto decimal. Se arma subiendo un archivo de ejemplo."""
+    from .conectores import (CAMPOS_CRM, FORMATOS_FECHA, FormatoError, columnas_detectadas, guardar_perfiles,
+                             perfiles as leer_perfiles)
+    from .intercambio import CODIFICACIONES
+
+    todos = leer_perfiles()
+    columnas, borrador = None, {}
+    f = request.form
+    if request.method == "POST":
+        accion = f.get("accion")
+        borrador = {"nombre": (f.get("nombre") or "").strip()[:60], "formato": f.get("formato") or "",
+                    "separador": f.get("separador") or "", "codificacion": f.get("codificacion") or "",
+                    "formato_fecha": f.get("formato_fecha") or "", "saltar_lineas": f.get("saltar_lineas", 0, type=int),
+                    "decimales_implicitos": f.get("decimales_implicitos", 0, type=int)}
+        if borrador["formato"] == "ancho_fijo":
+            posiciones, errores = [], []
+            for n, linea in enumerate((f.get("posiciones") or "").splitlines(), start=1):
+                partes = [p.strip() for p in linea.replace(";", ",").split(",") if p.strip()]
+                if not partes:
+                    continue
+                if len(partes) != 3 or partes[0] not in CAMPOS_CRM or not partes[1].isdigit() or not partes[2].isdigit():
+                    errores.append(f"línea {n}")
+                    continue
+                posiciones.append({"campo": partes[0], "desde": int(partes[1]), "largo": int(partes[2])})
+            borrador["posiciones"] = posiciones
+            borrador["posiciones_txt"] = f.get("posiciones") or ""
+            if errores:
+                flash("Revise las posiciones (campo, desde, largo): " + ", ".join(errores), "danger")
+                accion = ""
+        if accion == "eliminar":
+            todos.pop(f.get("perfil"), None)
+            guardar_perfiles(todos)
+            auditar("perfil_core_eliminado", f.get("perfil"))
+            db.session.commit()
+            flash("Perfil eliminado.", "success")
+            return redirect(url_for("admin.perfiles"))
+        if accion == "analizar":
+            archivo = request.files.get("muestra")
+            if not archivo or not archivo.filename:
+                flash("Suba un archivo de ejemplo del core.", "danger")
+            else:
+                try:
+                    columnas = columnas_detectadas(archivo, archivo.filename, borrador)
+                except (FormatoError, ValueError, UnicodeError) as exc:
+                    flash(f"No se pudo leer el ejemplo: {exc}", "danger")
+        elif accion == "editar":
+            borrador = dict(todos.get(f.get("perfil"), {}), nombre=f.get("perfil"))
+            borrador["posiciones_txt"] = "\n".join(f"{p['campo']},{p['desde']},{p['largo']}"
+                                                   for p in borrador.get("posiciones", []))
+            columnas = [{"columna": k, "sugerido": v, "ejemplos": []} for k, v in borrador.get("columnas", {}).items()]
+        elif accion == "guardar":
+            if not borrador["nombre"]:
+                flash("Escriba el nombre del perfil (por ejemplo, el nombre del core).", "danger")
+            else:
+                mapa = {}
+                for i in range(f.get("total_columnas", 0, type=int)):
+                    origen, destino = f.get(f"col_{i}"), f.get(f"campo_{i}")
+                    if origen and destino in CAMPOS_CRM:
+                        mapa[origen] = destino
+                borrador.pop("posiciones_txt", None)
+                if borrador["formato"] != "ancho_fijo":
+                    borrador["columnas"] = mapa
+                faltan = {"cedula", "nombre", "numero_operacion"} - set(
+                    [p["campo"] for p in borrador.get("posiciones", [])] if borrador["formato"] == "ancho_fijo"
+                    else mapa.values())
+                if faltan and not f.get("solo_pagos"):
+                    flash("Atención: el perfil no indica " + ", ".join(sorted(faltan)) +
+                          ". Se intentará reconocerlas por su nombre habitual al cargar.", "warning")
+                nombre = borrador.pop("nombre")
+                todos[nombre] = borrador
+                guardar_perfiles(todos)
+                auditar("perfil_core_guardado", nombre)
+                db.session.commit()
+                flash(f"Perfil «{nombre}» guardado. Ya puede elegirlo en Cargar cartera.", "success")
+                return redirect(url_for("admin.perfiles"))
+    return render_template("admin/perfiles.html", perfiles=todos, columnas=columnas, borrador=borrador,
+                           CAMPOS_CRM=CAMPOS_CRM, FORMATOS_FECHA=FORMATOS_FECHA, CODIFICACIONES=CODIFICACIONES)
 
 
 @bp.route("/bitacora")
@@ -297,8 +425,13 @@ def correos():
             flash(f"Agenda enviada: {r['enviados']} correo(s) enviados, {r['errores']} con error, "
                   f"{r['sin_correo']} usuario(s) sin correo.", "success")
         return redirect(url_for("admin.correos"))
-    pagina = EnvioCorreo.query.filter(EnvioCorreo.tipo != "corrida").order_by(EnvioCorreo.fecha.desc()) \
-        .paginate(per_page=100, error_out=False)
+    consulta = EnvioCorreo.query.filter(EnvioCorreo.tipo != "corrida").order_by(EnvioCorreo.fecha.desc())
+    if request.args.get("exportar"):
+        return exportar.excel("historial_correos", "Correos", ["Fecha", "Para", "Asunto", "Tipo", "Estado", "Detalle",
+                                                               "Socio"], [
+            [e.fecha, e.destinatario, e.asunto, e.tipo, e.estado, e.detalle, e.socio.nombre if e.socio else ""]
+            for e in consulta.limit(100000)])
+    pagina = consulta.paginate(per_page=100, error_out=False)
     sin_correo = User.query.filter(User.activo.is_(True), or_(User.email.is_(None), User.email == ""),
                                    or_(User.recibe_cartera != "ninguna", User.rol == "admin")).order_by(User.nombre).all()
     return render_template("admin/correos.html", pagina=pagina, configurado=correo_configurado(),

@@ -91,46 +91,25 @@ class CargaError(Exception):
     pass
 
 
-def leer_excel(archivo):
-    """Lee la primera hoja del Excel y devuelve una lista de diccionarios con columnas estándar."""
+def leer_excel(archivo, nombre=None, perfil=None):
+    """Lee el archivo de cartera (Excel, .xls, CSV/TXT, ancho fijo, .dbf, XML o JSON) y devuelve una lista
+    de diccionarios con columnas estándar. `perfil` es el perfil del core guardado por el administrador."""
+    from .conectores import FormatoError, aplicar_perfil, leer_tabla
+
     try:
-        wb = load_workbook(archivo, read_only=True, data_only=True)
-    except Exception as exc:  # archivo dañado o no es Excel
-        raise CargaError(f"No se pudo leer el archivo. ¿Es un Excel .xlsx válido? ({exc})")
-    ws = wb.worksheets[0]
-    filas = ws.iter_rows(values_only=True)
-    encabezado = None
-    # Busca la fila de encabezados en las primeras 10 filas (a veces hay títulos arriba).
-    for _ in range(10):
-        fila = next(filas, None)
-        if fila is None:
-            break
-        mapeo = {i: _ALIAS.get(normalizar(c)) for i, c in enumerate(fila)}
-        if sum(1 for v in mapeo.values() if v in OBLIGATORIAS) >= 2:
-            encabezado = mapeo
-            break
+        filas = leer_tabla(archivo, nombre, perfil)
+    except FormatoError as exc:
+        raise CargaError(str(exc))
+    encabezado, resultado = aplicar_perfil(filas, perfil, _ALIAS, OBLIGATORIAS)
     if not encabezado:
         raise CargaError(
             "No se encontró la fila de encabezados. El archivo debe tener al menos las columnas "
-            "Cédula, Nombre y Número de operación. Descargue la plantilla para ver el formato."
+            "Cédula, Nombre y Número de operación (o un perfil del core que diga cómo se llaman). "
+            "Descargue la plantilla para ver el formato."
         )
     faltan = [c for c in OBLIGATORIAS if c not in encabezado.values()]
     if faltan:
         raise CargaError("Faltan columnas obligatorias: " + ", ".join(faltan))
-
-    resultado = []
-    numero_fila = 1
-    for fila in filas:
-        numero_fila += 1
-        if fila is None or all(v is None or str(v).strip() == "" for v in fila):
-            continue
-        registro = {"_fila": numero_fila}
-        for i, valor in enumerate(fila):
-            canon = encabezado.get(i)
-            if canon and canon not in registro:
-                registro[canon] = valor
-        resultado.append(registro)
-    wb.close()
     return resultado
 
 

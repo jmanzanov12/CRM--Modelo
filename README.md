@@ -46,7 +46,8 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Doble asignación con autorización**: la carga se detiene si un socio ya tiene otro responsable (pasar, mantener a los dos o excluir). | *Cargar Excel* |
 | **Avisos al socio**: recordatorio de pago (cartera preventiva) y aviso amistoso de mora (cartera temprana) por correo, WhatsApp o SMS, automáticos o desde la ficha. Proveedor configurable en pantalla (Twilio, Meta o webhook). Alerta de pago próximo. | *Avisos al socio*; botón *Aviso de pago o mora* |
 | **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
-| **Integración con cualquier core** por Excel estándar o por API REST con llave (cartera, pagos, gestiones desde otros sistemas, acuerdos, reclamos). | *Integración (API)* y `docs/API.md` |
+| **Integración con cualquier core**, del más antiguo al más moderno: archivos Excel, .xls, CSV/TXT, ancho fijo (AS/400, COBOL), FoxPro .dbf, XML y JSON; **perfiles por core**; **carpeta de intercambio** automática; **API REST** con descripción OpenAPI y **eventos en línea** (webhook firmado o consulta). | *Integración* y `docs/INTEGRACION_CORES.md` |
+| **Doble factor** de ingreso con app autenticadora (exigible a administradores y líderes) y cambio obligatorio de la clave temporal. | *Doble factor* (arriba a la derecha) |
 | **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |
 
 ### Roles
@@ -168,6 +169,9 @@ crm/
   views.py          Pantallas principales (inicio, búsqueda, ficha, cartera, cargas, gestiones, acuerdos)
   admin.py          Usuarios, catálogos, llaves de API, bitácora
   api.py            API para el core financiero
+  conectores.py     Lectura de archivos de cualquier core y perfiles
+  intercambio.py    Carpeta de intercambio y eventos en línea (webhooks)
+  doble_factor.py   Código del celular al ingresar (TOTP)
   auth.py           Ingreso y permisos por rol
   exportar.py       Generación de archivos Excel
   seed.py           Listas iniciales (tipos de gestión, estados procesales…) y datos de demostración
@@ -180,6 +184,7 @@ docs/GUIA_SISTEMAS.md           Guía para el área de sistemas de cada entidad
 docs/INSTALACION.md             Instalación en los servidores de una entidad
 docs/DOMINIO_PROPIO.md          Dominio propio por entidad en el servidor compartido (uso interno)
 docs/API.md         Guía de integración para el equipo de sistemas
+docs/INTEGRACION_CORES.md  Caminos de integración, formatos y cores del mercado
 docs/COMPARATIVO.md Comparativo con CRM de cobranza del mercado e ideas para siguientes versiones
 ```
 
