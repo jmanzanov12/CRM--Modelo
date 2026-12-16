@@ -27,7 +27,7 @@ def test_tabla_de_calificacion_seps():
 
 def test_rojo_reservado_para_alertas():
     assert all(es_rojo(c) for c in ("#7a0019", "#d62828", "#ff0000", "#b22222", "#e63946"))
-    assert not any(es_rojo(c) for c in ("#1b2a41", "#2f5d8a", "#0f5e4f", "#f2b705", "#6c757d", "#000000", "#ffffff"))
+    assert not any(es_rojo(c) for c in ("#1b2a41", "#2f5d8a", "#123b6d", "#f2b705", "#6c757d", "#000000", "#ffffff"))
 
 
 def _cargar(c):
