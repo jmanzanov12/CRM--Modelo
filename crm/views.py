@@ -5,6 +5,7 @@ import re
 import secrets
 import uuid
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
@@ -13,7 +14,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import contains_eager, joinedload
 from werkzeug.utils import secure_filename
 
-from . import exportar, geo
+from . import exportar, geo, riesgo
 from .firmas import ESTADOS as ESTADOS_FIRMA
 from .geo import puntos_del_socio
 from .alertas import alertas_de_socio, contar_alertas
@@ -125,6 +126,27 @@ def buscar():
     return render_template("socios/buscar.html", q=q, resultados=resultados)
 
 
+def resumen_deuda(operaciones, acuerdos, pagos):
+    """Lo que el usuario debe ver primero en la ficha: cuánto debe, cuánto está vencido, cuotas atrasadas,
+    calificación de riesgo, juicio y acuerdo."""
+    activas = [o for o in operaciones if o.estado == "activa"]
+    califs = [o.calificacion_riesgo for o in activas]
+    peor = max(califs, key=riesgo.CALIFICACIONES.index) if califs else None
+    vigentes = [a for a in acuerdos if a.estado == "vigente"]
+    ultimo_pago = pagos[0] if pagos else None
+    return {
+        "saldo_total": sum((o.saldo_total or 0 for o in activas), Decimal("0")),
+        "saldo_vencido": sum((o.saldo_vencido or 0 for o in activas), Decimal("0")),
+        "saldo_capital": sum((o.saldo_capital or 0 for o in activas), Decimal("0")),
+        "cuotas_atrasadas": sum((o.cuotas_vencidas or 0 for o in activas)),
+        "cuotas_acuerdo_vencidas": sum(len(a.cuotas_vencidas) for a in vigentes),
+        "dias_mora": max((o.dias_mora or 0 for o in activas), default=0),
+        "calificacion": peor, "riesgo_nombre": riesgo.NOMBRES_RIESGO.get(peor, ""),
+        "juicios": [o for o in activas if o.numero_juicio or o.tipo_cartera == "judicial"],
+        "acuerdos": vigentes, "operaciones": len(activas), "ultimo_pago": ultimo_pago,
+    }
+
+
 @bp.route("/socio/<int:socio_id>")
 @login_required
 def ficha(socio_id):
@@ -158,6 +180,7 @@ def ficha(socio_id):
 
     return render_template(
         "socios/ficha.html", socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
+        resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
         documentos=documentos_lista, historial_asig=historial_asig,
         puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
@@ -390,6 +413,7 @@ def nuevo_acuerdo():
             deuda_original=request.form.get("deuda_original") or None,
             valor_condonado=request.form.get("valor_condonado") or None,
             motivo_condonacion=request.form.get("motivo_condonacion"),
+            formalidad=request.form.get("formalidad"),
         )
         if reclamo:
             acuerdo.reclamo_id = reclamo.id

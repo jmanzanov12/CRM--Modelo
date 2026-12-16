@@ -45,7 +45,9 @@ COLUMNAS = {
     "saldo_vencido": ["saldo_vencido", "vencido", "capital_vencido", "valor_vencido"],
     "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total"],
     "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso"],
-    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora"],
+    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora", "cuotas_atrasadas", "dividendos_vencidos"],
+    "calificacion": ["calificacion", "calificacion_riesgo", "calificacion_de_riesgo", "categoria_riesgo",
+                     "calif"],
     "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento"],
     "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
     "fecha_proximo_pago": ["fecha_proximo_pago", "proximo_pago", "fecha_proxima_cuota", "proxima_cuota",
@@ -59,7 +61,8 @@ COLUMNAS = {
     "direccion_trabajo": ["direccion_trabajo", "direccion_laboral", "lugar_trabajo"],
     "garante": ["garante", "nombre_garante", "garantes"],
     "cedula_garante": ["cedula_garante", "identificacion_garante"],
-    "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso"],
+    "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso", "numero_de_juicio",
+                      "numero_de_proceso", "no_juicio", "nro_proceso", "causa", "numero_causa"],
     "juzgado": ["juzgado", "unidad_judicial", "judicatura"],
     "estado_procesal": ["estado_procesal", "estado_juicio", "etapa_procesal"],
     "tipo_proceso": ["tipo_proceso", "tipo_de_proceso", "procedimiento", "tipo_juicio", "tipo_de_juicio", "via"],
@@ -385,7 +388,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         for campo, valor in datos.items():
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
                 "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante",
-                "fecha_proximo_pago"
+                "fecha_proximo_pago", "calificacion"
             ):
                 if valor is None:
                     continue
@@ -544,6 +547,9 @@ def _convertir(fila):
     for campo in CAMPOS_SOCIO + CAMPOS_OPERACION_TEXTO + ("asignar_a",):
         if campo in fila:
             datos[campo] = limpiar_texto(fila.get(campo))
+    if "calificacion" in fila:
+        from .riesgo import normalizar_calificacion
+        datos["calificacion"] = normalizar_calificacion(fila.get("calificacion"))
     if "cedula_garante" in fila and fila.get("cedula_garante"):
         datos["cedula_garante"] = limpiar_cedula(fila.get("cedula_garante"))
     if datos.get("saldo_total") is None and datos.get("saldo_capital") is not None:

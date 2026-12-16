@@ -184,6 +184,19 @@ def _hex_valido(valor):
     return bool(valor) and re.fullmatch(r"#[0-9a-fA-F]{6}", valor) is not None
 
 
+def es_rojo(color):
+    """True si el color es rojo, granate, carmesí o rojo anaranjado. El rojo queda reservado para
+    alertas, mora y vencimientos: una entidad no puede usarlo como color de su marca en el CRM."""
+    import colorsys
+
+    if not _hex_valido(color):
+        return False
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    tono = h * 360
+    return (tono >= 335 or tono <= 20) and s >= 0.3 and 0.12 <= l <= 0.9
+
+
 def _luminancia(color):
     r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
     lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
@@ -210,7 +223,7 @@ def _tema():
     try:
         for clave in tema:
             reg = db.session.get(Configuracion, clave)
-            if reg and _hex_valido(reg.valor):
+            if reg and _hex_valido(reg.valor) and not es_rojo(reg.valor):
                 tema[clave] = reg.valor
     except Exception:  # base aún sin la tabla
         db.session.rollback()

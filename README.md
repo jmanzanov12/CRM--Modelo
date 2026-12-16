@@ -14,6 +14,9 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 |---|---|
 | **Carga de cartera** judicial o extrajudicial desde Excel (o desde el core por API), **masiva o por usuario**. Detecta nuevos, continúan, reingresos, cambios de tipo y retirados respecto de la carga anterior, y guarda el saldo anterior para ver quién pagó. | Menú *Cargar Excel* |
 | **¿Pagó o no pagó?** Cada operación muestra cuánto bajó o subió su saldo desde la carga anterior; la cartera se filtra por "bajó el saldo", "subió", "aumentó la mora" o "asignadas en la última carga". | *Cartera* y ficha del socio |
+| **Ficha del socio con el resumen de la deuda arriba**: saldo total de la obligación, saldo vencido, cuotas atrasadas, días de mora, calificación de riesgo, juicio (número, tipo y etapa), acuerdo (formal o verbal, próxima cuota) y último pago. | Ficha del socio |
+| **Calificación de riesgo A1 a E**: la que envía el core (columna *Calificación*) o, si no viene, calculada con los días de mora y el segmento del crédito según la tabla de la SEPS. Cada pago guarda en qué calificación pagó el socio. | Ficha, *Tablero → Calificación de riesgo* |
+| **Reportes de casos**: cuántos casos con y sin acuerdo, con número de juicio, acuerdos formales y verbales, actas, promesas, reclamos, y casos y saldos por calificación, tramo de mora, agencia, producto, responsable, tipo de proceso y etapa. Todo se exporta a Excel. | *Tablero → Casos* |
 | **Tablero de indicadores** de recuperación y de gestión (tasa de recuperación, acuerdos cumplidos e incumplidos, actas, promesas, cobertura, contactabilidad, etapas procesales, información nueva del socio, productividad), exportable a Excel e imprimible a PDF. | Menú *Tablero* |
 | **Histórico exportable**: todo el histórico (socios, operaciones, gestiones, acuerdos, cuotas, pagos, documentos, asignaciones y saldos por carga) de toda la cartera o de un solo socio. | *Tablero → Exportar histórico* y botón *Histórico* en la ficha |
 | **Información nueva del socio** (teléfonos, direcciones) registrada en el historial y protegida de las cargas del core. | Botón *Datos nuevos* en la ficha |
@@ -169,7 +172,8 @@ crm/
   importer.py       Lectura del Excel, comparación con la carga anterior y asignación automática
   servicios.py      Reglas de negocio: registrar gestión, crear acuerdo con cuotas, aplicar pagos
   alertas.py        Cálculo de alertas
-  tablero.py        Indicadores del tablero y exportación del histórico
+  tablero.py        Indicadores del tablero (recuperación, gestión, casos, riesgo) y exportación del histórico
+  riesgo.py         Calificación de riesgo A1…E (tabla SEPS por segmento) 
   views.py          Pantallas principales (inicio, búsqueda, ficha, cartera, cargas, gestiones, acuerdos)
   admin.py          Usuarios, catálogos, llaves de API, bitácora
   api.py            API para el core financiero

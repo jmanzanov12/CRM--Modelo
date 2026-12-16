@@ -20,7 +20,7 @@ reingresos, cambios de tipo, retirados y asignación automática).
   "operaciones": [
     {"cedula": "0401234567", "nombre": "PEREZ LOPEZ JUAN", "numero_operacion": "OP-000123",
      "producto": "Consumo", "agencia": "Matriz", "monto_original": 5000, "saldo_capital": 3200.5,
-     "saldo_vencido": 850, "saldo_total": 3500.75, "dias_mora": 95, "cuotas_vencidas": 3,
+     "saldo_vencido": 850, "saldo_total": 3500.75, "dias_mora": 95, "cuotas_vencidas": 3, "calificacion": "C2",
      "fecha_concesion": "2024-03-15", "fecha_vencimiento": "2027-03-15",
      "telefono": "062980000", "celular": "0991234567", "email": "socio@correo.com",
      "direccion": "Calle Sucre", "direccion_trabajo": "", "garante": "GOMEZ ANA",

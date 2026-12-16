@@ -37,6 +37,7 @@ CARTERA_POR_DEFECTO = {
     "oficial": "extrajudicial",
 }
 TIPOS_CARTERA = {"judicial": "Judicial", "extrajudicial": "Extrajudicial"}
+FORMALIDADES = {"formal": "Formal (escrito y firmado)", "verbal": "Verbal", "sin_clasificar": "Sin clasificar"}
 RECIBE_CARTERA = {"ninguna": "No recibe", "judicial": "Judicial", "extrajudicial": "Extrajudicial", "ambas": "Ambas"}
 
 
@@ -169,6 +170,8 @@ class Operacion(db.Model):
     estado_procesal = db.Column(db.String(100))
     fecha_estado_procesal = db.Column(db.Date)
     tipo_proceso = db.Column(db.String(20))  # ver TIPOS_PROCESO
+    # Calificación de riesgo enviada por el core (A1…E). Si no viene, se calcula (ver crm/riesgo.py).
+    calificacion = db.Column(db.String(3))
     # Control de cartera
     estado = db.Column(db.String(15), default="activa", index=True)  # activa | retirada
     asignado_a_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
@@ -191,6 +194,15 @@ class Operacion(db.Model):
     @property
     def tipo_nombre(self):
         return TIPOS_CARTERA.get(self.tipo_cartera, self.tipo_cartera)
+
+    @property
+    def calificacion_riesgo(self):
+        from .riesgo import de_operacion
+        return de_operacion(self)
+
+    @property
+    def acuerdo_vigente(self):
+        return Acuerdo.query.filter_by(operacion_id=self.id, estado="vigente").order_by(Acuerdo.id.desc()).first()
 
     @property
     def variacion_saldo(self):
@@ -343,6 +355,8 @@ class Acuerdo(db.Model):
     deuda_original = db.Column(db.Numeric(14, 2))
     valor_condonado = db.Column(db.Numeric(14, 2))
     motivo_condonacion = db.Column(db.String(300))
+    # formal (escrito y firmado) | verbal (pactado de palabra: llamada, visita…). El acta siempre es formal.
+    formalidad = db.Column(db.String(10), index=True)
 
     operacion = db.relationship("Operacion")
     socio = db.relationship("Socio")
@@ -356,6 +370,14 @@ class Acuerdo(db.Model):
     @property
     def tipo_nombre(self):
         return "Acta transaccional" if self.tipo == "acta" else "Acuerdo de pago"
+
+    @property
+    def formalidad_efectiva(self):
+        return "formal" if self.tipo == "acta" else (self.formalidad or "sin_clasificar")
+
+    @property
+    def formalidad_nombre(self):
+        return FORMALIDADES.get(self.formalidad_efectiva, "Sin clasificar")
 
     @property
     def total_pagado(self):
@@ -421,6 +443,9 @@ class Pago(db.Model):
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     # Responsable del caso cuando entró el pago (para honorarios y metas)
     responsable_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
+    # Foto del riesgo el día del pago: en qué calificación y con cuántos días de mora pagó.
+    calificacion = db.Column(db.String(3), index=True)
+    dias_mora = db.Column(db.Integer)
     creado = db.Column(db.DateTime, default=ahora)
 
     operacion = db.relationship("Operacion")

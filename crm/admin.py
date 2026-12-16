@@ -464,11 +464,16 @@ def institucion():
             reg = db.session.get(Configuracion, "logo_archivo")
             if reg:
                 reg.valor = None
-        from . import TEMA_INSTITUCIONAL, _hex_valido
+        from . import TEMA_INSTITUCIONAL, _hex_valido, es_rojo
 
         for clave in TEMA_INSTITUCIONAL:
             valor = (request.form.get(clave) or "").strip()
             reg = db.session.get(Configuracion, clave) or Configuracion(clave=clave)
+            if es_rojo(valor) and not request.form.get("tema_institucional"):
+                flash(f"El color {valor} es rojo y no se guardó: el rojo está reservado para alertas, mora y "
+                      "vencimientos. Elija otro color de la marca (azul, verde, gris, dorado…).", "warning")
+                db.session.add(reg)
+                continue
             reg.valor = None if request.form.get("tema_institucional") or not _hex_valido(valor) else valor
             db.session.add(reg)
         for clave, _, _ in CAMPOS_INSTITUCION:

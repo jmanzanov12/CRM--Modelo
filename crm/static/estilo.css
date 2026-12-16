@@ -104,3 +104,9 @@ main { padding: 1.5rem; }
   form.d-flex, .d-flex.gap-2 { flex-wrap: wrap; }
   .badge.fs-6 { white-space: normal; text-align: left; }
 }
+
+/* Resumen de la deuda en la ficha del socio */
+.resumen-deuda { border-left: 4px solid var(--crm-acento); }
+.resumen-deuda .etiqueta { font-size: .72rem; color: #5c636a; text-transform: uppercase; letter-spacing: .03em; }
+.resumen-deuda .valor { font-size: 1.25rem; font-weight: 700; color: var(--crm-texto-marca); }
+.resumen-deuda .valor .badge { font-size: 1rem; }

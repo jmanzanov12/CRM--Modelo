@@ -120,3 +120,12 @@ un reporte de cartera de ejemplo y crear el perfil.
 * Diseño compatible con la idea de dominios de servicio de **BIAN** (cobranza y recuperación como un
   dominio separado del core, que se comunica por mensajes) y con mensajes de pago **ISO 20022** a través
   del core: el CRM no mueve dinero, solo recibe la confirmación del pago.
+
+
+## Calificación de riesgo
+
+Si el core envía la calificación de cada operación (columna `calificacion`, `calificacion_riesgo` o
+`categoria_riesgo`, con valores A1, A2, A3, B1, B2, C1, C2, D o E; se aceptan formas como `A-1`), el CRM
+usa esa. Si no la envía, la calcula con los días de mora y el segmento del crédito, según la tabla de la
+SEPS para cooperativas y mutualistas (`crm/riesgo.py`). Bancos y empresas con otra tabla deben enviar la
+calificación desde su core. Cada pago guarda la calificación y los días de mora de ese día.

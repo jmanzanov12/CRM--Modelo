@@ -330,13 +330,18 @@ def test_marca_manzcore_y_colores_del_cliente(app):
     assert "ManzCore 360" in html and "Ab. José Alberto Manzano Villena" in html
     login(c, "admin")
     assert "--crm-primario: #1b2a41" in c.get("/").get_data(as_text=True)  # tema institucional
-    c.post("/admin/institucion", data={"color_menu": "#7a0019", "color_acento": "#f2b705"})
+    c.post("/admin/institucion", data={"color_menu": "#0f5e4f", "color_acento": "#f2b705"})
     html = c.get("/").get_data(as_text=True)
-    assert "--crm-primario: #7a0019" in html and "--crm-acento: #f2b705" in html
+    assert "--crm-primario: #0f5e4f" in html and "--crm-acento: #f2b705" in html
     assert "--crm-texto-acento: #111827" in html  # botón amarillo: texto oscuro para que se lea
-    assert "--crm-texto-marca: #7a0019" in html and contraste_con_blanco("#7a0019") >= 4.5  # enlaces legibles
+    assert "--crm-texto-marca: #0f5e4f" in html and contraste_con_blanco("#0f5e4f") >= 4.5  # enlaces legibles
     assert "ManzCore 360" in html and "Ab. José Alberto Manzano Villena" in html  # la marca se conserva
-    c.post("/admin/institucion", data={"color_menu": "#7a0019", "tema_institucional": "1"})
+    # El rojo está reservado para alertas: no se acepta como color del cliente
+    r = c.post("/admin/institucion", data={"color_menu": "#7a0019", "color_acento": "#d62828"}, follow_redirects=True)
+    html = r.get_data(as_text=True)
+    assert "es rojo y no se guardó" in html
+    assert "--crm-primario: #0f5e4f" in html and "--crm-acento: #f2b705" in html  # se conservan los anteriores
+    c.post("/admin/institucion", data={"color_menu": "#0f5e4f", "tema_institucional": "1"})
     assert "--crm-primario: #1b2a41" in c.get("/").get_data(as_text=True)
     c.post("/admin/institucion", data={"color_menu": "rojo</style><script>"})  # solo colores válidos
     assert "<script>alert" not in c.get("/").get_data(as_text=True)

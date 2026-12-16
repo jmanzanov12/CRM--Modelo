@@ -82,12 +82,43 @@
   </div>
 </div>
 
+{# ---------- Resumen de la deuda: lo primero que se ve ---------- #}
+{% set R = resumen %}
+{% if R.operaciones %}
+<div class="card mb-3 resumen-deuda">
+  <div class="card-body py-2">
+    <div class="row g-2 text-center text-md-start">
+      <div class="col-6 col-md"><div class="etiqueta">Saldo total de la obligación</div><div class="valor">{{ R.saldo_total|dinero }}</div>
+        <div class="small text-muted">{{ R.operaciones }} operación{{ 'es' if R.operaciones != 1 }} activa{{ 's' if R.operaciones != 1 }}</div></div>
+      <div class="col-6 col-md"><div class="etiqueta">Saldo vencido</div><div class="valor {{ 'text-danger' if R.saldo_vencido > 0 }}">{{ R.saldo_vencido|dinero }}</div>
+        {% if R.saldo_capital %}<div class="small text-muted">Capital {{ R.saldo_capital|dinero }}</div>{% endif %}</div>
+      <div class="col-6 col-md"><div class="etiqueta">Cuotas atrasadas</div><div class="valor">{{ R.cuotas_atrasadas }}</div>
+        <div class="small text-muted">{{ R.dias_mora }} día{{ 's' if R.dias_mora != 1 }} de mora{% if R.cuotas_acuerdo_vencidas %} · {{ R.cuotas_acuerdo_vencidas }} del acuerdo{% endif %}</div></div>
+      <div class="col-6 col-md"><div class="etiqueta">Calificación de riesgo</div>
+        <div class="valor"><span class="badge text-bg-{{ color_calif(R.calificacion) }}" title="Calificación del core o calculada por días de mora (tabla SEPS)">{{ R.calificacion }}</span></div>
+        <div class="small text-muted">{{ R.riesgo_nombre }}</div></div>
+      <div class="col-6 col-md"><div class="etiqueta">Juicio</div>
+        {% if R.juicios %}{% for j in R.juicios %}<div class="fw-semibold">{{ j.numero_juicio or 'Sin número de juicio' }}</div>
+          <div class="small text-muted">{% if j.tipo_proceso %}{{ TIPOS_PROCESO.get(j.tipo_proceso, j.tipo_proceso).split(' (')[0] }} · {% endif %}{{ j.estado_procesal or 'etapa sin registrar' }}</div>{% endfor %}
+        {% else %}<div class="fw-semibold">No tiene</div>{% endif %}</div>
+      <div class="col-6 col-md"><div class="etiqueta">Acuerdo</div>
+        {% if R.acuerdos %}{% for a in R.acuerdos %}<div class="fw-semibold">{{ a.tipo_nombre }} · {{ a.formalidad_nombre.split(' (')[0] }}</div>
+          <div class="small text-muted">{% set pc = a.proxima_cuota %}{% if pc %}Próxima cuota {{ pc.fecha_vencimiento|fecha }}{% else %}Sin cuotas pendientes{% endif %}</div>{% endfor %}
+        {% else %}<div class="fw-semibold">Sin acuerdo</div>{% endif %}</div>
+      <div class="col-6 col-md"><div class="etiqueta">Último pago</div>
+        {% if R.ultimo_pago %}<div class="fw-semibold">{{ R.ultimo_pago.monto|dinero }}</div><div class="small text-muted">{{ R.ultimo_pago.fecha|fecha }}{% if R.ultimo_pago.calificacion %} · pagó en {{ R.ultimo_pago.calificacion }}{% endif %}</div>
+        {% else %}<div class="fw-semibold">Sin pagos</div>{% endif %}</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 {# ---------- Estado del acuerdo (lo primero que debe ver el usuario) ---------- #}
 {% if acuerdo_vigente %}
   {% set a = acuerdo_vigente %}{% set venc = a.cuotas_vencidas %}{% set prox = a.proxima_cuota %}
   <div class="alert {{ 'alert-danger border-danger' if venc else 'alert-success border-success' }} banner-acuerdo d-flex flex-wrap gap-4 align-items-center">
     <div><i class="bi bi-file-earmark-check fs-3"></i></div>
-    <div><div class="small text-uppercase fw-semibold">{{ a.tipo_nombre }} vigente</div>
+    <div><div class="small text-uppercase fw-semibold">{{ a.tipo_nombre }} vigente · {{ a.formalidad_nombre }}</div>
       <div>Desde {{ a.fecha|fecha }} · Op. {{ a.operacion.numero }} · por {{ a.usuario.nombre }}</div></div>
     <div><div class="small">Total</div><strong>{{ a.monto_total|dinero }}</strong></div>
     <div><div class="small">Pagado</div><strong>{{ a.total_pagado|dinero }}</strong></div>
@@ -111,7 +142,7 @@
     <div class="card mb-3">
       <div class="card-header"><i class="bi bi-folder2-open"></i> Operaciones ({{ activas|length }} activa{{ 's' if activas|length != 1 }})</div>
       <div class="table-responsive"><table class="table tabla-compacta mb-0">
-        <thead><tr><th>Operación</th><th>Cartera</th><th class="text-end">Saldo total</th><th>Mora</th><th>Situación judicial</th><th>Responsable</th></tr></thead>
+        <thead><tr><th>Operación</th><th>Cartera</th><th class="text-end">Saldo total</th><th>Mora y riesgo</th><th>Situación judicial</th><th>Responsable</th></tr></thead>
         <tbody>
         {% for op in operaciones %}
           <tr class="{{ 'text-muted' if op.estado != 'activa' }}">
@@ -120,7 +151,9 @@
             <td>{{ badge_tipo(op.tipo_cartera) }}</td>
             <td class="text-end">{{ op.saldo_total|dinero }}{% if op.saldo_capital is not none %}<div class="small text-muted">Capital {{ op.saldo_capital|dinero }}</div>{% endif %}
               {% set v = op.variacion_saldo %}{% if v is not none and v != 0 %}<div class="small {{ 'text-success' if v < 0 else 'text-danger' }}"><i class="bi bi-arrow-{{ 'down' if v < 0 else 'up' }}"></i> {{ (v if v > 0 else -v)|dinero }} vs. carga anterior</div>{% endif %}</td>
-            <td>{{ mora(op.dias_mora) }}</td>
+            <td>{{ mora(op.dias_mora) }} <span class="badge text-bg-{{ color_calif(op.calificacion_riesgo) }}" title="Calificación de riesgo">{{ op.calificacion_riesgo }}</span>
+              {% if op.saldo_vencido %}<div class="small text-muted">Vencido {{ op.saldo_vencido|dinero }}</div>{% endif %}
+              {% if op.cuotas_vencidas %}<div class="small text-muted">{{ op.cuotas_vencidas }} cuota{{ 's' if op.cuotas_vencidas != 1 }} atrasada{{ 's' if op.cuotas_vencidas != 1 }}</div>{% endif %}</td>
             <td class="small">{% if op.numero_juicio or op.estado_procesal %}
               <div><strong>{{ op.estado_procesal or 'Sin estado' }}</strong>{% if op.fecha_estado_procesal %} ({{ op.fecha_estado_procesal|fecha }}){% endif %}</div>
               <div class="text-muted">{% if op.tipo_proceso %}{{ TIPOS_PROCESO.get(op.tipo_proceso, op.tipo_proceso).split(' (')[0] }} · {% endif %}{{ op.numero_juicio or '' }} {{ op.juzgado or '' }}</div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
@@ -412,7 +445,8 @@
   <div class="modal-body">
     {% if not activas %}<p class="text-muted">No hay operaciones activas.</p>{% else %}
     <div class="row g-3">
-      <div class="col-md-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select"><option value="acuerdo">Acuerdo de pago</option><option value="acta">Acta transaccional</option></select></div>
+      <div class="col-md-3"><label class="form-label">Tipo</label><select name="tipo" class="form-select"><option value="acuerdo">Acuerdo de pago</option><option value="acta">Acta transaccional</option></select></div>
+      <div class="col-md-3"><label class="form-label">Forma del acuerdo</label><select name="formalidad" class="form-select" title="Formal: escrito y firmado. Verbal: pactado por llamada o visita. El acta siempre es formal."><option value="formal">Formal (escrito y firmado)</option><option value="verbal">Verbal</option></select></div>
       <div class="col-md-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" id="acOp">
         {% for op in activas %}<option value="{{ op.id }}" data-saldo="{{ op.saldo_total or 0 }}">{{ op.numero }} · saldo {{ op.saldo_total|dinero }}</option>{% endfor %}</select></div>
       {% if reclamos %}<div class="col-12"><label class="form-label"><i class="bi bi-shield-exclamation"></i> ¿El acuerdo sale de un reclamo?</label>

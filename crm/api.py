@@ -60,7 +60,9 @@ def _op_json(op):
     return {
         "numero_operacion": op.numero, "tipo_cartera": op.tipo_cartera, "estado": op.estado,
         "producto": op.producto, "agencia": op.agencia, "saldo_capital": _num(op.saldo_capital),
-        "saldo_total": _num(op.saldo_total), "dias_mora": op.dias_mora, "numero_juicio": op.numero_juicio,
+        "saldo_total": _num(op.saldo_total), "saldo_vencido": _num(op.saldo_vencido),
+        "cuotas_vencidas": op.cuotas_vencidas, "dias_mora": op.dias_mora, "calificacion": op.calificacion_riesgo,
+        "numero_juicio": op.numero_juicio,
         "juzgado": op.juzgado, "estado_procesal": op.estado_procesal,
         "responsable": op.asignado_a.usuario if op.asignado_a else None, "ultima_gestion": _f(op.ultima_gestion),
     }
@@ -68,7 +70,7 @@ def _op_json(op):
 
 def _acuerdo_json(a):
     return {
-        "id": a.id, "tipo": a.tipo, "numero_operacion": a.operacion.numero, "cedula": a.socio.cedula,
+        "id": a.id, "tipo": a.tipo, "formalidad": a.formalidad_efectiva, "numero_operacion": a.operacion.numero, "cedula": a.socio.cedula,
         "fecha": _f(a.fecha), "estado": a.estado, "monto_total": _num(a.monto_total), "pagado": _num(a.total_pagado),
         "saldo": _num(a.saldo),
         "cuotas": [{"numero": c.numero, "vence": _f(c.fecha_vencimiento), "valor": _num(c.monto),
