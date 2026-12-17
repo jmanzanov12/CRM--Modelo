@@ -54,10 +54,16 @@ acuerdos mientras avanza el juicio, y ambas cosas se registran en el mismo paso.
 3. Elija el resultado (contactado, promesa de pago, no contesta…).
 4. Si hay promesa de pago, ponga el valor y la fecha: el sistema le avisará si no se cumple.
 5. Escriba la observación (puede usar las frases frecuentes) y, si quiere, la próxima acción.
-6. En visitas de campo desde el celular puede adjuntar **foto** y **ubicación GPS**.
+6. En visitas de campo desde el celular toque **Agregar mi ubicación** (GPS) y **Fotos de la visita**
+   (puede tomar varias seguidas). Si está en la puerta del socio, elija *Guardar también como domicilio*
+   (o trabajo): desde entonces la ficha muestra **Cómo llegar** (Google Maps o Waze) y cada visita
+   indica a qué distancia del domicilio se registró.
 
 **La norma de contacto** (Ley Orgánica de Defensa del Consumidor, art. 49, y norma de datos
-crediticios de 2026) se aplica sola:
+crediticios de 2026) se aplica sola. El CRM se usa **las 24 horas**: lo único que la norma restringe es
+**contactar** al socio (llamadas, mensajes, visitas, correos y avisos) fuera del horario. Si hizo una
+llamada en horario y la registra en la noche, indique la hora real en *¿El contacto fue a otra hora?*.
+Avances procesales, acuerdos, pagos y documentos se registran a cualquier hora.
 - solo en los días y horas permitidos, sin feriados;
 - una gestión diaria por el mismo medio con el mismo socio;
 - con un tercero (familiar, compañero) no se informa ni se negocia la deuda: solo se deja recado;
@@ -111,7 +117,25 @@ Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar p
 ## 7. Pagos, documentos, correos y WhatsApp
 
 - **Registrar pago:** valor, fecha y comprobante. Se descuenta de las cuotas del acuerdo.
-- **Subir documento:** demandas, providencias, comprobantes, fotos. Quedan en la ficha.
+- **Subir documento:** demandas, providencias, comprobantes, fotos. Quedan en la ficha. Desde el
+  celular toque **Tomar foto** (una por página, varias seguidas): las fotos se enderezan, se reducen
+  para no gastar datos y, si son varias, se **unen en un solo PDF**. Marque *Es un documento* para
+  pasarlo a blanco y negro con más contraste, y *Agregar dónde se tomó* para guardar el GPS.
+- **Firma electrónica:** los PDF firmados (estados de cuenta, certificados, actas) se validan al
+  subirlos: verá *Firma válida*, *Firmado, revisar emisor* o *Firma NO válida* (alterado después de
+  firmar o certificado revocado). Toque la etiqueta para ver firmante, cédula, entidad emisora y
+  fecha. También puede validar un PDF suelto en el menú **Validar firma electrónica**.
+- **Firma física (a mano):** al subir un acta, pagaré o acuerdo firmado a mano, marque *Tiene firma
+  física* y diga si fotografía o escanea **el original, una copia simple o una copia certificada**. El
+  CRM detecta solo si el archivo es **foto** (y con qué celular) o **escaneo**, y busca **tinta azul** en
+  la firma, indicio de original. Si declaró original y no hay tinta de color, aparece **Revisar**.
+  Es un indicio, no una pericia: ante duda, pida el documento físico.
+- **Documentos cargados** (menú): todo lo que se subió desde el celular o la web, guardado en el
+  servidor de la institución, separado por **causal** (tipo de documento) y del más reciente al más
+  antiguo. Filtre por socio, fechas, quién lo cargó, origen (celular, web o generado), firma o GPS, y
+  exporte la lista a Excel. En la ficha del socio los documentos también aparecen por causal.
+- **Ubicaciones:** el mapa de la ficha reúne domicilio, trabajo, visitas y fotos con GPS. Para
+  georreferenciar sin visita, pegue coordenadas o un enlace de Google Maps.
 - **Generar documento:** cualquier modelo (acta, notificación, carta) con los datos del caso.
 - **Correo al socio:** elija un modelo preventivo o de cobranza, revise la vista previa y envíe. El
   envío queda registrado como gestión. Fuera del horario permitido no se envía.
@@ -169,6 +193,13 @@ aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
 - **Informe SEPS:** en la ficha del socio, el informe de todas sus gestiones (históricas y actuales)
   enmarcado en la norma, en Word y Excel, listo para responder a la Superintendencia.
 - **Jefes de agencia:** en *Oficiales* crean y administran a los oficiales de su agencia.
+- **Equipo en línea:** mapa con la última ubicación de los gestores que tienen el seguimiento
+  activado (verde en línea, naranja sin señal reciente, gris fuera de jornada), sus gestiones del día,
+  el recorrido con kilómetros y las visitas registradas con GPS. Se exporta a Excel.
+
+**Si usted tiene «Seguimiento en línea»:** al salir a campo toque **Iniciar jornada** (barra superior)
+y mantenga el CRM abierto y el GPS encendido. Mientras vea *Compartiendo ubicación*, su posición se
+envía cada minuto. Toque el mismo botón para terminar; fuera del horario de trabajo se cierra sola.
 
 ## 14. Ayuda y atajos
 

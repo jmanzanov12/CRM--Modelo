@@ -45,7 +45,9 @@ COLUMNAS = {
     "saldo_vencido": ["saldo_vencido", "vencido", "capital_vencido", "valor_vencido"],
     "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total"],
     "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso"],
-    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora"],
+    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora", "cuotas_atrasadas", "dividendos_vencidos"],
+    "calificacion": ["calificacion", "calificacion_riesgo", "calificacion_de_riesgo", "categoria_riesgo",
+                     "calif"],
     "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento"],
     "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
     "fecha_proximo_pago": ["fecha_proximo_pago", "proximo_pago", "fecha_proxima_cuota", "proxima_cuota",
@@ -59,7 +61,8 @@ COLUMNAS = {
     "direccion_trabajo": ["direccion_trabajo", "direccion_laboral", "lugar_trabajo"],
     "garante": ["garante", "nombre_garante", "garantes"],
     "cedula_garante": ["cedula_garante", "identificacion_garante"],
-    "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso"],
+    "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso", "numero_de_juicio",
+                      "numero_de_proceso", "no_juicio", "nro_proceso", "causa", "numero_causa"],
     "juzgado": ["juzgado", "unidad_judicial", "judicatura"],
     "estado_procesal": ["estado_procesal", "estado_juicio", "etapa_procesal"],
     "tipo_proceso": ["tipo_proceso", "tipo_de_proceso", "procedimiento", "tipo_juicio", "tipo_de_juicio", "via"],
@@ -91,46 +94,25 @@ class CargaError(Exception):
     pass
 
 
-def leer_excel(archivo):
-    """Lee la primera hoja del Excel y devuelve una lista de diccionarios con columnas estándar."""
+def leer_excel(archivo, nombre=None, perfil=None):
+    """Lee el archivo de cartera (Excel, .xls, CSV/TXT, ancho fijo, .dbf, XML o JSON) y devuelve una lista
+    de diccionarios con columnas estándar. `perfil` es el perfil del core guardado por el administrador."""
+    from .conectores import FormatoError, aplicar_perfil, leer_tabla
+
     try:
-        wb = load_workbook(archivo, read_only=True, data_only=True)
-    except Exception as exc:  # archivo dañado o no es Excel
-        raise CargaError(f"No se pudo leer el archivo. ¿Es un Excel .xlsx válido? ({exc})")
-    ws = wb.worksheets[0]
-    filas = ws.iter_rows(values_only=True)
-    encabezado = None
-    # Busca la fila de encabezados en las primeras 10 filas (a veces hay títulos arriba).
-    for _ in range(10):
-        fila = next(filas, None)
-        if fila is None:
-            break
-        mapeo = {i: _ALIAS.get(normalizar(c)) for i, c in enumerate(fila)}
-        if sum(1 for v in mapeo.values() if v in OBLIGATORIAS) >= 2:
-            encabezado = mapeo
-            break
+        filas = leer_tabla(archivo, nombre, perfil)
+    except FormatoError as exc:
+        raise CargaError(str(exc))
+    encabezado, resultado = aplicar_perfil(filas, perfil, _ALIAS, OBLIGATORIAS)
     if not encabezado:
         raise CargaError(
             "No se encontró la fila de encabezados. El archivo debe tener al menos las columnas "
-            "Cédula, Nombre y Número de operación. Descargue la plantilla para ver el formato."
+            "Cédula, Nombre y Número de operación (o un perfil del core que diga cómo se llaman). "
+            "Descargue la plantilla para ver el formato."
         )
     faltan = [c for c in OBLIGATORIAS if c not in encabezado.values()]
     if faltan:
         raise CargaError("Faltan columnas obligatorias: " + ", ".join(faltan))
-
-    resultado = []
-    numero_fila = 1
-    for fila in filas:
-        numero_fila += 1
-        if fila is None or all(v is None or str(v).strip() == "" for v in fila):
-            continue
-        registro = {"_fila": numero_fila}
-        for i, valor in enumerate(fila):
-            canon = encabezado.get(i)
-            if canon and canon not in registro:
-                registro[canon] = valor
-        resultado.append(registro)
-    wb.close()
     return resultado
 
 
@@ -406,7 +388,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         for campo, valor in datos.items():
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
                 "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante",
-                "fecha_proximo_pago"
+                "fecha_proximo_pago", "calificacion"
             ):
                 if valor is None:
                     continue
@@ -565,6 +547,9 @@ def _convertir(fila):
     for campo in CAMPOS_SOCIO + CAMPOS_OPERACION_TEXTO + ("asignar_a",):
         if campo in fila:
             datos[campo] = limpiar_texto(fila.get(campo))
+    if "calificacion" in fila:
+        from .riesgo import normalizar_calificacion
+        datos["calificacion"] = normalizar_calificacion(fila.get("calificacion"))
     if "cedula_garante" in fila and fila.get("cedula_garante"):
         datos["cedula_garante"] = limpiar_cedula(fila.get("cedula_garante"))
     if datos.get("saldo_total") is None and datos.get("saldo_capital") is not None:

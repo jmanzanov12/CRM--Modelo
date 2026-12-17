@@ -1,10 +1,11 @@
 """Arranque de la aplicación (patrón 'application factory' de Flask)."""
+import json
 import os
 import secrets
 from datetime import timedelta
 
 import click
-from flask import Flask, abort, render_template, request, session, url_for
+from flask import Flask, abort, redirect, render_template, request, session, url_for
 from flask_login import LoginManager, current_user
 
 from config import Config
@@ -32,6 +33,9 @@ def create_app(config_class=Config):
 
     db.init_app(app)
     login_manager.init_app(app)
+    from .intercambio import registrar_eventos
+
+    registrar_eventos()  # eventos en línea para el core (gestiones, acuerdos, pagos)
 
     from .alertas import bp as alertas_bp
     from .api import bp as api_bp
@@ -69,6 +73,15 @@ def create_app(config_class=Config):
     from .ayuda import bp as ayuda_bp
 
     app.register_blueprint(ayuda_bp)
+    from .rastreo import bp as rastreo_bp
+
+    app.register_blueprint(rastreo_bp)
+    from .firma_web import bp as firma_bp
+    from .doble_factor import bp as doble_factor_bp
+
+    app.register_blueprint(doble_factor_bp)
+
+    app.register_blueprint(firma_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
@@ -79,11 +92,15 @@ def create_app(config_class=Config):
 
     @app.context_processor
     def contexto():
-        datos = {"institucion": app.config["NOMBRE_INSTITUCION"], "logo_entidad": _logo_entidad()}
+        datos = {"institucion": app.config["NOMBRE_INSTITUCION"], "logo_entidad": _logo_entidad(),
+                 "marca": app.config.get("MARCA", "ManzCore 360"), "firma": app.config.get("FIRMA", ""),
+                 "tema": _tema()}
         if current_user.is_authenticated:
             from .alertas import contar_alertas
 
             datos["total_alertas"] = contar_alertas(current_user)
+            datos["mapa_mosaicos"] = app.config["MAPA_MOSAICOS"]
+            datos["mapa_atribucion"] = app.config["MAPA_ATRIBUCION"]
         return datos
 
     @app.before_request
@@ -94,11 +111,25 @@ def create_app(config_class=Config):
             token = request.form.get("_csrf") or request.headers.get("X-CSRF-Token")
             if not token or token != session.get("_csrf"):
                 abort(400, "La sesión expiró. Vuelva a cargar la página e intente de nuevo.")
+        # Clave temporal y doble factor exigido: no se puede usar el CRM hasta cumplirlos.
+        libres = ("auth.cambiar_clave", "auth.logout", "static", "doble_factor.configurar", "movil.service_worker",
+                  "movil.manifest", "movil.sin_conexion")
+        if current_user.is_authenticated and request.endpoint and request.endpoint not in libres \
+                and not request.path.startswith("/api/"):
+            if current_user.debe_cambiar_clave:
+                return redirect(url_for("auth.cambiar_clave"))
+            from .doble_factor import exigido
+
+            if not current_user.doble_factor and exigido(current_user):
+                return redirect(url_for("doble_factor.configurar"))
 
     @app.after_request
     def cabeceras(resp):
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        if request.is_secure:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         return resp
 
     @app.errorhandler(403)
@@ -142,6 +173,67 @@ def _url_pagina(numero):
     args = request.args.to_dict()
     args["page"] = numero
     return url_for(request.endpoint, **(request.view_args or {}), **args)
+
+
+TEMA_INSTITUCIONAL = {"color_menu": "#1b2a41", "color_acento": "#2f5d8a"}
+
+
+def _hex_valido(valor):
+    import re
+
+    return bool(valor) and re.fullmatch(r"#[0-9a-fA-F]{6}", valor) is not None
+
+
+def es_rojo(color):
+    """True si el color es rojo, granate, carmesí o rojo anaranjado. El rojo queda reservado para
+    alertas, mora y vencimientos: una entidad no puede usarlo como color de su marca en el CRM."""
+    import colorsys
+
+    if not _hex_valido(color):
+        return False
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    tono = h * 360
+    return (tono >= 335 or tono <= 20) and s >= 0.3 and 0.12 <= l <= 0.9
+
+
+def _luminancia(color):
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contraste_con_blanco(color):
+    return 1.05 / (_luminancia(color) + 0.05)
+
+
+def texto_sobre(color):
+    """Blanco o casi negro, el que contraste más con el fondo (WCAG 2.1, contraste 4.5:1)."""
+    r, g, b = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return "#ffffff" if (1.05 / (lum + 0.05)) >= ((lum + 0.05) / 0.05) else "#111827"
+
+
+def _tema():
+    """Colores del cliente (Datos de la institución) o el tema institucional de ManzCore 360."""
+    from .models import Configuracion
+
+    tema = dict(TEMA_INSTITUCIONAL)
+    try:
+        for clave in tema:
+            reg = db.session.get(Configuracion, clave)
+            if reg and _hex_valido(reg.valor) and not es_rojo(reg.valor):
+                tema[clave] = reg.valor
+    except Exception:  # base aún sin la tabla
+        db.session.rollback()
+    tema["texto_menu"] = texto_sobre(tema["color_menu"])
+    tema["texto_acento"] = texto_sobre(tema["color_acento"])
+    # Enlaces y cifras sobre fondo blanco: el color de la entidad solo si se lee (contraste 4.5:1);
+    # si no, el otro color de la entidad o el institucional.
+    tema["color_texto"] = next((c for c in (tema["color_acento"], tema["color_menu"]) if contraste_con_blanco(c) >= 4.5),
+                               TEMA_INSTITUCIONAL["color_acento"])
+    return tema
 
 
 def _logo_entidad():
@@ -217,6 +309,37 @@ def registrar_comandos(app):
         from .correo import enviar_agenda_diaria
 
         click.echo(enviar_agenda_diaria(forzar=forzar))
+
+    @app.cli.command("integracion")
+    def integracion_cmd():
+        """Procesa ya la carpeta de intercambio con el core y envía los eventos pendientes por webhook.
+        Sirve para programarlo en el Programador de tareas de Windows o en cron."""
+        from .intercambio import ciclo_integracion
+
+        click.echo(json.dumps(ciclo_integracion(forzar=True), ensure_ascii=False, indent=2, default=str))
+
+    @app.cli.command("leer-documentos")
+    @click.option("--todos", is_flag=True, help="Vuelve a leer también los que ya tienen texto.")
+    def leer_documentos_cmd(todos):
+        """Saca el texto de los documentos ya cargados (Word, PDF y, con Tesseract, fotos y escaneos)."""
+        from .lector import extraer_texto, ocr_disponible
+        from .models import Documento
+        from .utils import ahora
+
+        q = Documento.query if todos else Documento.query.filter(Documento.texto_leido.is_(None))
+        n = con_texto = 0
+        for doc in q.yield_per(50):
+            ruta = os.path.join(app.config["UPLOAD_FOLDER"], str(doc.socio_id), doc.archivo or "")
+            if not os.path.exists(ruta):
+                continue
+            doc.texto, doc.texto_metodo = extraer_texto(ruta, doc.extension)
+            doc.texto_leido = ahora()
+            n += 1
+            con_texto += bool(doc.texto)
+            if n % 50 == 0:
+                db.session.commit()
+        db.session.commit()
+        click.echo(f"Documentos leídos: {n} · con texto: {con_texto} · OCR {'activo' if ocr_disponible() else 'no instalado'}")
 
     @app.cli.command("actualizar-db")
     def actualizar_db():

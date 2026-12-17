@@ -1,6 +1,6 @@
 {
   "entidades": [
-    {"clave": "entidad1", "nombre": "Cooperativa de Ahorro y Crédito Uno Ltda.", "dominio": "crm.entidad-uno.fin.ec"},
+    {"clave": "entidad1", "nombre": "Cooperativa de Ahorro y Crédito Uno Ltda.", "tipo": "cooperativa", "dominio": "crm.entidad-uno.fin.ec"},
     {"clave": "k7x2q", "nombre": "Cooperativa de Ahorro y Crédito Dos Ltda.",
      "config": {"MAIL_FROM": "cobranzas@entidad2.fin.ec"}}
   ]

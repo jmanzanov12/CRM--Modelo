@@ -62,13 +62,15 @@
 </div>
 
 <ul class="nav nav-tabs nav-tablero mb-3 no-imprimir" role="tablist">
-  <li class="nav-item"><button class="nav-link {{ 'active' if seccion != 'gestion' }}" data-bs-toggle="tab" data-bs-target="#recuperacion" data-seccion="recuperacion"><i class="bi bi-graph-down-arrow"></i> Recuperación</button></li>
+  <li class="nav-item"><button class="nav-link {{ 'active' if seccion not in ('gestion', 'casos', 'riesgo') }}" data-bs-toggle="tab" data-bs-target="#recuperacion" data-seccion="recuperacion"><i class="bi bi-graph-down-arrow"></i> Recuperación</button></li>
   <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'gestion' }}" data-bs-toggle="tab" data-bs-target="#gestion" data-seccion="gestion"><i class="bi bi-telephone"></i> Gestión</button></li>
+  <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'casos' }}" data-bs-toggle="tab" data-bs-target="#casos" data-seccion="casos"><i class="bi bi-folder2-open"></i> Casos</button></li>
+  <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'riesgo' }}" data-bs-toggle="tab" data-bs-target="#riesgo" data-seccion="riesgo"><i class="bi bi-shield-check"></i> Calificación de riesgo</button></li>
 </ul>
 
 <div class="tab-content">
 {# ======================= RECUPERACIÓN ======================= #}
-<div class="tab-pane fade {{ 'show active' if seccion != 'gestion' }}" id="recuperacion">
+<div class="tab-pane fade {{ 'show active' if seccion not in ('gestion', 'casos', 'riesgo') }}" id="recuperacion">
   <div class="row g-3 mb-3">
     <div class="col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Baja de saldo</div><div class="valor fs-4">{{ d.reduccion|dinero }}</div><div class="sub">{{ d.n_bajaron }} operaciones bajaron su saldo entre cargas</div></div></div></div>
     <div class="col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Salidas de cartera</div><div class="valor fs-4">{{ d.retirado|dinero }}</div><div class="sub">{{ d.n_retiradas }} operaciones dejaron de venir (canceladas u otras)</div></div></div></div>
@@ -171,6 +173,7 @@
     </div></div></div>
   </div>
 </div>
+{% include "_tablero_casos.html" %}
 </div>
 </div>
 {% endblock %}
@@ -230,6 +233,32 @@ if (document.getElementById('gDia')) {
 barras('gTipo', {{ d.gestiones_tipo|map(attribute='tipo')|list|tojson }}, {{ d.gestiones_tipo|map(attribute='gestiones')|list|tojson }}, {horizontal: true, unidad: 'gestiones'});
 barras('gResultado', {{ d.gestiones_resultado|map(attribute='resultado')|list|tojson }}, {{ d.gestiones_resultado|map(attribute='gestiones')|list|tojson }}, {horizontal: true, unidad: 'gestiones'});
 barras('gEtapas', {{ d.etapas_procesales|map(attribute='estado')|list|tojson }}, {{ d.etapas_procesales|map(attribute='operaciones')|list|tojson }}, {horizontal: true, unidad: 'operaciones'});
+
+// Casos: agrupación elegida por el usuario (tabla + gráfico)
+const dims = {{ dims_js|tojson }};
+let gDim = null;
+function verDimension(k) {
+  document.querySelectorAll('.tabla-dimension').forEach(t => t.hidden = t.dataset.dim !== k);
+  const filas = dims[k] || [];
+  if (gDim) gDim.destroy();
+  const el = document.getElementById('gDimension');
+  el.parentElement.style.height = Math.max(220, 34 * filas.length) + 'px';
+  gDim = new Chart(el, {type: 'bar', data: {labels: filas.map(x => x[0]), datasets: [{data: filas.map(x => x[1]), backgroundColor: C1,
+      borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28}]},
+    options: {indexAxis: 'y', maintainAspectRatio: false,
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => dinero(c.raw) + ' · ' + filas[c.dataIndex][2] + ' casos'}}},
+      scales: ejes(true, true)}});
+}
+const sel = document.getElementById('selDimension');
+if (sel) { sel.addEventListener('change', () => verDimension(sel.value)); document.querySelector('[data-seccion="casos"]').addEventListener('shown.bs.tab', () => verDimension(sel.value)); if ('{{ seccion }}' === 'casos') verDimension(sel.value); }
+let califHecho = false;
+function graficosRiesgo() {
+  if (califHecho) return; califHecho = true;
+  barras('gCalif', dims.calificacion.map(x => x[0]), dims.calificacion.map(x => x[1]), {dinero: true});
+  barras('gPagosCalif', {{ d.pagos_calificacion|map(attribute='calificacion')|list|tojson }}, {{ d.pagos_calificacion|map(attribute='monto')|map('float')|list|tojson }}, {dinero: true});
+}
+document.querySelector('[data-seccion="riesgo"]').addEventListener('shown.bs.tab', graficosRiesgo);
+if ('{{ seccion }}' === 'riesgo') graficosRiesgo();
 
 // Recordar la pestaña activa al aplicar filtros
 document.querySelectorAll('[data-seccion]').forEach(b => b.addEventListener('shown.bs.tab', () => {

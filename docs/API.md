@@ -20,7 +20,7 @@ reingresos, cambios de tipo, retirados y asignación automática).
   "operaciones": [
     {"cedula": "0401234567", "nombre": "PEREZ LOPEZ JUAN", "numero_operacion": "OP-000123",
      "producto": "Consumo", "agencia": "Matriz", "monto_original": 5000, "saldo_capital": 3200.5,
-     "saldo_vencido": 850, "saldo_total": 3500.75, "dias_mora": 95, "cuotas_vencidas": 3,
+     "saldo_vencido": 850, "saldo_total": 3500.75, "dias_mora": 95, "cuotas_vencidas": 3, "calificacion": "C2",
      "fecha_concesion": "2024-03-15", "fecha_vencimiento": "2027-03-15",
      "telefono": "062980000", "celular": "0991234567", "email": "socio@correo.com",
      "direccion": "Calle Sucre", "direccion_trabajo": "", "garante": "GOMEZ ANA",
@@ -87,6 +87,29 @@ El CRM es una aplicación web instalable (PWA): funciona en Android, iPhone, tab
 el mismo usuario. Se instala desde el navegador (menú → *Instalar aplicación* / *Agregar a inicio*);
 vea la página *Instalar en el celular* del menú. Requiere que el servidor tenga HTTPS.
 
+## GET /operaciones?estado=activa&pagina=1&por_pagina=500
+Cartera con responsable, saldo y estado procesal, paginada (hasta 5000 por página). `estado` puede ser
+`activa`, `retirada` o `todas`. Respuesta: `{"pagina": 1, "por_pagina": 500, "total": 1234, "paginas": 3,
+"operaciones": [...]}`.
+
+## GET /eventos?desde=0&limite=500
+Eventos en línea en orden: `gestion.creada`, `acuerdo.creado`, `acuerdo.estado`, `pago.registrado`.
+El sistema guarda `ultimo_id` y vuelve a preguntar con `desde=<ultimo_id>`. Filtro opcional
+`tipo=gestion.creada,pago.registrado`. Los mismos eventos se pueden recibir por *webhook* firmado
+(ver [INTEGRACION_CORES.md](INTEGRACION_CORES.md)).
+
+## GET /openapi.json
+Descripción OpenAPI 3.0 de esta API (no requiere llave ni contiene datos). Se importa en Postman,
+Swagger UI o el bus de integración.
+
+## Formato CSV
+`GET /gestiones`, `GET /acuerdos` y `GET /operaciones` aceptan `?formato=csv`: texto separado por `;`,
+UTF-8 con BOM, para sistemas antiguos que no leen JSON.
+
 ## Integración sin programar
-Si el core no puede llamar a la API, basta con exportar el reporte de cartera a Excel y subirlo en
-*Cargar Excel*. El CRM reconoce nombres de columna habituales (ver `COLUMNAS` en `crm/importer.py`).
+Si el core no puede llamar a la API:
+* suba su reporte en *Cargar cartera* (Excel, .xls, CSV/TXT, ancho fijo, FoxPro .dbf, XML o JSON), o
+* active la **carpeta de intercambio**: el core deja sus archivos y el CRM los procesa solo.
+
+Si las columnas tienen nombres propios del core, cree un **perfil** una sola vez (Administración →
+Integración → Perfiles del core). Detalle en [INTEGRACION_CORES.md](INTEGRACION_CORES.md).

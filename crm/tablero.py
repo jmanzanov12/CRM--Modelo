@@ -18,9 +18,9 @@ from flask_login import current_user, login_required
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
-from . import exportar
+from . import exportar, riesgo
 from .auth import operaciones_visibles, puede_ver_socio
-from .models import (Acuerdo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
+from .models import (FORMALIDADES, TIPOS_CARTERA, TIPOS_PROCESO, Reclamo, Acuerdo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      HistorialAsignacion, Operacion, Pago, Socio, User, db)
 from .servicios import PALABRAS_CONTACTO, TIPO_ACTUALIZACION_DATOS
 from .utils import a_fecha, hoy
@@ -260,7 +260,158 @@ def indicadores(flt):
         Operacion.fecha_estado_procesal.is_(None), Operacion.fecha_estado_procesal < hoy() - timedelta(days=60))).count()
     r["juicios_con_acuerdo"] = vigentes.join(Operacion, Acuerdo.operacion_id == Operacion.id) \
         .filter(Operacion.tipo_cartera == "judicial").count()
+
+    r.update(_casos(activas, nombres))
+    r.update(_riesgo(flt, en_scope, activas, acuerdos))
     return r
+
+
+def _tramo(dias):
+    dias = dias or 0
+    for minimo, maximo, etiqueta in TRAMOS_MORA:
+        if dias >= minimo and (maximo is None or dias <= maximo):
+            return etiqueta
+    return TRAMOS_MORA[-1][2]
+
+
+def _distribucion(filas, clave, orden=None):
+    """Agrupa casos: [{grupo, casos, socios, saldo, vencido, pct}] ordenado por `orden` o por saldo."""
+    g = defaultdict(lambda: {"casos": 0, "socios": set(), "saldo": CERO, "vencido": CERO})
+    total = CERO
+    for f in filas:
+        k = clave(f) or "Sin dato"
+        g[k]["casos"] += 1
+        g[k]["socios"].add(f["socio_id"])
+        g[k]["saldo"] += f["saldo"]
+        g[k]["vencido"] += f["vencido"]
+        total += f["saldo"]
+    claves = [k for k in orden if k in g] + [k for k in g if k not in orden] if orden else \
+        sorted(g, key=lambda k: g[k]["saldo"], reverse=True)
+    return [{"grupo": k, "casos": g[k]["casos"], "socios": len(g[k]["socios"]), "saldo": g[k]["saldo"],
+             "vencido": g[k]["vencido"], "pct": _pct(g[k]["saldo"], total)} for k in claves]
+
+
+def _casos(activas, nombres):
+    """Conteos de la cartera activa: con o sin acuerdo, con o sin juicio, formales o verbales, etc."""
+    hoy_ = hoy()
+    vig = {}
+    for op_id, tipo, formalidad in db.session.query(Acuerdo.operacion_id, Acuerdo.tipo, Acuerdo.formalidad) \
+            .filter(Acuerdo.estado == "vigente"):
+        vig[op_id] = "formal" if tipo == "acta" else (formalidad or "sin_clasificar"), tipo
+    promesas = {op_id for (op_id,) in db.session.query(Gestion.operacion_id)
+                .filter(Gestion.fecha_promesa >= hoy_).distinct()}
+    reclamos_socio = {sid for (sid,) in db.session.query(Reclamo.socio_id).filter(Reclamo.cerrado.isnot(True))}
+    filas = []
+    for o in activas.with_entities(Operacion.id, Operacion.socio_id, Operacion.tipo_cartera, Operacion.numero_juicio,
+                                   Operacion.tipo_proceso, Operacion.estado_procesal, Operacion.agencia,
+                                   Operacion.producto, Operacion.asignado_a_id, Operacion.saldo_total,
+                                   Operacion.saldo_vencido, Operacion.dias_mora, Operacion.cuotas_vencidas,
+                                   Operacion.calificacion):
+        ac = vig.get(o.id)
+        filas.append({
+            "id": o.id, "socio_id": o.socio_id, "tipo_cartera": o.tipo_cartera, "juicio": bool(o.numero_juicio),
+            "tipo_proceso": o.tipo_proceso, "estado_procesal": o.estado_procesal, "agencia": o.agencia,
+            "producto": o.producto, "responsable": nombres.get(o.asignado_a_id, "Sin asignar"),
+            "saldo": o.saldo_total or CERO, "vencido": o.saldo_vencido or CERO, "dias": o.dias_mora or 0,
+            "cuotas": o.cuotas_vencidas or 0, "calif": riesgo.calificacion(o.dias_mora, o.producto, o.calificacion),
+            "acuerdo": ac[0] if ac else None, "acta": bool(ac and ac[1] == "acta"),
+            "promesa": o.id in promesas, "reclamo": o.socio_id in reclamos_socio,
+        })
+    n = len(filas)
+    cuenta = lambda cond: sum(1 for f in filas if cond(f))  # noqa: E731
+    con_acuerdo = cuenta(lambda f: f["acuerdo"])
+    judiciales = [f for f in filas if f["tipo_cartera"] == "judicial"]
+    conteos = [
+        ("Casos activos", n),
+        ("Casos con acuerdo vigente", con_acuerdo),
+        ("Casos sin acuerdo", n - con_acuerdo),
+        ("Acuerdos vigentes formales (escritos y firmados)", cuenta(lambda f: f["acuerdo"] == "formal")),
+        ("Acuerdos vigentes verbales", cuenta(lambda f: f["acuerdo"] == "verbal")),
+        ("Acuerdos vigentes sin clasificar", cuenta(lambda f: f["acuerdo"] == "sin_clasificar")),
+        ("Actas transaccionales vigentes", cuenta(lambda f: f["acta"])),
+        ("Casos con número de juicio", cuenta(lambda f: f["juicio"])),
+        ("Casos judiciales sin número de juicio", sum(1 for f in judiciales if not f["juicio"])),
+        ("Casos extrajudiciales", n - len(judiciales)),
+        ("Casos con juicio y acuerdo", cuenta(lambda f: f["juicio"] and f["acuerdo"])),
+        ("Casos con juicio sin acuerdo", cuenta(lambda f: f["juicio"] and not f["acuerdo"])),
+        ("Casos con saldo vencido", cuenta(lambda f: f["vencido"] > 0)),
+        ("Casos con cuotas atrasadas", cuenta(lambda f: f["cuotas"] > 0)),
+        ("Casos al día (0 días de mora)", cuenta(lambda f: f["dias"] == 0)),
+        ("Casos con promesa de pago pendiente", cuenta(lambda f: f["promesa"])),
+        ("Casos con reclamo abierto", cuenta(lambda f: f["reclamo"])),
+    ]
+    situacion = lambda f: ("Con juicio" if f["juicio"] else ("Judicial sin número" if f["tipo_cartera"] == "judicial"  # noqa: E731
+                           else "Extrajudicial")) + (" · con acuerdo" if f["acuerdo"] else " · sin acuerdo")
+    dimensiones = {
+        "situacion": ("Situación (juicio y acuerdo)", _distribucion(filas, situacion)),
+        "acuerdo": ("Forma del acuerdo vigente", _distribucion(
+            filas, lambda f: FORMALIDADES.get(f["acuerdo"], "Sin acuerdo").split(" (")[0] if f["acuerdo"] else "Sin acuerdo")),
+        "calificacion": ("Calificación de riesgo", _distribucion(filas, lambda f: f["calif"], riesgo.CALIFICACIONES)),
+        "tramo": ("Tramo de mora", _distribucion(filas, lambda f: _tramo(f["dias"]), [t[2] for t in TRAMOS_MORA])),
+        "cartera": ("Tipo de cartera", _distribucion(filas, lambda f: TIPOS_CARTERA.get(f["tipo_cartera"], f["tipo_cartera"]))),
+        "tipo_proceso": ("Tipo de proceso", _distribucion(
+            judiciales, lambda f: TIPOS_PROCESO.get(f["tipo_proceso"], f["tipo_proceso"] or "Sin tipo").split(" (")[0])),
+        "etapa": ("Etapa procesal", _distribucion(judiciales, lambda f: f["estado_procesal"] or "Sin etapa registrada")),
+        "agencia": ("Agencia", _distribucion(filas, lambda f: f["agencia"])),
+        "producto": ("Producto", _distribucion(filas, lambda f: f["producto"])),
+        "responsable": ("Responsable", _distribucion(filas, lambda f: f["responsable"])),
+    }
+    return {"conteos_casos": conteos, "dimensiones": dimensiones}
+
+
+def _riesgo(flt, en_scope, activas, acuerdos):
+    """Calificación de riesgo: cartera actual y en qué calificación pagaron los socios."""
+    pagos = _rango(Pago.query.filter(Pago.operacion_id.in_(en_scope)), Pago.fecha, flt) \
+        .join(Operacion, Pago.operacion_id == Operacion.id) \
+        .with_entities(Pago.calificacion, Pago.dias_mora, Pago.monto, Pago.socio_id, Operacion.producto).all()
+    g = defaultdict(lambda: {"pagos": 0, "monto": CERO, "socios": set(), "dias": 0})
+    total = CERO
+    for p in pagos:
+        c = riesgo.normalizar_calificacion(p.calificacion) or riesgo.calcular(p.dias_mora, p.producto)
+        g[c]["pagos"] += 1
+        g[c]["monto"] += p.monto or 0
+        g[c]["socios"].add(p.socio_id)
+        g[c]["dias"] += p.dias_mora or 0
+        total += p.monto or 0
+    pagos_calif = [{"calificacion": c, "riesgo": riesgo.NOMBRES_RIESGO[c], "pagos": g[c]["pagos"],
+                    "monto": g[c]["monto"], "socios": len(g[c]["socios"]), "pct": _pct(g[c]["monto"], total),
+                    "dias_promedio": round(g[c]["dias"] / g[c]["pagos"]) if g[c]["pagos"] else 0}
+                   for c in riesgo.CALIFICACIONES if c in g]
+
+    # Recuperación por baja de saldo y salidas, según la calificación que tenía la operación antes de la carga.
+    rec = defaultdict(lambda: {"bajas": 0, "reduccion": CERO, "salidas": 0, "retirado": CERO})
+    dets = _rango(CargaDetalle.query.join(Carga).filter(CargaDetalle.operacion_id.in_(en_scope)), Carga.fecha, flt) \
+        .join(Operacion, CargaDetalle.operacion_id == Operacion.id) \
+        .with_entities(CargaDetalle.resultado, CargaDetalle.saldo_total, CargaDetalle.saldo_anterior,
+                       CargaDetalle.dias_mora_anterior, Operacion.producto)
+    for d in dets:
+        c = riesgo.calcular(d.dias_mora_anterior, d.producto)
+        if d.resultado == "retirado":
+            rec[c]["salidas"] += 1
+            rec[c]["retirado"] += d.saldo_anterior or 0
+        elif d.resultado == "continua" and d.saldo_anterior is not None and d.saldo_total is not None \
+                and d.saldo_anterior > d.saldo_total:
+            rec[c]["bajas"] += 1
+            rec[c]["reduccion"] += d.saldo_anterior - d.saldo_total
+    recuperacion_calif = [{"calificacion": c, **rec[c], "total": rec[c]["reduccion"] + rec[c]["retirado"]}
+                          for c in riesgo.CALIFICACIONES if c in rec]
+
+    # Acuerdos del periodo por forma (formal / verbal)
+    fa = defaultdict(lambda: {"acuerdos": 0, "monto": CERO, "pagado": CERO, "cumplidos": 0, "incumplidos": 0,
+                              "vigentes": 0})
+    for a in acuerdos:
+        x = fa[a.formalidad_efectiva]
+        x["acuerdos"] += 1
+        x["monto"] += a.monto_total or 0
+        x["pagado"] += a.total_pagado
+        x["cumplidos"] += a.estado == "cumplido"
+        x["incumplidos"] += a.estado == "incumplido"
+        x["vigentes"] += a.estado == "vigente"
+    acuerdos_forma = [{"forma": FORMALIDADES[k].split(" (")[0], **fa[k],
+                       "cumplimiento": _pct(fa[k]["cumplidos"], fa[k]["cumplidos"] + fa[k]["incumplidos"])}
+                      for k in FORMALIDADES if k in fa]
+    return {"pagos_calificacion": pagos_calif, "pagos_calificacion_total": total,
+            "recuperacion_calificacion": recuperacion_calif, "acuerdos_forma": acuerdos_forma}
 
 
 # --------------------------------------------------------------------------
@@ -274,8 +425,11 @@ def tablero():
     usuarios = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre).all() \
         if current_user.rol in ("admin", "lider", "jefe_agencia") else []
     agencias = [a for (a,) in db.session.query(Operacion.agencia).distinct().order_by(Operacion.agencia) if a]
+    dims_js = {k: [[x["grupo"], float(x["saldo"]), x["casos"]] for x in filas]
+               for k, (_, filas) in datos["dimensiones"].items()}
     return render_template("tablero.html", d=datos, flt=flt, usuarios=usuarios, agencias=agencias,
-                           seccion=request.args.get("seccion", "recuperacion"))
+                           seccion=request.args.get("seccion", "recuperacion"), dims_js=dims_js,
+                           color_calif=riesgo.color, NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO)
 
 
 @bp.route("/tablero/exportar")
@@ -329,6 +483,24 @@ def exportar_tablero():
         ("Resultados", ["Resultado", "Gestiones"], [[x["resultado"], x["gestiones"]] for x in d["gestiones_resultado"]]),
         ("Etapas procesales", ["Estado procesal", "Operaciones"],
          [[x["estado"], x["operaciones"]] for x in d["etapas_procesales"]]),
+        ("Casos", ["Indicador", "Casos"], [list(x) for x in d["conteos_casos"]]),
+    ] + [
+        (titulo[:31], [titulo, "Casos", "Socios", "Saldo total", "Saldo vencido", "% del saldo"],
+         [[x["grupo"], x["casos"], x["socios"], x["saldo"], x["vencido"], x["pct"]] for x in filas])
+        for titulo, filas in d["dimensiones"].values()
+    ] + [
+        ("Pagos por calificación", ["Calificación al pagar", "Riesgo", "Pagos", "Socios", "Monto pagado",
+                                    "% del monto", "Días de mora promedio"],
+         [[x["calificacion"], x["riesgo"], x["pagos"], x["socios"], x["monto"], x["pct"], x["dias_promedio"]]
+          for x in d["pagos_calificacion"]]),
+        ("Recuperación por calificación", ["Calificación anterior", "Operaciones que bajaron saldo", "Baja de saldo",
+                                           "Operaciones que salieron", "Saldo de las que salieron", "Recuperación"],
+         [[x["calificacion"], x["bajas"], x["reduccion"], x["salidas"], x["retirado"], x["total"]]
+          for x in d["recuperacion_calificacion"]]),
+        ("Acuerdos por forma", ["Forma", "Acuerdos del periodo", "Monto", "Pagado", "Vigentes", "Cumplidos",
+                                "Incumplidos", "Cumplimiento %"],
+         [[x["forma"], x["acuerdos"], x["monto"], x["pagado"], x["vigentes"], x["cumplidos"], x["incumplidos"],
+           x["cumplimiento"]] for x in d["acuerdos_forma"]]),
     ])
 
 

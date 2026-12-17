@@ -1,0 +1,21 @@
+{# Resultado de la validación de firmas. Espera `res` (dict de firmas.validar_pdf) y ESTADOS. #}
+{% set e = ESTADOS.get(res.estado, ESTADOS['error']) %}
+<div class="alert alert-{{ e[1] }} d-flex gap-2 align-items-start mb-2"><i class="bi {{ e[2] }} fs-4"></i>
+  <div><strong>{{ e[0] }}</strong><div>{{ res.resumen }}</div></div></div>
+{% for f in res.firmas %}
+<div class="border rounded p-2 mb-2 small">
+  <div class="d-flex justify-content-between flex-wrap gap-1"><strong><i class="bi bi-pen"></i> Firma {{ f.numero }}: {{ f.nombre or 'desconocido' }}</strong>
+    {% set ef = ESTADOS.get(f.estado, ESTADOS['error']) %}<span class="badge text-bg-{{ ef[1] }}">{{ ef[0] }}</span></div>
+  <div class="row g-1 mt-1">
+    {% if f.identificacion %}<div class="col-sm-6">Identificación: {{ f.identificacion }}</div>{% endif %}
+    {% if f.organizacion %}<div class="col-sm-6">Organización: {{ f.organizacion }}</div>{% endif %}
+    {% if f.emisor %}<div class="col-sm-6">Emitido por: {{ f.emisor }}</div>{% endif %}
+    {% if f.desde %}<div class="col-sm-6">Certificado vigente: {{ f.desde }} al {{ f.hasta }}</div>{% endif %}
+    {% if f.fecha_firma %}<div class="col-sm-6">Firmado: {{ f.fecha_firma }}</div>{% endif %}
+    {% if f.sello_tiempo %}<div class="col-sm-6">Sello de tiempo: {{ f.sello_tiempo }}</div>{% endif %}
+    <div class="col-sm-6">{% if f.integra %}<i class="bi bi-check-circle text-success"></i> Sin alteraciones después de firmar{% else %}<i class="bi bi-x-circle text-danger"></i> Documento alterado o firma incorrecta{% endif %}</div>
+    <div class="col-sm-6">{% if f.confiable %}<i class="bi bi-check-circle text-success"></i> Entidad de certificación de confianza{% else %}<i class="bi bi-exclamation-circle text-warning"></i> Entidad emisora sin confirmar{% endif %}</div>
+  </div>
+  {% for o in f.observaciones %}<div class="text-muted mt-1"><i class="bi bi-info-circle"></i> {{ o }}</div>{% endfor %}
+</div>
+{% endfor %}

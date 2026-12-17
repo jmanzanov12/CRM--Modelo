@@ -2,7 +2,7 @@
 {% from "macros.html" import csrf %}
 {% block titulo %}Cargar cartera{% endblock %}
 {% block contenido %}
-<h1 class="h4 mb-3"><i class="bi bi-cloud-upload"></i> Cargar cartera desde Excel</h1>
+<h1 class="h4 mb-3"><i class="bi bi-cloud-upload"></i> Cargar cartera desde el core</h1>
 <div class="row g-3">
   <div class="col-lg-6">
     <div class="card"><div class="card-body">
@@ -11,8 +11,11 @@
           <div class="d-flex gap-2">{% for k, v in TIPOS_CARTERA.items() %}
             <input type="radio" class="btn-check" name="tipo_cartera" id="t{{ k }}" value="{{ k }}" required>
             <label class="btn btn-outline-primary flex-fill" for="t{{ k }}">{{ v }}<div class="small opacity-75">{{ receptores[k] }} usuario(s) la reciben</div></label>{% endfor %}</div></div>
-        <div class="mb-3"><label class="form-label">2. Archivo Excel (.xlsx)</label><input type="file" name="archivo" accept=".xlsx,.xlsm" class="form-control" required>
-          <div class="form-text"><a href="{{ url_for('main.plantilla') }}"><i class="bi bi-download"></i> Descargar plantilla</a> · también acepta el reporte del core con nombres de columna habituales.</div></div>
+        <div class="mb-3"><label class="form-label" for="archivoCarga">2. Archivo del core</label><input type="file" name="archivo" id="archivoCarga" accept=".xlsx,.xlsm,.xls,.csv,.txt,.prn,.dat,.dbf,.xml,.json" class="form-control" required>
+          <div class="form-text"><a href="{{ url_for('main.plantilla') }}"><i class="bi bi-download"></i> Descargar plantilla</a> · acepta Excel (.xlsx y .xls antiguo), texto separado por ; , | o tabulador (.csv, .txt), ancho fijo, FoxPro (.dbf), XML y JSON.</div>
+          {% if perfiles %}<label class="form-label mt-2 small" for="perfilCarga">Perfil del core (opcional)</label>
+          <select name="perfil" id="perfilCarga" class="form-select form-select-sm"><option value="">Automático: reconocer columnas habituales</option>{% for p in perfiles %}<option>{{ p }}</option>{% endfor %}</select>
+          {% elif current_user.rol == 'admin' %}<div class="form-text">¿El reporte de su core tiene otros nombres de columna o es de ancho fijo? Cree un <a href="{{ url_for('admin.perfiles') }}">perfil del core</a> una sola vez.</div>{% endif %}</div>
         <div class="mb-3"><label class="form-label">3. ¿De quién es la cartera?</label>
           <select name="usuario_destino" class="form-select" id="destino">
             <option value="">Masiva: toda la institución (asignación automática)</option>

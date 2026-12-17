@@ -63,6 +63,8 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `CRM_DIAS_RESPALDO` | Días que se conservan los respaldos (por defecto 30). |
 | `CRM_CARPETA_RESPALDOS` | Carpeta de respaldos (por defecto `instance/respaldos`). |
 | `CRM_SIN_MENSAJES` | `1` = no envía SMS ni WhatsApp de verdad (quedan como simulados). Para pruebas. |
+| `CRM_FIRMA_REVOCACION` | `1` (por defecto) consulta en línea (OCSP/CRL) si el certificado de una firma electrónica fue revocado. `0` si el servidor no tiene salida a Internet. |
+| `CRM_MAPA_MOSAICOS` | Capa de calles de los mapas (por defecto OpenStreetMap). Para uso intensivo, un proveedor propio de mosaicos. |
 | `CRM_PG_DUMP` | Ruta de `pg_dump` si no está en el PATH (Windows: `C:\Program Files\PostgreSQL\16\bin\pg_dump.exe`). |
 
 ### Actualizaciones
@@ -79,6 +81,21 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 - Copie esa carpeta fuera del servidor cada día (otro disco o la nube).
 - Documentos: la carpeta `instance/` (o el volumen `datos_crm` en Docker).
 - Pruebe la restauración al menos una vez al trimestre.
+
+### Compatibilidad
+
+- **Usuarios:** cualquier navegador actual (Chrome, Edge, Firefox, Safari) en Windows, Mac y Linux, y en
+  celulares y tabletas Android y iPhone/iPad. En el celular se instala como aplicación desde el navegador
+  (Android: Chrome → *Instalar aplicación*; iPhone: Safari → *Compartir* → *Agregar a inicio*); no
+  depende de tiendas de aplicaciones.
+- **Cámara, GPS y seguimiento en línea** necesitan HTTPS (los navegadores no los permiten sin él). Las
+  fotos HEIC del iPhone se convierten a JPG para verse en cualquier equipo.
+- **Servidor:** Windows Server o Windows 10/11, Linux o Docker, con Python 3.12 o superior; base de datos
+  SQLite (pruebas) o PostgreSQL (recomendado); MySQL o SQL Server son posibles con su controlador y `DATABASE_URL`.
+- **Archivos:** PDF, JPG, PNG, WEBP, HEIC, Word, Excel, TXT y correos (MSG/EML). Exportaciones en Excel
+  y Word.
+- **Otros sistemas:** API REST con llave (docs/API.md) e importación por Excel, para conectar cualquier
+  core financiero.
 
 ## 4. Integración con el core financiero
 

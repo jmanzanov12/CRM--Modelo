@@ -78,9 +78,16 @@ def a_fecha(valor):
         return valor.date()
     if isinstance(valor, date):
         return valor
-    if isinstance(valor, (int, float)):  # número de serie de Excel
+    if isinstance(valor, (int, float)) and 19000101 <= valor <= 29991231:  # aaaammdd numérico (AS/400, COBOL)
+        valor = str(int(valor))
+    elif isinstance(valor, (int, float)):  # número de serie de Excel
         return date(1899, 12, 30) + timedelta(days=int(valor))
     texto = str(valor).strip()
+    if len(texto) == 8 and texto.isdigit():
+        try:
+            return datetime.strptime(texto, "%Y%m%d").date()
+        except ValueError:
+            pass
     for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%Y/%m/%d", "%d.%m.%Y"):
         try:
             return datetime.strptime(texto[:10], fmt).date()

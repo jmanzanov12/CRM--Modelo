@@ -13,14 +13,22 @@ Endpoints:
   POST /api/v1/gestiones                       Registra una gestión hecha en otro sistema
                                                (central telefónica, bot de WhatsApp, app propia).
   GET  /api/v1/reclamos?estado=abiertos        Reclamos ante el ente de control y su calificación.
+  GET  /api/v1/operaciones?pagina=1            Cartera con responsable y estado (paginada).
+  GET  /api/v1/eventos?desde=<id>              Eventos en línea (gestiones, acuerdos, pagos) desde un id.
+  GET  /api/v1/openapi.json                    Descripción OpenAPI 3 (para Postman, Swagger, etc.).
+
+Los listados aceptan ?formato=csv para sistemas antiguos que solo leen texto separado por ";".
 """
 from datetime import timedelta
 from functools import wraps
 
-from flask import Blueprint, jsonify, request
+import csv
+import io
+
+from flask import Blueprint, Response, jsonify, request
 
 from .importer import CargaError, procesar_carga
-from .models import Acuerdo, ApiKey, Gestion, Operacion, Reclamo, Socio, User, db
+from .models import Acuerdo, ApiKey, EventoIntegracion, Gestion, Operacion, Reclamo, Socio, User, db
 from .servicios import aplicar_pago, registrar_gestion
 from .utils import a_decimal, a_fecha, ahora, hoy, limpiar_cedula
 
@@ -52,7 +60,9 @@ def _op_json(op):
     return {
         "numero_operacion": op.numero, "tipo_cartera": op.tipo_cartera, "estado": op.estado,
         "producto": op.producto, "agencia": op.agencia, "saldo_capital": _num(op.saldo_capital),
-        "saldo_total": _num(op.saldo_total), "dias_mora": op.dias_mora, "numero_juicio": op.numero_juicio,
+        "saldo_total": _num(op.saldo_total), "saldo_vencido": _num(op.saldo_vencido),
+        "cuotas_vencidas": op.cuotas_vencidas, "dias_mora": op.dias_mora, "calificacion": op.calificacion_riesgo,
+        "numero_juicio": op.numero_juicio,
         "juzgado": op.juzgado, "estado_procesal": op.estado_procesal,
         "responsable": op.asignado_a.usuario if op.asignado_a else None, "ultima_gestion": _f(op.ultima_gestion),
     }
@@ -60,7 +70,7 @@ def _op_json(op):
 
 def _acuerdo_json(a):
     return {
-        "id": a.id, "tipo": a.tipo, "numero_operacion": a.operacion.numero, "cedula": a.socio.cedula,
+        "id": a.id, "tipo": a.tipo, "formalidad": a.formalidad_efectiva, "numero_operacion": a.operacion.numero, "cedula": a.socio.cedula,
         "fecha": _f(a.fecha), "estado": a.estado, "monto_total": _num(a.monto_total), "pagado": _num(a.total_pagado),
         "saldo": _num(a.saldo),
         "cuotas": [{"numero": c.numero, "vence": _f(c.fecha_vencimiento), "valor": _num(c.monto),
@@ -174,7 +184,10 @@ def gestiones():
         return jsonify(error=str(exc)), 400
     q = Gestion.query.filter(Gestion.fecha >= desde, Gestion.fecha < hasta + timedelta(days=1)) \
         .order_by(Gestion.fecha).limit(50000)
-    return jsonify(desde=_f(desde), hasta=_f(hasta), gestiones=[_gestion_json(g) for g in q])
+    lista = [_gestion_json(g) for g in q]
+    if request.args.get("formato") == "csv":
+        return _csv("gestiones", lista)
+    return jsonify(desde=_f(desde), hasta=_f(hasta), gestiones=lista)
 
 
 @bp.route("/acuerdos")
@@ -183,7 +196,10 @@ def acuerdos():
     q = Acuerdo.query
     if request.args.get("estado"):
         q = q.filter_by(estado=request.args["estado"])
-    return jsonify(acuerdos=[_acuerdo_json(a) for a in q.order_by(Acuerdo.fecha.desc()).limit(20000)])
+    lista = [_acuerdo_json(a) for a in q.order_by(Acuerdo.fecha.desc()).limit(20000)]
+    if request.args.get("formato") == "csv":
+        return _csv("acuerdos", [{k: v for k, v in a.items() if k != "cuotas"} for a in lista])
+    return jsonify(acuerdos=lista)
 
 
 @bp.route("/gestiones", methods=["POST"])
@@ -239,3 +255,104 @@ def reclamos():
     if request.args.get("estado", "abiertos") == "abiertos":
         q = q.filter(Reclamo.cerrado.is_(False))
     return jsonify(reclamos=[_reclamo_json(r) for r in q.order_by(Reclamo.fecha.desc()).limit(20000)])
+
+
+def _csv(nombre, filas):
+    """Texto separado por ";" con BOM UTF-8 (Excel y sistemas Windows lo abren con tildes correctas)."""
+    salida = io.StringIO()
+    if filas:
+        w = csv.DictWriter(salida, fieldnames=list(filas[0].keys()), delimiter=";", extrasaction="ignore")
+        w.writeheader()
+        for f in filas:
+            w.writerow({k: ("" if v is None else v) for k, v in f.items()})
+    return Response("\ufeff" + salida.getvalue(), mimetype="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename={nombre}.csv"})
+
+
+@bp.route("/operaciones")
+@requiere_llave
+def operaciones():
+    """Cartera paginada para sincronizar con el core: ?estado=activa|retirada|todas&pagina=1&por_pagina=500."""
+    q = Operacion.query
+    estado = request.args.get("estado", "activa")
+    if estado != "todas":
+        q = q.filter_by(estado=estado)
+    por_pagina = min(max(request.args.get("por_pagina", 500, type=int), 1), 5000)
+    pagina = max(request.args.get("pagina", 1, type=int), 1)
+    total = q.count()
+    lista = [dict(_op_json(o), cedula=o.socio.cedula, nombre=o.socio.nombre)
+             for o in q.order_by(Operacion.id).offset((pagina - 1) * por_pagina).limit(por_pagina)]
+    if request.args.get("formato") == "csv":
+        return _csv("operaciones", lista)
+    return jsonify(pagina=pagina, por_pagina=por_pagina, total=total, paginas=-(-total // por_pagina),
+                   operaciones=lista)
+
+
+@bp.route("/eventos")
+@requiere_llave
+def eventos():
+    """Eventos en orden desde un id (sin incluirlo). El core guarda el último id que procesó y vuelve a
+    preguntar cada pocos segundos o minutos: así trabaja "en línea" aunque no pueda recibir webhooks."""
+    from .intercambio import evento_json
+
+    desde = request.args.get("desde", 0, type=int)
+    limite = min(max(request.args.get("limite", 500, type=int), 1), 5000)
+    q = EventoIntegracion.query.filter(EventoIntegracion.id > desde)
+    if request.args.get("tipo"):
+        q = q.filter(EventoIntegracion.tipo.in_(request.args["tipo"].split(",")))
+    lista = [evento_json(e) for e in q.order_by(EventoIntegracion.id).limit(limite)]
+    return jsonify(eventos=lista, ultimo_id=lista[-1]["id"] if lista else desde)
+
+
+@bp.route("/openapi.json")
+def openapi():
+    """Descripción OpenAPI 3.0 de la API (no contiene datos; no requiere llave)."""
+    def op(resumen, params=None, cuerpo=None, respuesta="Respuesta JSON"):
+        d = {"summary": resumen, "responses": {"200": {"description": respuesta},
+                                               "401": {"description": "Llave inválida"}}}
+        if params:
+            d["parameters"] = [{"name": n, "in": "query", "required": False, "schema": {"type": t},
+                                "description": desc} for n, t, desc in params]
+        if cuerpo:
+            d["requestBody"] = {"required": True, "content": {"application/json": {"schema": {
+                "type": "object", "properties": {k: {"type": v} for k, v in cuerpo.items()}}}}}
+        return d
+
+    fila = {"cedula": "string", "nombre": "string", "numero_operacion": "string", "saldo_total": "number",
+            "dias_mora": "integer", "agencia": "string"}
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "ManzCore 360 - API de integración", "version": "1.1",
+                 "description": "Autenticación con la cabecera X-API-Key. Fechas ISO 8601 (AAAA-MM-DD). "
+                                "Montos en dólares con punto decimal. Ver docs/API.md."},
+        "servers": [{"url": request.host_url.rstrip("/") + "/api/v1"}],
+        "components": {"securitySchemes": {"llave": {"type": "apiKey", "in": "header", "name": "X-API-Key"}}},
+        "security": [{"llave": []}],
+        "paths": {
+            "/estado": {"get": op("Prueba de conexión")},
+            "/cartera": {"post": op("Envía la cartera (misma lógica que la carga por archivo)", cuerpo={
+                "tipo_cartera": "string", "completa": "boolean", "operaciones": "array"})},
+            "/pagos": {"post": op("Informa pagos del core", cuerpo={"pagos": "array"})},
+            "/socios/{cedula}": {"get": dict(op("Ficha completa del socio"), parameters=[
+                {"name": "cedula", "in": "path", "required": True, "schema": {"type": "string"}}])},
+            "/gestiones": {
+                "get": op("Gestiones de un periodo", [("desde", "string", "AAAA-MM-DD"), ("hasta", "string",
+                                                      "AAAA-MM-DD"), ("formato", "string", "json o csv")]),
+                "post": op("Registra una gestión hecha en otro sistema", cuerpo={
+                    "numero_operacion": "string", "cedula": "string", "tipo": "string", "resultado": "string",
+                    "observacion": "string", "monto_promesa": "number", "fecha_promesa": "string",
+                    "usuario": "string", "interlocutor": "string", "fecha_contacto": "string"})},
+            "/acuerdos": {"get": op("Acuerdos y cuotas", [("estado", "string", "vigente, cumplido, incumplido, "
+                                                           "anulado"), ("formato", "string", "json o csv")])},
+            "/reclamos": {"get": op("Reclamos ante el ente de control", [("estado", "string", "abiertos o todos")])},
+            "/operaciones": {"get": op("Cartera paginada", [("estado", "string", "activa, retirada o todas"),
+                                                            ("pagina", "integer", "desde 1"),
+                                                            ("por_pagina", "integer", "hasta 5000"),
+                                                            ("formato", "string", "json o csv")])},
+            "/eventos": {"get": op("Eventos en línea desde un id", [("desde", "integer", "último id procesado"),
+                                                                     ("limite", "integer", "hasta 5000"),
+                                                                     ("tipo", "string", "gestion.creada, ...")])},
+        },
+        "x-ejemplo-operacion": fila,
+    }
+    return jsonify(spec)

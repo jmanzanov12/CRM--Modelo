@@ -5,6 +5,7 @@ import re
 import secrets
 import uuid
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
@@ -13,13 +14,17 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import contains_eager, joinedload
 from werkzeug.utils import secure_filename
 
-from . import exportar
+from . import exportar, geo, riesgo
+from .firmas import ESTADOS as ESTADOS_FIRMA
+from .geo import puntos_del_socio
 from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
+from .conectores import EXTENSIONES, perfil as perfil_core, perfiles as perfiles_core
 from .importer import DECISIONES_DOBLE, RESULTADOS, CargaError, asignar, dobles_asignaciones, leer_excel, leer_plan_excel, procesar_carga
 from .lideres import TIPOS_PLAZO
-from .cumplimiento import INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados, revisar_gestion
+from .cumplimiento import (INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados,
+                           problemas_de_horario, revisar_gestion)
 from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      GastoJudicial, HistorialAsignacion, Operacion, Pago, Plazo, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
@@ -107,11 +112,39 @@ def buscar():
         for op in ops.order_by(Socio.nombre).limit(300):
             socios.setdefault(op.socio_id, {"socio": op.socio, "operaciones": []})["operaciones"].append(op)
         resultados = list(socios.values())
+        if request.args.get("exportar"):
+            return exportar.excel("busqueda_socios", "Resultados", [
+                "Socio", "Cédula", "Operación", "Tipo de cartera", "Estado", "Saldo total", "Días de mora",
+                "Responsable", "Acuerdo vigente"], [
+                [r["socio"].nombre, r["socio"].cedula, op.numero, op.tipo_nombre, op.estado, op.saldo_total,
+                 op.dias_mora or 0, op.asignado_a.nombre if op.asignado_a else "",
+                 "Sí" if r["socio"].acuerdo_vigente else "No"] for r in resultados for op in r["operaciones"]])
         if len(resultados) == 1:
             return redirect(url_for("main.ficha", socio_id=resultados[0]["socio"].id))
     elif q:
         flash("Escriba al menos 3 caracteres para buscar.", "info")
     return render_template("socios/buscar.html", q=q, resultados=resultados)
+
+
+def resumen_deuda(operaciones, acuerdos, pagos):
+    """Lo que el usuario debe ver primero en la ficha: cuánto debe, cuánto está vencido, cuotas atrasadas,
+    calificación de riesgo, juicio y acuerdo."""
+    activas = [o for o in operaciones if o.estado == "activa"]
+    califs = [o.calificacion_riesgo for o in activas]
+    peor = max(califs, key=riesgo.CALIFICACIONES.index) if califs else None
+    vigentes = [a for a in acuerdos if a.estado == "vigente"]
+    ultimo_pago = pagos[0] if pagos else None
+    return {
+        "saldo_total": sum((o.saldo_total or 0 for o in activas), Decimal("0")),
+        "saldo_vencido": sum((o.saldo_vencido or 0 for o in activas), Decimal("0")),
+        "saldo_capital": sum((o.saldo_capital or 0 for o in activas), Decimal("0")),
+        "cuotas_atrasadas": sum((o.cuotas_vencidas or 0 for o in activas)),
+        "cuotas_acuerdo_vencidas": sum(len(a.cuotas_vencidas) for a in vigentes),
+        "dias_mora": max((o.dias_mora or 0 for o in activas), default=0),
+        "calificacion": peor, "riesgo_nombre": riesgo.NOMBRES_RIESGO.get(peor, ""),
+        "juicios": [o for o in activas if o.numero_juicio or o.tipo_cartera == "judicial"],
+        "acuerdos": vigentes, "operaciones": len(activas), "ultimo_pago": ultimo_pago,
+    }
 
 
 @bp.route("/socio/<int:socio_id>")
@@ -139,14 +172,18 @@ def ficha(socio_id):
         .order_by(HistorialAsignacion.fecha.desc()).all()
 
     # Línea de tiempo única: gestiones + pagos, de lo más reciente a lo más antiguo.
-    linea = [{"tipo": "gestion", "fecha": g.fecha, "obj": g} for g in gestiones]
+    gestiones_lista = gestiones.all()
+    documentos_lista = documentos.all()
+    linea = [{"tipo": "gestion", "fecha": g.fecha, "obj": g} for g in gestiones_lista]
     linea += [{"tipo": "pago", "fecha": datetime.combine(p.fecha, time()), "obj": p} for p in pagos]
     linea.sort(key=lambda x: x["fecha"], reverse=True)
 
     return render_template(
         "socios/ficha.html", socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
+        resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
-        documentos=documentos.all(), historial_asig=historial_asig,
+        documentos=documentos_lista, historial_asig=historial_asig,
+        puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
         reclamos=Reclamo.query.filter_by(socio_id=socio.id).order_by(Reclamo.cerrado, Reclamo.fecha.desc()).all(),
         reservado=any(caso_reservado(current_user, o) for o in operaciones if o.estado == "activa"),
         modelos_doc=[m for m in Plantilla.query.filter(Plantilla.activo.is_(True), Plantilla.tipo.notin_(("correo", "whatsapp")))
@@ -154,10 +191,10 @@ def ficha(socio_id):
         alertas=alertas_de_socio(current_user, socio.id),
         tipos_prejudicial=Catalogo.valores("gestion_prejudicial"), resultados=Catalogo.valores("resultado"),
         etapas=Catalogo.etapas(), TIPOS_PROCESO=TIPOS_PROCESO, INTERLOCUTORES=INTERLOCUTORES, MEDIOS=MEDIOS,
-        norma_hoy=avisos_de_hoy(socio, ahora()), medio_de=medio_de, bloqueados=medios_bloqueados(socio), tipos_documento=Catalogo.valores("tipo_documento"),
+        norma_hoy=avisos_de_hoy(socio, ahora()), fuera_horario=bool(problemas_de_horario(ahora())), medio_de=medio_de, bloqueados=medios_bloqueados(socio), tipos_documento=Catalogo.valores("tipo_documento"),
         usuarios_asignables=_usuarios_asignables() if puede_reasignar(current_user) else [],
         puede_reasignar=puede_reasignar(current_user),
-        ultima_gestion=gestiones.first(),
+        ultima_gestion=gestiones_lista[0] if gestiones_lista else None,
         plazos=Plazo.query.filter(Plazo.operacion_id.in_(ids or [0])).order_by(Plazo.cumplido, Plazo.vence).all(),
         gastos=GastoJudicial.query.filter(GastoJudicial.operacion_id.in_(ids or [0])).order_by(GastoJudicial.fecha.desc()).all(),
         TIPOS_PLAZO=TIPOS_PLAZO, en_lista=request.args.get("lista") == "1", ahora_dt=ahora(),
@@ -264,10 +301,19 @@ def nueva_gestion():
                 op.numero_juicio = f["numero_juicio"].strip()
             if f.get("juzgado"):
                 op.juzgado = f["juzgado"].strip()
-        foto = request.files.get("foto")
-        if foto and foto.filename:
-            _guardar_documento(foto, op.socio_id, op.id, "Fotografía de visita",
-                               f"{f.get('tipo') or 'Gestión'} · {hoy().strftime('%d/%m/%Y')}")
+        for foto in request.files.getlist("foto"):
+            if foto and foto.filename:
+                _guardar_documento(foto, op.socio_id, op.id, "Fotografía de visita",
+                                   f"{f.get('tipo') or 'Gestión'} · {hoy().strftime('%d/%m/%Y')}",
+                                   latitud=comunes["latitud"], longitud=comunes["longitud"])
+        # La ubicación de la visita puede quedar como georreferencia del domicilio o del trabajo del socio
+        lugar = f.get("georreferenciar")
+        if lugar in ("domicilio", "trabajo") and comunes["latitud"] is not None and comunes["longitud"] is not None:
+            setattr(op.socio, f"{lugar}_lat", comunes["latitud"])
+            setattr(op.socio, f"{lugar}_lng", comunes["longitud"])
+            op.socio.fecha_georreferencia = ahora()
+            auditar("Georreferencia del socio", f"{op.socio.cedula} {lugar}: {comunes['latitud']}, {comunes['longitud']}")
+            registradas.append(f"ubicación del {lugar}")
         db.session.commit()
         flash(("Registrado: " + " y ".join(registradas) + ".").replace("Registrado: g", "Registrado: G")
               .replace("Registrado: a", "Registrado: A"), "success")
@@ -275,6 +321,42 @@ def nueva_gestion():
         db.session.rollback()
         flash(str(exc), "danger")
     return redirect(url_for("main.ficha", socio_id=op.socio_id, lista=f.get("lista") or None) + "#historial")
+
+
+@bp.route("/socio/<int:socio_id>/ubicacion", methods=["POST"])
+@login_required
+def georreferenciar_socio(socio_id):
+    """Guarda la ubicación del domicilio o del trabajo: con el GPS del celular, pegando coordenadas o un enlace
+    de Google Maps, o la borra."""
+    socio = db.get_or_404(Socio, socio_id)
+    if not puede_ver_socio(current_user, socio):
+        abort(403)
+    f = request.form
+    lugar = f.get("lugar") if f.get("lugar") in ("domicilio", "trabajo") else "domicilio"
+    if f.get("borrar") == "1":
+        setattr(socio, f"{lugar}_lat", None)
+        setattr(socio, f"{lugar}_lng", None)
+        auditar("Georreferencia del socio", f"{socio.cedula} {lugar}: borrada")
+        db.session.commit()
+        flash(f"Se quitó la ubicación del {lugar}.", "info")
+        return redirect(url_for("main.ficha", socio_id=socio.id) + "#ubicaciones")
+    coords = None
+    lat, lng = _coordenada(f.get("latitud"), 90), _coordenada(f.get("longitud"), 180)
+    if lat is not None and lng is not None:
+        coords = (lat, lng)
+    else:
+        coords = geo.leer_coordenadas(f.get("enlace"))
+    if not coords:
+        flash("No se reconoció la ubicación. Use «Mi ubicación actual» o pegue coordenadas (ej.: -2.9001, -79.0045) "
+              "o un enlace de Google Maps que las contenga.", "danger")
+        return redirect(url_for("main.ficha", socio_id=socio.id) + "#ubicaciones")
+    setattr(socio, f"{lugar}_lat", round(coords[0], 6))
+    setattr(socio, f"{lugar}_lng", round(coords[1], 6))
+    socio.fecha_georreferencia = ahora()
+    auditar("Georreferencia del socio", f"{socio.cedula} {lugar}: {coords[0]:.6f}, {coords[1]:.6f}")
+    db.session.commit()
+    flash(f"Ubicación del {lugar} guardada.", "success")
+    return redirect(url_for("main.ficha", socio_id=socio.id) + "#ubicaciones")
 
 
 CAMPOS_CONTACTO = {"celular": "Celular", "telefono": "Teléfono", "email": "Email", "direccion": "Dirección",
@@ -331,6 +413,7 @@ def nuevo_acuerdo():
             deuda_original=request.form.get("deuda_original") or None,
             valor_condonado=request.form.get("valor_condonado") or None,
             motivo_condonacion=request.form.get("motivo_condonacion"),
+            formalidad=request.form.get("formalidad"),
         )
         if reclamo:
             acuerdo.reclamo_id = reclamo.id
@@ -502,54 +585,283 @@ def reasignar_lote():
 # --------------------------------------------------------------------------
 # Documentos
 # --------------------------------------------------------------------------
-def _guardar_documento(archivo, socio_id, operacion_id, tipo, descripcion, acuerdo_id=None):
-    nombre = secure_filename(archivo.filename) or "archivo"
+def _guardar_documento(archivo, socio_id, operacion_id, tipo, descripcion, acuerdo_id=None, latitud=None,
+                       longitud=None, modo_doc=False, firma_fisica=False, soporte=None):
+    """Guarda un archivo subido. Las fotos se enderezan y se reducen; los PDF se revisan por si traen firma
+    electrónica."""
+    return guardar_bytes(archivo.read(), archivo.filename, socio_id, operacion_id, tipo, descripcion,
+                         acuerdo_id=acuerdo_id, latitud=latitud, longitud=longitud, modo_doc=modo_doc,
+                         firma_fisica=firma_fisica, soporte=soporte)
+
+
+def guardar_bytes(datos, nombre_original, socio_id, operacion_id, tipo, descripcion, acuerdo_id=None,
+                  latitud=None, longitud=None, modo_doc=False, firma_fisica=False, soporte=None, analisis=None):
+    from .firmas import revisar_documento
+    from .imagenes import EXT_IMAGEN, analizar, analizar_pdf, optimizar
+
+    nombre = secure_filename(nombre_original or "") or "archivo"
     ext = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
     if ext not in current_app.config["ALLOWED_EXTENSIONS"]:
         raise ValueError(f"Tipo de archivo no permitido (.{ext}). Use PDF, imágenes, Word o Excel.")
+    # El origen (foto o escaneo) y la tinta se analizan antes de reducir la foto, que borra esos datos
+    if analisis is None:
+        if ext in EXT_IMAGEN:
+            analisis = analizar(datos, soporte if firma_fisica else None)
+            if analisis and not firma_fisica:
+                analisis = {k: analisis[k] for k in ("captura", "equipo", "fecha_toma")}
+        elif ext == "pdf":
+            analisis = analizar_pdf(datos)
+    if ext in EXT_IMAGEN:
+        reducida = optimizar(datos, documento=modo_doc)
+        if reducida is not None:
+            datos, ext = reducida, "jpg"
+            base = (nombre_original or "foto").rsplit(".", 1)[0]
+            nombre_original = f"{base}.jpg"
     carpeta = os.path.join(current_app.config["UPLOAD_FOLDER"], str(socio_id))
     os.makedirs(carpeta, exist_ok=True)
     interno = f"{uuid.uuid4().hex}.{ext}"
     ruta = os.path.join(carpeta, interno)
-    archivo.save(ruta)
+    with open(ruta, "wb") as fh:
+        fh.write(datos)
     doc = Documento(socio_id=socio_id, operacion_id=operacion_id, acuerdo_id=acuerdo_id, usuario_id=current_user.id,
-                    tipo=tipo, descripcion=descripcion, nombre_original=archivo.filename, archivo=interno,
-                    tamano=os.path.getsize(ruta))
+                    tipo=tipo, descripcion=descripcion, nombre_original=nombre_original, archivo=interno,
+                    tamano=len(datos), latitud=latitud, longitud=longitud, origen=_origen_peticion(),
+                    firma_fisica=bool(firma_fisica) or None, soporte=soporte if firma_fisica else None,
+                    captura=(analisis or {}).get("captura"),
+                    analisis=json.dumps(analisis, ensure_ascii=False) if analisis else None)
+    revisar_documento(doc, ruta)
+    leer_documento(doc, ruta)
     db.session.add(doc)
     return doc
+
+
+def leer_documento(doc, ruta=None):
+    """Saca el texto del documento (Word, PDF, OCR de fotos y escaneos) para leerlo y buscarlo."""
+    from .lector import extraer_texto
+
+    ruta = ruta or os.path.join(current_app.config["UPLOAD_FOLDER"], str(doc.socio_id), doc.archivo)
+    doc.texto, doc.texto_metodo = extraer_texto(ruta, doc.extension)
+    doc.texto_leido = ahora()
+
+
+def _origen_peticion():
+    """«movil» si la carga viene de un celular o tableta (aplicación instalada o navegador del teléfono)."""
+    ua = (request.user_agent.string or "").lower()
+    return "movil" if request.form.get("movil") == "1" or any(x in ua for x in ("mobi", "android", "iphone", "ipad")) \
+        else "web"
+
+
+def _filtrar_documentos():
+    """Documentos que el usuario puede ver, con los filtros de la pantalla «Documentos cargados»."""
+    ops = _ops_visibles()
+    q = Documento.query.join(Socio, Documento.socio_id == Socio.id)
+    if not current_user.ve_todo:
+        ids = ops.with_entities(Operacion.id)
+        socios = ops.with_entities(Operacion.socio_id)
+        q = q.filter(or_(Documento.operacion_id.in_(ids),
+                         db.and_(Documento.operacion_id.is_(None), Documento.socio_id.in_(socios))))
+    f = request.args
+    desde, hasta = _fecha_param("desde", None), _fecha_param("hasta", None)
+    if desde:
+        q = q.filter(Documento.fecha >= desde)
+    if hasta:
+        q = q.filter(Documento.fecha < hasta + timedelta(days=1))
+    if f.get("usuario", type=int):
+        q = q.filter(Documento.usuario_id == f.get("usuario", type=int))
+    if f.get("origen") in ("movil", "web", "generado"):
+        q = q.filter(Documento.origen == f["origen"])
+    if f.get("firma") == "con":
+        q = q.filter(Documento.firma_estado.in_(("valida", "integra", "invalida")))
+    elif f.get("firma") in ("valida", "integra", "invalida"):
+        q = q.filter(Documento.firma_estado == f["firma"])
+    if f.get("gps") == "1":
+        q = q.filter(Documento.latitud.isnot(None))
+    if f.get("soporte") == "cualquiera":
+        q = q.filter(Documento.firma_fisica.is_(True))
+    elif f.get("soporte") == "revisar":
+        q = q.filter(Documento.firma_fisica.is_(True), Documento.analisis.like('%"alerta": "%'))
+    elif f.get("soporte"):
+        q = q.filter(Documento.firma_fisica.is_(True), Documento.soporte == f["soporte"])
+    texto = (f.get("q") or "").strip()
+    if texto:
+        patron = f"%{texto}%"
+        q = q.filter(or_(Socio.cedula.ilike(patron), Socio.nombre.ilike(patron), Documento.nombre_original.ilike(patron),
+                         Documento.descripcion.ilike(patron)))
+    contenido = (f.get("contenido") or "").strip()
+    if contenido:
+        for palabra in contenido.split()[:6]:  # todas las palabras, en cualquier orden
+            q = q.filter(Documento.texto.ilike(f"%{palabra}%"))
+    return q
+
+
+@bp.route("/documentos-cargados")
+@login_required
+def documentos_cargados():
+    """Todos los documentos y fotos cargados (desde el celular o la web), por causal y por fecha de carga."""
+    q = _filtrar_documentos()
+    causales = q.with_entities(func.coalesce(Documento.tipo, "Sin clasificar"), func.count(Documento.id)) \
+        .group_by(func.coalesce(Documento.tipo, "Sin clasificar")).order_by(func.count(Documento.id).desc()).all()
+    causal = request.args.get("causal")
+    if causal:
+        q = q.filter(Documento.tipo.is_(None)) if causal == "Sin clasificar" else q.filter(Documento.tipo == causal)
+    pagina = q.options(joinedload(Documento.usuario), joinedload(Documento.operacion), contains_eager(Documento.socio)) \
+        .order_by(Documento.fecha.desc(), Documento.id.desc()) \
+        .paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
+    usuarios = User.query.filter(User.activo.is_(True)).order_by(User.nombre).all() \
+        if current_user.rol in ("admin", "lider", "jefe_agencia") else []
+    return render_template("documentos/lista.html", pagina=pagina, causales=causales, causal=causal,
+                           total=sum(n for _, n in causales), usuarios=usuarios, ESTADOS_FIRMA=ESTADOS_FIRMA)
+
+
+@bp.route("/documentos-cargados/exportar")
+@login_required
+def exportar_documentos():
+    from .imagenes import CAPTURAS, SOPORTES
+
+    q = _filtrar_documentos()
+    if request.args.get("causal"):
+        c = request.args["causal"]
+        q = q.filter(Documento.tipo.is_(None)) if c == "Sin clasificar" else q.filter(Documento.tipo == c)
+    base = (current_app.config.get("URL_PUBLICA") or request.host_url.rstrip("/") + (request.script_root or ""))
+    filas = [[d.fecha, d.tipo or "Sin clasificar", d.socio.cedula, d.socio.nombre,
+              d.operacion.numero if d.operacion else "", (d.operacion.numero_juicio or "") if d.operacion else "",
+              d.nombre_original, d.descripcion, {"movil": "Celular", "web": "Web", "generado": "Generado"}.get(d.origen, ""),
+              d.usuario.nombre if d.usuario else "", ESTADOS_FIRMA.get(d.firma_estado, ("",))[0] if d.firma_estado else "",
+              SOPORTES.get(d.soporte, "") if d.firma_fisica else "",
+              CAPTURAS.get(d.captura, "") if d.captura else "", d.analisis_firma.get("indicio") or "",
+              d.analisis_firma.get("alerta") or "",
+              d.latitud, d.longitud, f"{base}/documento/{d.id}"]
+             for d in q.options(joinedload(Documento.usuario), joinedload(Documento.operacion), contains_eager(Documento.socio))
+             .order_by(Documento.tipo, Documento.fecha.desc()).limit(200000)]
+    return exportar.excel("documentos_cargados", "Documentos", [
+        "Fecha de carga", "Causal / tipo", "Cédula", "Socio", "Operación", "Juicio", "Archivo", "Descripción",
+        "Cargado desde", "Cargado por", "Firma electrónica", "Firma física (soporte declarado)", "Captura",
+        "Indicio de la tinta", "Alerta", "Latitud", "Longitud", "Enlace"], filas)
 
 
 @bp.route("/documento/nuevo", methods=["POST"])
 @login_required
 def nuevo_documento():
+    from .imagenes import EXT_IMAGEN, unir_en_pdf
+
     socio = db.get_or_404(Socio, request.form.get("socio_id", type=int))
     if not puede_ver_socio(current_user, socio):
         abort(403)
-    op_id = request.form.get("operacion_id", type=int)
+    f = request.form
+    op_id = f.get("operacion_id", type=int)
     if op_id:
         _operacion_permitida(op_id)
     archivos = [a for a in request.files.getlist("archivo") if a and a.filename]
+    lat, lng = _coordenada(f.get("latitud"), 90), _coordenada(f.get("longitud"), 180)
+    modo_doc = f.get("modo_documento") == "1"
+    tipo, descripcion = f.get("tipo"), f.get("descripcion")
+    from .imagenes import SOPORTES, analizar, combinar
+
+    firma_fisica = f.get("firma_fisica") == "1"
+    soporte = f.get("soporte") if f.get("soporte") in SOPORTES else None
     try:
         if not archivos:
-            raise ValueError("Seleccione al menos un archivo.")
-        for archivo in archivos:
-            _guardar_documento(archivo, socio.id, op_id, request.form.get("tipo"), request.form.get("descripcion"))
+            raise ValueError("Seleccione al menos un archivo o tome una foto.")
+        fotos = [a for a in archivos if a.filename.rsplit(".", 1)[-1].lower() in EXT_IMAGEN]
+        otros = [a for a in archivos if a not in fotos]
+        guardados = []
+        if firma_fisica and not soporte:
+            raise ValueError("Indique si el documento con firma física es original, copia simple o copia certificada.")
+        if f.get("unir_pdf") == "1" and len(fotos) > 1:
+            contenidos = [a.read() for a in fotos]
+            analisis = combinar([analizar(x, soporte if firma_fisica else None) for x in contenidos],
+                                soporte if firma_fisica else None)
+            if analisis and not firma_fisica:
+                analisis = {k: analisis[k] for k in ("captura", "equipo", "fecha_toma")}
+            pdf = unir_en_pdf(contenidos, documento=modo_doc)
+            if pdf is None:
+                raise ValueError("No se pudieron leer las fotos.")
+            nombre = secure_filename(f"{tipo or 'Documento'} {hoy().strftime('%Y-%m-%d')}.pdf") or "documento.pdf"
+            guardados.append(guardar_bytes(pdf, nombre, socio.id, op_id, tipo,
+                                           f"{descripcion} ({len(fotos)} páginas)" if descripcion else f"{len(fotos)} páginas", latitud=lat, longitud=lng,
+                                           firma_fisica=firma_fisica, soporte=soporte, analisis=analisis))
+            fotos = []
+        for archivo in fotos + otros:
+            guardados.append(_guardar_documento(archivo, socio.id, op_id, tipo, descripcion, latitud=lat,
+                                                longitud=lng, modo_doc=modo_doc, firma_fisica=firma_fisica,
+                                                soporte=soporte))
         db.session.commit()
-        flash(f"{len(archivos)} documento(s) cargado(s).", "success")
+        msg = f"{len(guardados)} documento(s) cargado(s)."
+        firmados = [d for d in guardados if d.firma_estado and d.firma_estado != "sin_firma"]
+        for d in firmados:
+            msg += f" {d.nombre_original}: {d.firmas.get('resumen', '')}"
+        alertas = [f"{d.nombre_original}: {d.analisis_firma['alerta']}" for d in guardados
+                   if d.firma_fisica and d.analisis_firma.get("alerta")]
+        msg += "".join(" " + a for a in alertas)
+        flash(msg, "danger" if any(d.firma_estado == "invalida" for d in firmados)
+              else ("warning" if alertas else "success"))
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
     return redirect(url_for("main.ficha", socio_id=socio.id) + "#documentos")
 
 
-@bp.route("/documento/<int:doc_id>")
+@bp.route("/documento/<int:doc_id>/firma", methods=["POST"])
 @login_required
-def ver_documento(doc_id):
+def revisar_firma_documento(doc_id):
+    """Vuelve a validar la firma electrónica de un PDF ya cargado (p. ej. tras agregar una entidad de confianza)."""
+    from .firmas import revisar_documento
+
+    doc = _documento_permitido(doc_id)
+    res = revisar_documento(doc, os.path.join(current_app.config["UPLOAD_FOLDER"], str(doc.socio_id), doc.archivo))
+    db.session.commit()
+    flash(res["resumen"] if res else "Solo se revisan firmas de documentos PDF.",
+          "danger" if res and res["estado"] == "invalida" else "info")
+    return redirect(url_for("main.ficha", socio_id=doc.socio_id) + "#documentos")
+
+
+def _documento_permitido(doc_id):
     doc = db.get_or_404(Documento, doc_id)
     if doc.operacion_id:
         _operacion_permitida(doc.operacion_id)
     elif not puede_ver_socio(current_user, db.session.get(Socio, doc.socio_id)):
         abort(403)
+    return doc
+
+
+@bp.route("/documento/<int:doc_id>/leer")
+@login_required
+def leer(doc_id):
+    """Ver el documento dentro del CRM (Word, PDF, imagen, Excel o texto) y su texto, sin descargarlo."""
+    from . import lector
+
+    doc = _documento_permitido(doc_id)
+    ruta = os.path.join(current_app.config["UPLOAD_FOLDER"], str(doc.socio_id), doc.archivo)
+    if not os.path.exists(ruta):
+        abort(404)
+    vista = lector.tipo_vista(doc.extension)
+    contenido_html = lector.word_html(ruta, doc.extension) if vista == "word" else None
+    filas = lector.excel_filas(ruta, doc.extension) if vista == "excel" else None
+    if doc.texto_leido is None:  # documentos cargados antes de esta función
+        leer_documento(doc, ruta)
+        db.session.commit()
+    auditar("documento_leido", f"Documento #{doc.id} {doc.nombre_original}", current_user)
+    db.session.commit()
+    return render_template("documentos/leer.html", doc=doc, vista=vista, contenido_html=contenido_html, filas=filas,
+                           buscar=request.args.get("buscar", ""), METODOS=lector.METODOS,
+                           ocr=lector.ocr_disponible())
+
+
+@bp.route("/documento/<int:doc_id>/releer", methods=["POST"])
+@login_required
+def releer(doc_id):
+    doc = _documento_permitido(doc_id)
+    leer_documento(doc)
+    db.session.commit()
+    flash("Documento leído de nuevo." if doc.texto else "No se encontró texto en el documento.",
+          "success" if doc.texto else "warning")
+    return redirect(url_for("main.leer", doc_id=doc.id))
+
+
+@bp.route("/documento/<int:doc_id>")
+@login_required
+def ver_documento(doc_id):
+    doc = _documento_permitido(doc_id)
     carpeta = os.path.join(current_app.config["UPLOAD_FOLDER"], str(doc.socio_id))
     return send_from_directory(carpeta, doc.archivo, download_name=doc.nombre_original,
                                as_attachment=request.args.get("descargar") == "1")
@@ -664,9 +976,13 @@ def cargas():
         destino_id = None if sin_asignar else request.form.get("usuario_destino", type=int)
         try:
             if not archivo or not archivo.filename:
-                raise CargaError("Seleccione el archivo Excel.")
-            if not archivo.filename.lower().endswith((".xlsx", ".xlsm")):
-                raise CargaError("El archivo debe ser Excel (.xlsx). Si es .xls, ábralo y guárdelo como .xlsx.")
+                raise CargaError("Seleccione el archivo del core.")
+            if not archivo.filename.lower().endswith(EXTENSIONES):
+                raise CargaError("Formato no aceptado. Use Excel (.xlsx o .xls), texto (.csv o .txt), .dbf, .xml o .json.")
+            nombre_perfil = request.form.get("perfil") or ""
+            conf = perfil_core(nombre_perfil)
+            if nombre_perfil and conf is None:
+                raise CargaError("El perfil del core elegido ya no existe.")
             if tipo not in TIPOS_CARTERA:
                 raise CargaError("Seleccione el tipo de cartera.")
             solo_usuario = None
@@ -674,12 +990,12 @@ def cargas():
                 solo_usuario = db.session.get(User, destino_id)
                 if not solo_usuario or not solo_usuario.activo:
                     raise CargaError("El usuario elegido no existe o está inactivo.")
-            filas = leer_excel(archivo)
+            filas = leer_excel(archivo, archivo.filename, conf)
             conflictos = dobles_asignaciones(filas, tipo, solo_usuario)
             if conflictos:
                 # Nada se aplica hasta que la administración decida qué hacer con cada socio.
                 archivo.stream.seek(0)
-                token = _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar)
+                token = _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar, nombre_perfil)
                 return render_template("cartera/confirmar_dobles.html", conflictos=conflictos, token=token,
                                        tipo=tipo, archivo=archivo.filename, solo_usuario=solo_usuario,
                                        DECISIONES=DECISIONES_DOBLE, total=len(filas))
@@ -698,7 +1014,7 @@ def cargas():
     receptores = {t: User.query.filter(User.activo.is_(True), User.recibe_cartera.in_([t, "ambas"]),
                                        User.peso_asignacion > 0).count() for t in TIPOS_CARTERA}
     return render_template("cartera/cargas.html", historial=historial, receptores=receptores,
-                           usuarios=_usuarios_asignables())
+                           usuarios=_usuarios_asignables(), perfiles=sorted(perfiles_core()))
 
 
 def _carpeta_pendientes():
@@ -712,13 +1028,13 @@ def _carpeta_pendientes():
     return carpeta
 
 
-def _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar=False):
+def _guardar_carga_pendiente(archivo, tipo, retirar, destino_id, sin_asignar=False, perfil=""):
     token = secrets.token_hex(16)
     carpeta = _carpeta_pendientes()
-    archivo.save(os.path.join(carpeta, f"{token}.xlsx"))
+    archivo.save(os.path.join(carpeta, f"{token}.xlsx"))  # se guarda con nombre fijo; el formato va en "archivo"
     with open(os.path.join(carpeta, f"{token}.json"), "w", encoding="utf-8") as f:
         json.dump({"tipo": tipo, "retirar": retirar, "destino_id": destino_id, "archivo": archivo.filename,
-                   "usuario_id": current_user.id, "sin_asignar": sin_asignar}, f)
+                   "usuario_id": current_user.id, "sin_asignar": sin_asignar, "perfil": perfil}, f)
     return token
 
 
@@ -748,7 +1064,7 @@ def confirmar_carga(token):
         return redirect(url_for("main.cargas"))
     solo_usuario = db.session.get(User, meta["destino_id"]) if meta["destino_id"] else None
     try:
-        filas = leer_excel(ruta_xlsx)
+        filas = leer_excel(ruta_xlsx, meta["archivo"], perfil_core(meta.get("perfil")))
         conflictos = dobles_asignaciones(filas, meta["tipo"], solo_usuario)
         decisiones = {c["cedula"]: request.form.get(f"d_{c['cedula']}") for c in conflictos}
         faltan = [c for c in conflictos if decisiones[c["cedula"]] not in DECISIONES_DOBLE]

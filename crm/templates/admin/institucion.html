@@ -11,6 +11,16 @@
       <div class="form-text">Aparece en la pantalla de ingreso, en el menú y en el encabezado de los documentos generados.</div>
       {% if logo_entidad %}<label class="small"><input type="checkbox" name="quitar_logo" value="1"> Quitar logo</label>{% endif %}</div>
   </div>
+  <div class="col-12 p-2 bg-light rounded">
+    <div class="fw-semibold mb-1">Colores de la entidad</div>
+    <div class="d-flex flex-wrap gap-3 align-items-end">
+      <div><label class="form-label" for="colMenu">Menú lateral</label><input type="color" id="colMenu" name="color_menu" class="form-control form-control-color" value="{{ tema.color_menu }}"></div>
+      <div><label class="form-label" for="colAcento">Botones y enlaces</label><input type="color" id="colAcento" name="color_acento" class="form-control form-control-color" value="{{ tema.color_acento }}"></div>
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="tema_institucional" value="1" id="temaInst"><label class="form-check-label" for="temaInst">Volver a los colores institucionales de {{ marca }}</label></div>
+    </div>
+    <div class="form-text">Use los colores de la marca de la empresa, banco o cooperativa. El texto se pone en blanco o negro según el color, para que siempre se lea. El nombre {{ marca }} y la firma {{ firma }} se mantienen. <strong>No se aceptan tonos rojos</strong>: el rojo está reservado para alertas, mora y vencimientos.</div>
+    <div class="small text-danger mt-1" id="avisoRojo" hidden><i class="bi bi-exclamation-triangle"></i> Ese color es rojo y no se guardará. Elija otro.</div>
+  </div>
   {% for clave, etiqueta, ayuda in campos %}
   {% if clave == 'gerente_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Gerente general</div></div>{% endif %}
   {% if clave == 'procurador_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Procurador judicial</div></div>{% endif %}
@@ -20,4 +30,20 @@
   {% endfor %}
   <div class="col-12"><button class="btn btn-primary">Guardar</button></div>
 </div></form>
+{% endblock %}
+{% block scripts %}
+<script>
+// Aviso inmediato si eligen un tono rojo (la validación definitiva la hace el servidor).
+function esRojo(hex) {
+  const r = parseInt(hex.substr(1, 2), 16) / 255, g = parseInt(hex.substr(3, 2), 16) / 255, b = parseInt(hex.substr(5, 2), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (!d) return false;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  return (h >= 335 || h <= 20) && s >= 0.3 && l >= 0.12 && l <= 0.9;
+}
+const revisarRojo = () => { document.getElementById('avisoRojo').hidden = ![colMenu.value, colAcento.value].some(esRojo); };
+['colMenu', 'colAcento'].forEach(id => document.getElementById(id).addEventListener('input', revisarRojo));
+</script>
 {% endblock %}
