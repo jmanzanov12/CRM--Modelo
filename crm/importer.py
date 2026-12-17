@@ -42,7 +42,10 @@ COLUMNAS = {
     "agencia": ["agencia", "oficina", "sucursal"],
     "monto_original": ["monto_original", "monto", "monto_concedido", "monto_credito", "valor_credito", "monto_desembolsado"],
     "saldo_capital": ["saldo_capital", "capital", "saldo"],
-    "saldo_vencido": ["saldo_vencido", "vencido", "capital_vencido", "valor_vencido"],
+    # Primero lo que el socio debe pagar para ponerse al día (capital, interés, mora y otros atrasados):
+    # el "saldo vencido" contable del core vale 0 en los primeros días de mora.
+    "saldo_vencido": ["total_atrasado", "valor_atrasado", "total_vencido", "saldo_vencido", "vencido",
+                      "capital_vencido", "valor_vencido"],
     "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total", "total_a_cancelar",
                     "totala_cancelar", "saldo_a_cancelar"],
     "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso", "dias_mora_capital"],
@@ -77,6 +80,8 @@ CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "ju
                           "tipo_proceso")
 
 _ALIAS = {alias: canon for canon, alias_list in COLUMNAS.items() for alias in alias_list}
+# Si el archivo trae dos columnas para el mismo campo, gana la que está antes en la lista de COLUMNAS.
+_RANGO_ALIAS = {alias: i for alias_list in COLUMNAS.values() for i, alias in enumerate(alias_list)}
 
 RESULTADOS = {
     "nuevo": "Nuevo",

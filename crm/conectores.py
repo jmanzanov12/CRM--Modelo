@@ -357,12 +357,24 @@ def aplicar_perfil(filas, conf, alias, obligatorias):
     mapa_perfil = {normalizar(k): v for k, v in (conf.get("columnas") or {}).items() if v}
     encabezado, inicio = None, 0
     for i, fila in enumerate(filas[:10]):
-        mapeo = {}
+        from .importer import _RANGO_ALIAS
+
+        mapeo, rango = {}, {}
         for j, c in enumerate(fila or []):
             n = normalizar(c)
-            campo = mapa_perfil.get(n) or alias.get(n) or alias.get(normalizar_camel(c))
-            if campo and campo not in mapeo.values():
-                mapeo[j] = campo
+            if n in mapa_perfil:
+                campo, r = mapa_perfil[n], -1  # lo que dice el perfil del core manda
+            else:
+                clave = n if n in alias else normalizar_camel(c)
+                campo, r = alias.get(clave), _RANGO_ALIAS.get(clave, 99)
+            if not campo:
+                continue
+            previa = next((k for k, v in mapeo.items() if v == campo), None)
+            if previa is None:
+                mapeo[j], rango[campo] = campo, r
+            elif r < rango[campo]:
+                del mapeo[previa]
+                mapeo[j], rango[campo] = campo, r
         if sum(1 for v in mapeo.values() if v in obligatorias) >= min(2, len(obligatorias)):
             encabezado, inicio = mapeo, i + 1
             break
