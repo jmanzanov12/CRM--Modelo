@@ -10,3 +10,5 @@ pillow-heif==1.8.1
 pyHanko==0.38.2
 xlrd==2.0.2
 qrcode==8.2
+pypdf==7.4.1
+pytesseract==0.3.13

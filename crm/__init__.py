@@ -318,6 +318,29 @@ def registrar_comandos(app):
 
         click.echo(json.dumps(ciclo_integracion(forzar=True), ensure_ascii=False, indent=2, default=str))
 
+    @app.cli.command("leer-documentos")
+    @click.option("--todos", is_flag=True, help="Vuelve a leer también los que ya tienen texto.")
+    def leer_documentos_cmd(todos):
+        """Saca el texto de los documentos ya cargados (Word, PDF y, con Tesseract, fotos y escaneos)."""
+        from .lector import extraer_texto, ocr_disponible
+        from .models import Documento
+        from .utils import ahora
+
+        q = Documento.query if todos else Documento.query.filter(Documento.texto_leido.is_(None))
+        n = con_texto = 0
+        for doc in q.yield_per(50):
+            ruta = os.path.join(app.config["UPLOAD_FOLDER"], str(doc.socio_id), doc.archivo or "")
+            if not os.path.exists(ruta):
+                continue
+            doc.texto, doc.texto_metodo = extraer_texto(ruta, doc.extension)
+            doc.texto_leido = ahora()
+            n += 1
+            con_texto += bool(doc.texto)
+            if n % 50 == 0:
+                db.session.commit()
+        db.session.commit()
+        click.echo(f"Documentos leídos: {n} · con texto: {con_texto} · OCR {'activo' if ocr_disponible() else 'no instalado'}")
+
     @app.cli.command("actualizar-db")
     def actualizar_db():
         """Agrega a la base las tablas y columnas nuevas definidas en models.py (no borra datos)."""

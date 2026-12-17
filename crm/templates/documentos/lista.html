@@ -11,6 +11,7 @@
 <p class="small text-muted">Todo lo que se sube desde el celular o la web queda guardado en el servidor de la institución, por causal (tipo de documento) y del más reciente al más antiguo. Cada persona ve solo lo de su cartera.</p>
 <form class="card card-body mb-3 py-2">{% if causal %}<input type="hidden" name="causal" value="{{ causal }}">{% endif %}<div class="row g-2 align-items-end">
   <div class="col-md-3"><label class="form-label">Socio, cédula o archivo</label><input name="q" value="{{ a.get('q', '') }}" class="form-control form-control-sm"></div>
+  <div class="col-md-3"><label class="form-label">Lo que dice el documento</label><input name="contenido" value="{{ a.get('contenido', '') }}" class="form-control form-control-sm" placeholder="Ej.: pagaré, citación, 17230-2026" title="Busca dentro del texto de Word, PDF, fotos y escaneos"></div>
   <div class="col-md-2"><label class="form-label">Cargado desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ a.get('desde', '') }}"></div>
   <div class="col-md-2"><label class="form-label">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ a.get('hasta', '') }}"></div>
   {% if usuarios %}<div class="col-md-2"><label class="form-label">Cargado por</label><select name="usuario" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('usuario') == u.id|string }}>{{ u.nombre }}</option>{% endfor %}</select></div>{% endif %}
@@ -30,8 +31,8 @@
     <tbody>{% for d in pagina.items %}<tr>
       <td class="small text-nowrap">{{ d.fecha.strftime('%d/%m/%Y %H:%M') }}{% if d.origen == 'movil' %} <i class="bi bi-phone" title="Desde el celular"></i>{% elif d.origen == 'generado' %} <i class="bi bi-file-earmark-word" title="Generado con un modelo"></i>{% endif %}</td>
       <td class="small"><span class="badge bg-light text-dark border">{{ d.tipo or 'Sin clasificar' }}</span></td>
-      <td class="small"><div class="d-flex gap-2 align-items-center">{% if d.es_imagen %}<a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank" class="miniaturas"><img src="{{ url_for('main.ver_documento', doc_id=d.id) }}" alt="" loading="lazy"></a>{% endif %}
-        <div><a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank">{{ d.nombre_original }}</a>
+      <td class="small"><div class="d-flex gap-2 align-items-center">{% if d.es_imagen %}<a href="{{ url_for('main.leer', doc_id=d.id) }}" class="miniaturas"><img src="{{ url_for('main.ver_documento', doc_id=d.id) }}" alt="" loading="lazy"></a>{% endif %}
+        <div><a href="{{ url_for('main.leer', doc_id=d.id, buscar=request.args.get('contenido', '')) }}" title="Ver y leer dentro del CRM">{{ d.nombre_original }}</a>
         {% if d.firma_estado and d.firma_estado != 'sin_firma' %}{% set ef = ESTADOS_FIRMA.get(d.firma_estado, ESTADOS_FIRMA['error']) %}<span class="badge text-bg-{{ ef[1] }}"><i class="bi {{ ef[2] }}"></i> {{ ef[0] }}</span>{% endif %}
         <div>{{ firma_fisica(d, detalle=false) }}</div>
         <div class="text-muted">{{ d.descripcion or '' }}{% if d.mapa_url %} · <a href="{{ d.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> GPS</a>{% endif %}</div></div></div></td>

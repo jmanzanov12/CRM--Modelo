@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}{{ doc.nombre_original }}{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+  <div>
+    <h1 class="h5 mb-1"><i class="bi bi-file-earmark-text"></i> {{ doc.nombre_original }}</h1>
+    <div class="small text-muted">{{ doc.tipo or 'Documento' }} · <a href="{{ url_for('main.ficha', socio_id=doc.socio_id) }}">{{ doc.socio.nombre }}</a>{% if doc.operacion %} · Op. {{ doc.operacion.numero }}{% endif %} · cargado {{ doc.fecha|fecha }}{% if doc.usuario %} por {{ doc.usuario.nombre }}{% endif %}</div>
+  </div>
+  <div class="d-flex flex-wrap gap-2 no-imprimir">
+    <a class="btn btn-outline-secondary" href="{{ url_for('main.ver_documento', doc_id=doc.id) }}" target="_blank"><i class="bi bi-box-arrow-up-right"></i> Abrir original</a>
+    <a class="btn btn-outline-success" href="{{ url_for('main.ver_documento', doc_id=doc.id, descargar=1) }}"><i class="bi bi-download"></i> Descargar</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.ficha', socio_id=doc.socio_id) }}#documentos"><i class="bi bi-arrow-left"></i> Volver a la ficha</a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <div class="card h-100"><div class="card-header"><i class="bi bi-eye"></i> Documento</div>
+      <div class="card-body visor-doc">
+        {% if vista == 'pdf' %}
+          <iframe src="{{ url_for('main.ver_documento', doc_id=doc.id) }}" title="{{ doc.nombre_original }}" class="w-100 border rounded" style="height: 78vh"></iframe>
+        {% elif vista == 'imagen' %}
+          <a href="{{ url_for('main.ver_documento', doc_id=doc.id) }}" target="_blank" title="Ver en tamaño completo"><img src="{{ url_for('main.ver_documento', doc_id=doc.id) }}" alt="{{ doc.nombre_original }}" class="img-fluid border rounded"></a>
+        {% elif vista == 'word' and contenido_html %}
+          <div class="hoja-word border rounded p-4 bg-white">{{ contenido_html|safe }}</div>
+        {% elif vista == 'excel' and filas %}
+          <div class="table-responsive" style="max-height: 78vh"><table class="table table-bordered table-sm tabla-compacta">
+            {% for f in filas %}<tr>{% for c in f %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+          {% if filas|length >= 300 %}<div class="small text-muted">Se muestran las primeras 300 filas. Descargue el archivo para verlo completo.</div>{% endif %}
+        {% elif vista == 'texto' %}
+          <pre class="texto-doc border rounded p-3 bg-white">{{ doc.texto or '' }}</pre>
+        {% else %}
+          <p class="text-muted mb-2"><i class="bi bi-info-circle"></i> Este formato no se puede mostrar en el navegador{% if doc.extension == 'doc' %} (Word 97-2003: instale LibreOffice en el servidor para verlo aquí, o guárdelo como .docx){% endif %}. Use <em>Descargar</em>.{% if doc.texto %} Su texto está a la derecha.{% endif %}</p>
+        {% endif %}
+      </div></div>
+  </div>
+  <div class="col-xl-5">
+    <div class="card h-100"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="bi bi-card-text"></i> Texto del documento {% if doc.texto_metodo %}<span class="badge bg-light text-dark border">{{ METODOS.get(doc.texto_metodo, doc.texto_metodo) }}</span>{% endif %}</span>
+        <span class="d-flex gap-1 no-imprimir">
+          {% if doc.texto %}<button class="btn btn-sm btn-outline-secondary" type="button" id="copiarTexto"><i class="bi bi-clipboard"></i> Copiar</button>{% endif %}
+          <form method="post" action="{{ url_for('main.releer', doc_id=doc.id) }}">{{ csrf() }}<button class="btn btn-sm btn-outline-secondary" title="Leer de nuevo el documento"><i class="bi bi-arrow-repeat"></i> Leer de nuevo</button></form>
+        </span></div>
+      <div class="card-body">
+        {% if doc.texto %}
+          <input type="search" id="buscarTexto" class="form-control form-control-sm mb-2" placeholder="Buscar en el texto…" aria-label="Buscar en el texto" value="{{ buscar }}">
+          <div class="small text-muted mb-2" id="coincidencias"></div>
+          <pre class="texto-doc border rounded p-3 bg-white" id="textoDoc">{{ doc.texto }}</pre>
+          {% if doc.texto_metodo == 'ocr' %}<div class="small text-muted"><i class="bi bi-info-circle"></i> Texto leído de una foto o escaneo: revise nombres y cifras con el original.</div>{% endif %}
+        {% elif doc.extension in ('jpg', 'jpeg', 'png', 'webp', 'heic', 'tif', 'tiff', 'bmp', 'gif') or doc.extension == 'pdf' %}
+          <p class="text-muted mb-0">{% if ocr %}No se encontró texto legible en este documento. Pruebe con una foto más nítida, de frente y con buena luz.{% else %}El servidor aún no tiene instalado el reconocimiento de texto (Tesseract) para leer fotos y escaneos. El administrador puede instalarlo siguiendo la guía del servidor.{% endif %}</p>
+        {% else %}
+          <p class="text-muted mb-0">Este documento no tiene texto para mostrar.</p>
+        {% endif %}
+      </div></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const pre = document.getElementById('textoDoc'); if (!pre) return;
+  const original = pre.textContent, campo = document.getElementById('buscarTexto'), info = document.getElementById('coincidencias');
+  const esc = s => s.replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const sinTilde = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function resaltar() {
+    const q = campo.value.trim();
+    if (!q) { pre.textContent = original; info.textContent = ''; return; }
+    const base = sinTilde(original), buscado = sinTilde(q);
+    let html = '', i = 0, n = 0, pos;
+    while ((pos = base.indexOf(buscado, i)) !== -1) {
+      html += esc(original.slice(i, pos)) + '<mark>' + esc(original.slice(pos, pos + q.length)) + '</mark>';
+      i = pos + q.length; n++;
+    }
+    pre.innerHTML = html + esc(original.slice(i));
+    info.textContent = n ? n + ' coincidencia' + (n === 1 ? '' : 's') : 'Sin coincidencias';
+    const m = pre.querySelector('mark'); if (m) m.scrollIntoView({block: 'center'});
+  }
+  campo.addEventListener('input', resaltar); resaltar();
+  const copiar = document.getElementById('copiarTexto');
+  if (copiar) copiar.addEventListener('click', () => navigator.clipboard.writeText(original).then(() => { copiar.innerHTML = '<i class="bi bi-check2"></i> Copiado'; }));
+})();
+</script>
+{% endblock %}

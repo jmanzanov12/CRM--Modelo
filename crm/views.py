@@ -630,8 +630,18 @@ def guardar_bytes(datos, nombre_original, socio_id, operacion_id, tipo, descripc
                     captura=(analisis or {}).get("captura"),
                     analisis=json.dumps(analisis, ensure_ascii=False) if analisis else None)
     revisar_documento(doc, ruta)
+    leer_documento(doc, ruta)
     db.session.add(doc)
     return doc
+
+
+def leer_documento(doc, ruta=None):
+    """Saca el texto del documento (Word, PDF, OCR de fotos y escaneos) para leerlo y buscarlo."""
+    from .lector import extraer_texto
+
+    ruta = ruta or os.path.join(current_app.config["UPLOAD_FOLDER"], str(doc.socio_id), doc.archivo)
+    doc.texto, doc.texto_metodo = extraer_texto(ruta, doc.extension)
+    doc.texto_leido = ahora()
 
 
 def _origen_peticion():
@@ -677,6 +687,10 @@ def _filtrar_documentos():
         patron = f"%{texto}%"
         q = q.filter(or_(Socio.cedula.ilike(patron), Socio.nombre.ilike(patron), Documento.nombre_original.ilike(patron),
                          Documento.descripcion.ilike(patron)))
+    contenido = (f.get("contenido") or "").strip()
+    if contenido:
+        for palabra in contenido.split()[:6]:  # todas las palabras, en cualquier orden
+            q = q.filter(Documento.texto.ilike(f"%{palabra}%"))
     return q
 
 
@@ -808,6 +822,40 @@ def _documento_permitido(doc_id):
     elif not puede_ver_socio(current_user, db.session.get(Socio, doc.socio_id)):
         abort(403)
     return doc
+
+
+@bp.route("/documento/<int:doc_id>/leer")
+@login_required
+def leer(doc_id):
+    """Ver el documento dentro del CRM (Word, PDF, imagen, Excel o texto) y su texto, sin descargarlo."""
+    from . import lector
+
+    doc = _documento_permitido(doc_id)
+    ruta = os.path.join(current_app.config["UPLOAD_FOLDER"], str(doc.socio_id), doc.archivo)
+    if not os.path.exists(ruta):
+        abort(404)
+    vista = lector.tipo_vista(doc.extension)
+    contenido_html = lector.word_html(ruta, doc.extension) if vista == "word" else None
+    filas = lector.excel_filas(ruta, doc.extension) if vista == "excel" else None
+    if doc.texto_leido is None:  # documentos cargados antes de esta función
+        leer_documento(doc, ruta)
+        db.session.commit()
+    auditar("documento_leido", f"Documento #{doc.id} {doc.nombre_original}", current_user)
+    db.session.commit()
+    return render_template("documentos/leer.html", doc=doc, vista=vista, contenido_html=contenido_html, filas=filas,
+                           buscar=request.args.get("buscar", ""), METODOS=lector.METODOS,
+                           ocr=lector.ocr_disponible())
+
+
+@bp.route("/documento/<int:doc_id>/releer", methods=["POST"])
+@login_required
+def releer(doc_id):
+    doc = _documento_permitido(doc_id)
+    leer_documento(doc)
+    db.session.commit()
+    flash("Documento leído de nuevo." if doc.texto else "No se encontró texto en el documento.",
+          "success" if doc.texto else "warning")
+    return redirect(url_for("main.leer", doc_id=doc.id))
 
 
 @bp.route("/documento/<int:doc_id>")

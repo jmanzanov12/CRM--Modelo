@@ -481,10 +481,19 @@ class Documento(db.Model):
     soporte = db.Column(db.String(20))
     captura = db.Column(db.String(15))
     analisis = db.Column(db.Text)
+    # Texto del documento (Word, PDF, o leído de fotos y escaneos con OCR) para leerlo y buscarlo. Ver crm/lector.py
+    texto = db.Column(db.Text)
+    texto_metodo = db.Column(db.String(10))  # word | pdf | ocr | excel | texto | correo | '' (sin texto)
+    texto_leido = db.Column(db.DateTime)
 
     operacion = db.relationship("Operacion")
     usuario = db.relationship("User")
     socio = db.relationship("Socio")
+
+    @property
+    def extension(self):
+        nombre = (self.archivo or self.nombre_original or "").lower()
+        return nombre.rsplit(".", 1)[-1] if "." in nombre else ""
 
     @property
     def mapa_url(self):

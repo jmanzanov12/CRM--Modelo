@@ -110,3 +110,7 @@ main { padding: 1.5rem; }
 .resumen-deuda .etiqueta { font-size: .72rem; color: #5c636a; text-transform: uppercase; letter-spacing: .03em; }
 .resumen-deuda .valor { font-size: 1.25rem; font-weight: 700; color: var(--crm-texto-marca); }
 .resumen-deuda .valor .badge { font-size: 1rem; }
+
+/* Lector de documentos */
+.texto-doc { white-space: pre-wrap; word-break: break-word; max-height: 70vh; overflow: auto; font-size: .85rem; font-family: inherit; }
+.hoja-word { max-height: 78vh; overflow: auto; font-family: "Times New Roman", Georgia, serif; font-size: 1rem; }

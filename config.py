@@ -52,7 +52,8 @@ class Config:
     # Carpeta donde se guardan los documentos cargados (demandas, actas, etc.).
     UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(INSTANCE_DIR, "documentos"))
     MAX_CONTENT_LENGTH = int(os.environ.get("MAX_UPLOAD_MB", "25")) * 1024 * 1024
-    ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png", "webp", "heic", "heif", "doc", "docx", "xls", "xlsx", "txt", "msg", "eml"}
+    ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png", "webp", "heic", "heif", "doc", "docx", "odt", "rtf", "tif",
+                          "tiff", "bmp", "gif", "xls", "xlsx", "csv", "txt", "msg", "eml"}
 
     # Zona horaria y moneda (supuesto: Ecuador).
     TIMEZONE = os.environ.get("CRM_TIMEZONE", "America/Guayaquil")

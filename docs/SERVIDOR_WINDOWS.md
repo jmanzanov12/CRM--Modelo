@@ -15,6 +15,13 @@ Todos los comandos se escriben en **PowerShell abierto como administrador**.
    `C:\caddy\`.
 4. **WinSW** (github.com/winsw/winsw → Releases → `WinSW-x64.exe`): convierte el CRM en un servicio
    de Windows.
+5. **Tesseract OCR** (gratuito, para leer el texto de fotos y escaneos): instalador de Windows de
+   github.com/UB-Mannheim/tesseract/wiki. En *Additional language data* marque **Spanish**. Se instala
+   en `C:\Program Files\Tesseract-OCR\` y el CRM lo encuentra solo; si lo instala en otra carpeta,
+   ponga en `.env` `TESSERACT_CMD=D:\ruta\tesseract.exe`. Sin Tesseract el CRM funciona igual, pero no
+   lee el texto de fotos ni de PDF escaneados.
+6. **LibreOffice** (opcional, libreoffice.org): solo para ver dentro del CRM los Word antiguos (.doc).
+   Los .docx y los PDF no lo necesitan.
 
 ## 2. Cree una base de datos por entidad
 
@@ -168,6 +175,8 @@ C:\crm\crm-servicio.exe stop
 1. Reemplace los archivos del CRM **sin tocar** `instance\` ni `.env`.
 2. `.venv\Scripts\pip install -r requirements.txt`
 3. Por cada entidad: `$env:CRM_ENTIDAD="entidad1"; .venv\Scripts\flask --app app actualizar-db`
+4. Una sola vez, para que los documentos ya cargados se puedan buscar por su texto:
+   `$env:CRM_ENTIDAD="entidad1"; .venv\Scripts\flask --app app leer-documentos`
 
 ```
 C:\crm\crm-servicio.exe start

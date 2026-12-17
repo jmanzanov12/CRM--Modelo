@@ -317,9 +317,9 @@
         <li class="list-group-item bg-light py-1 small fw-semibold"><i class="bi bi-folder"></i> {{ causal }} ({{ docs|length }})</li>
       {% for d in docs|sort(attribute='fecha', reverse=true) %}
         <li class="list-group-item d-flex justify-content-between align-items-center">
-          <div class="d-flex gap-2 align-items-start">{% if d.es_imagen %}<a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank" class="miniaturas"><img src="{{ url_for('main.ver_documento', doc_id=d.id) }}" alt="" loading="lazy"></a>{% endif %}
+          <div class="d-flex gap-2 align-items-start">{% if d.es_imagen %}<a href="{{ url_for('main.leer', doc_id=d.id) }}" class="miniaturas"><img src="{{ url_for('main.ver_documento', doc_id=d.id) }}" alt="" loading="lazy"></a>{% endif %}
           <div><i class="bi bi-file-earmark{{ '-pdf' if d.es_pdf else ('-image' if d.es_imagen else '') }}"></i>
-            <a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" target="_blank">{{ d.nombre_original }}</a>
+            <a href="{{ url_for('main.leer', doc_id=d.id, buscar=request.args.get('contenido', '')) }}" title="Ver y leer dentro del CRM">{{ d.nombre_original }}</a>
             <span class="badge bg-light text-dark border">{{ d.tipo or 'Documento' }}</span>
             {% if d.firma_estado and d.firma_estado != 'sin_firma' %}{% set ef = ESTADOS_FIRMA.get(d.firma_estado, ESTADOS_FIRMA['error']) %}<a href="#" data-bs-toggle="collapse" data-bs-target="#firma{{ d.id }}" class="badge text-bg-{{ ef[1] }} text-decoration-none"><i class="bi {{ ef[2] }}"></i> {{ ef[0] }}</a>{% endif %}
             {{ firma_fisica(d) }}
@@ -328,7 +328,8 @@
               <div class="small text-muted">Revisado {{ d.firma_revisada.strftime('%d/%m/%Y %H:%M') if d.firma_revisada else '' }}</div></div>{% endif %}
           </div></div>
           <div class="d-flex gap-1 no-imprimir">{% if d.es_pdf %}<form method="post" action="{{ url_for('main.revisar_firma_documento', doc_id=d.id) }}">{{ csrf() }}<button class="btn btn-sm btn-outline-secondary" title="Revisar firma electrónica"><i class="bi bi-patch-check"></i></button></form>{% endif %}
-          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.ver_documento', doc_id=d.id, descargar=1) }}"><i class="bi bi-download"></i></a></div>
+          <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.leer', doc_id=d.id) }}" title="Ver y leer el documento"><i class="bi bi-eye"></i></a>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.ver_documento', doc_id=d.id, descargar=1) }}" title="Descargar"><i class="bi bi-download"></i></a></div>
         </li>
       {% endfor %}
       {% else %}<li class="list-group-item text-muted">Sin documentos.</li>{% endfor %}
