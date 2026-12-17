@@ -302,6 +302,31 @@ def registrar_comandos(app):
         cargar_catalogos()
         click.echo(cargar_demo())
 
+    @app.cli.command("preparar-nube")
+    def preparar_nube():
+        """Versión de prueba en la nube: crea el administrador y los datos ficticios la primera vez.
+
+        Lee las claves de variables de entorno (nunca del código): CRM_ADMIN_CLAVE para el usuario
+        admin y CRM_DEMO_CLAVE para los usuarios de ejemplo. Si ya existen, no los toca."""
+        cargar_catalogos()
+        if not User.query.filter_by(usuario="admin").first():
+            clave = os.environ.get("CRM_ADMIN_CLAVE")
+            if not clave:
+                raise click.ClickException("Defina CRM_ADMIN_CLAVE con la clave temporal del administrador.")
+            u = User(usuario="admin", nombre="Administrador", rol="admin", activo=True, debe_cambiar_clave=True)
+            u.set_password(clave)
+            db.session.add(u)
+            db.session.commit()
+            click.echo("Administrador creado (usuario admin, clave temporal de CRM_ADMIN_CLAVE).")
+        if not User.query.filter_by(usuario="lider1").first():
+            click.echo(cargar_demo())
+            clave_demo = os.environ.get("CRM_DEMO_CLAVE")
+            if clave_demo:  # en internet, los usuarios de ejemplo no quedan con la clave conocida demo12345
+                for u in User.query.filter(User.usuario != "admin").all():
+                    u.set_password(clave_demo)
+                db.session.commit()
+        click.echo("Versión de prueba lista.")
+
     @app.cli.command("enviar-alertas")
     @click.option("--forzar", is_flag=True, help="Reenvía aunque ya se haya enviado hoy.")
     def enviar_alertas(forzar):

@@ -232,3 +232,16 @@ Después de cualquier cambio en el código, ejecute las pruebas: `pytest -q`.
   puede agregar el concepto de "empresa" con sus gestores.
 - Las gestiones no se editan ni se borran (trazabilidad). Un acuerdo nuevo anula el vigente de la
   misma operación.
+
+## Versión de prueba en la nube (Render, gratis)
+
+Para probar ManzCore 360 desde un link con **datos ficticios** (nunca cartera real):
+
+1. Cree una cuenta en https://render.com entrando con su cuenta de GitHub y permita el acceso a este repositorio.
+2. En Render: **New > Blueprint**, elija este repositorio y la rama con el archivo `render.yaml`.
+3. Render pide dos claves: `CRM_ADMIN_CLAVE` (clave temporal del usuario `admin`; se cambia al primer ingreso)
+   y `CRM_DEMO_CLAVE` (clave de los usuarios de ejemplo: lider1, abogado1, gestor1, etc.).
+4. Al terminar, Render da un link `https://manzcore360-prueba.onrender.com` (o parecido), con HTTPS.
+
+Límites del plan gratuito: se duerme tras 15 minutos sin uso (el primer ingreso tarda cerca de un minuto),
+la base gratuita vence a los 30 días y los documentos subidos se borran cuando el servicio se reinicia.
