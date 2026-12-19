@@ -1,0 +1,55 @@
+{# Campos del alivio. Se usa en la ficha del socio (nuevo, con `activas`) y en el detalle (corregir, con `alivio_editar`). #}
+{% set e = alivio_editar if alivio_editar is defined and alivio_editar else none %}
+<div class="row g-3">
+  {% if not e %}
+  <div class="col-12"><label class="form-label">Operación(es) que entran en el alivio</label>
+    <div class="d-flex flex-wrap gap-3">{% for op in activas %}<div class="form-check">
+      <input class="form-check-input" type="checkbox" name="operacion_id" value="{{ op.id }}" id="alOp{{ op.id }}" {{ 'checked' if activas|length == 1 }}>
+      <label class="form-check-label" for="alOp{{ op.id }}">{{ op.numero }} · {{ op.tipo_nombre }} · {{ op.saldo_total|dinero }}</label></div>{% endfor %}</div>
+    <div class="form-text">La norma permite acogerse una sola vez por entidad e incluir una o varias operaciones en la misma solicitud.</div></div>
+  {% endif %}
+  <div class="col-md-6"><label class="form-label">Tipo de alivio</label>
+    <select name="tipo" class="form-select" id="alTipo">{% for k, v in TIPOS_ALIVIO.items() %}<option value="{{ k }}" {{ 'selected' if e and e.tipo == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-6"><label class="form-label">Solicitud</label>
+    <select name="medio_solicitud" class="form-select"><option value="">Sin indicar</option>{% for k, v in MEDIOS_SOLICITUD.items() %}<option value="{{ k }}" {{ 'selected' if e and e.medio_solicitud == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-12"><label class="form-label">Origen</label>
+    <div class="d-flex flex-wrap gap-3">{% for k, v in ORIGENES_ALIVIO.items() %}<div class="form-check">
+      <input class="form-check-input" type="radio" name="origen" value="{{ k }}" id="alOr{{ k }}" {{ 'checked' if (e and e.origen == k) or (not e and k == 'socio') }}>
+      <label class="form-check-label" for="alOr{{ k }}">{{ v }}</label></div>{% endfor %}</div></div>
+  <div class="col-6 col-md-4"><label class="form-label">Fecha de solicitud</label><input type="date" name="fecha_solicitud" class="form-control" value="{{ e.fecha_solicitud.isoformat() if e and e.fecha_solicitud else '' }}"></div>
+  <div class="col-6 col-md-4"><label class="form-label">Aceptación del socio</label><input type="date" name="fecha_aceptacion" class="form-control" value="{{ e.fecha_aceptacion.isoformat() if e and e.fecha_aceptacion else '' }}"></div>
+  <div class="col-6 col-md-4"><label class="form-label">Inicio del periodo diferido</label><input type="date" name="fecha_inicio" id="alInicio" class="form-control" value="{{ e.fecha_inicio.isoformat() if e else '' }}" required></div>
+  <div class="col-6 col-md-4"><label class="form-label">Días del diferimiento</label><input type="number" name="dias" id="alDias" min="1" max="1800" class="form-control" value="{{ ((e.fecha_fin - e.fecha_inicio).days + 1) if e else 90 }}">
+    <div class="form-text">El Niño: hasta 90 días.</div></div>
+  <div class="col-6 col-md-4"><label class="form-label">Concluye el</label><input type="date" name="fecha_fin" id="alFin" class="form-control" value="{{ e.fecha_fin.isoformat() if e else '' }}">
+    <div class="form-text">Si lo deja vacío se calcula con los días.</div></div>
+  <div class="col-6 col-md-4"><label class="form-label">Cuotas diferidas</label><input type="number" name="cuotas_diferidas" min="0" max="120" class="form-control" value="{{ e.cuotas_diferidas if e and e.cuotas_diferidas is not none else '' }}"></div>
+  <div class="col-6 col-md-4"><label class="form-label">Valor diferido</label><input type="number" step="0.01" min="0" name="valor_diferido" class="form-control" value="{{ e.valor_diferido if e and e.valor_diferido is not none else '' }}"></div>
+  <div class="col-6 col-md-4"><label class="form-label">Próxima cuota (fecha)</label><input type="date" name="fecha_proximo_pago" class="form-control" value="{{ e.fecha_proximo_pago.isoformat() if e and e.fecha_proximo_pago else '' }}">
+    <div class="form-text">Primera cuota a pagar al concluir.</div></div>
+  <div class="col-6 col-md-4"><label class="form-label">Valor de la próxima cuota</label><input type="number" step="0.01" min="0" name="valor_proxima_cuota" class="form-control" value="{{ e.valor_proxima_cuota if e and e.valor_proxima_cuota is not none else '' }}"></div>
+  <div class="col-6 col-md-4"><label class="form-label">Nueva última cuota</label><input type="date" name="fecha_ultima_cuota" class="form-control" value="{{ e.fecha_ultima_cuota.isoformat() if e and e.fecha_ultima_cuota else '' }}">
+    <div class="form-text">Las cuotas diferidas pasan al final de la tabla.</div></div>
+  {% if current_user.rol in ('admin', 'lider') %}{% set lista_gestores = gestores if gestores is defined else usuarios_asignables %}
+  <div class="col-md-6"><label class="form-label">Tramitado por</label>
+    <select name="gestor_id" class="form-select"><option value="">{{ 'Responsable del caso' if not e else 'Sin cambio' }}</option>{% for u in lista_gestores %}<option value="{{ u.id }}" {{ 'selected' if e and e.gestor_id == u.id }}>{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}</select></div>
+  {% endif %}
+  <div class="col-12"><label class="form-label">Observación</label><textarea name="observacion" rows="2" class="form-control" placeholder="Cómo lo afectó el fenómeno, condiciones acordadas…">{{ e.observacion if e and e.observacion else '' }}</textarea></div>
+</div>
+<script>
+(function () {
+  const ini = document.getElementById('alInicio'), dias = document.getElementById('alDias'), fin = document.getElementById('alFin');
+  const tipo = document.getElementById('alTipo');
+  function calcular() {
+    if (!ini.value || !dias.value) return;
+    const d = new Date(ini.value + 'T12:00:00'); d.setDate(d.getDate() + parseInt(dias.value, 10) - 1);
+    fin.value = d.toISOString().slice(0, 10);
+  }
+  ini.addEventListener('change', calcular); dias.addEventListener('input', calcular);
+  fin.addEventListener('change', function () {
+    if (ini.value && fin.value) dias.value = Math.round((new Date(fin.value) - new Date(ini.value)) / 86400000) + 1;
+  });
+  tipo.addEventListener('change', function () { dias.max = tipo.value === 'diferimiento_nino' ? 90 : 1800; });
+  dias.max = tipo.value === 'diferimiento_nino' ? 90 : 1800;
+})();
+</script>

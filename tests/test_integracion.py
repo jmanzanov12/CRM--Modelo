@@ -346,3 +346,72 @@ def test_marca_manzcore_y_colores_del_cliente(app):
     c.post("/admin/institucion", data={"color_menu": "rojo</style><script>"})  # solo colores válidos
     assert "<script>alert" not in c.get("/").get_data(as_text=True)
     assert "--crm-primario: #1b2a41" in c.get("/").get_data(as_text=True)
+
+
+def test_corte_del_core_en_camelcase_con_totales(app):
+    """Export del core tal como sale: encabezados camelCase, dos columnas de vencido y fila de totales."""
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Oficial", "Identificación", "nombreCompleto", "Operación", "Agencia", "saldoCapital",
+               "diasMoraCapital", "#CuotasCapAtrasado", "saldoVencido", "TotalAtrasado", "TotalaCancelar",
+               "calificacionRequerida", "ciudadDomicilio"])
+    ws.append(["OF1", "1710034065", "PEREZ ANA", "OP-1", "Matriz", 900.5, 15, 1, 0, 120.75, 1021.25, "A2", "QUITO"])
+    ws.append([None, None, None, None, None, 900.5, 15, 1, 0, 120.75, 1021.25, None, None])  # totales
+    bio = BytesIO()
+    wb.save(bio)
+    c = app.test_client()
+    login(c, "admin")
+    r = _post_carga(c, bio.getvalue(), "Cartera 17 diciembre.xlsx")
+    assert r.status_code == 200
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OP-1").one()
+        assert float(op.saldo_vencido) == 120.75  # TotalAtrasado, no el saldo vencido contable
+        assert float(op.saldo_total) == 1021.25 and op.dias_mora == 15 and op.cuotas_vencidas == 1
+        assert op.calificacion == "A2" and op.socio.nombre == "PEREZ ANA"
+        from crm.models import Carga
+        assert Carga.query.order_by(Carga.id.desc()).first().errores == 0
+
+
+def test_corte_diario_desde_carpeta_compartida(app, tmp_path):
+    import json as _json
+    import os as _os
+    import time as _time
+
+    from openpyxl import Workbook
+
+    from crm.corte_diario import revisar_corte
+    from crm.intercambio import guardar_conf
+    from crm.models import Carga, Configuracion, Operacion, db
+
+    carpeta = tmp_path / "Cartera Alianza" / "12 DICIEMBRE"
+    carpeta.mkdir(parents=True)
+
+    def corte(nombre, filas, hace):
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["nombreCompleto", "Identificación", "Operación", "Agencia", "saldoCapital", "diasMoraCapital"])
+        for f in filas:
+            ws.append(list(f))
+        ruta = carpeta / nombre
+        wb.save(ruta)
+        _os.utime(ruta, (_time.time() - hace, _time.time() - hace))
+        return ruta
+
+    with app.app_context():
+        guardar_conf("corte_activo", "1")
+        guardar_conf("corte_carpeta", str(tmp_path / "Cartera Alianza"))
+        db.session.commit()
+        corte("Cartera 18 diciembre 2026 8 am.xlsx", [("PEREZ JUAN", "0401234567", "A1", "Matriz", 1000, 10),
+                                                      ("LOPEZ ANA", "1710034065", "A2", "Matriz", 2000, 0)], 7200)
+        assert "2 nuevos" in revisar_corte()
+        assert revisar_corte() is None  # el mismo corte no se vuelve a cargar
+        corte("Cartera 19 diciembre 2026 8 am.xlsx", [("PEREZ JUAN", "0401234567", "A1", "Matriz", 900, 11)], 3600)
+        r = revisar_corte()
+        assert "1 continúan" in r and "1 retirados" in r
+        assert Carga.query.count() == 2 and Operacion.query.filter_by(estado="activa").count() == 1
+        assert sorted(_os.listdir(carpeta)) == ["Cartera 18 diciembre 2026 8 am.xlsx",
+                                                "Cartera 19 diciembre 2026 8 am.xlsx"]  # no se mueve nada
+        assert _json.loads(db.session.get(Configuracion, "corte_ultimo").valor)["ok"]
+        corte("Cartera 20 diciembre 2026 8 am.xlsx", [("X", "0401234567", "A1", "Matriz", 1, 1)], 0)
+        assert revisar_corte() is None  # recién copiado: espera a que termine de copiarse

@@ -41,6 +41,8 @@ bp = Blueprint("notificaciones", __name__)
 CANALES = {"correo": "Correo", "whatsapp": "WhatsApp", "sms": "SMS", "llamada": "Llamada (bot)"}
 MEDIO_DEL_CANAL = {"correo": "correo", "whatsapp": "mensaje", "sms": "mensaje", "llamada": "llamada"}
 TIPOS = {"preventiva": "Recordatorio de pago (cartera preventiva)", "temprana": "Aviso de mora (cartera temprana)"}
+NOMBRE_GESTION = {"preventiva": "Recordatorio de pago", "temprana": "Aviso de mora", "alivio": "Aviso de alivio financiero",
+                  "gestion": "Gestión automática"}
 PROVEEDORES = {
     "ninguno": "Sin proveedor (desactivado)",
     "twilio": "Twilio",
@@ -48,7 +50,7 @@ PROVEEDORES = {
     "webhook": "Otro proveedor (dirección web / webhook)",
     "simulacion": "Simulación (prueba: no envía nada)",
 }
-TIPOS_GESTION = {**TIPOS, "gestion": "Gestión automática diaria"}
+TIPOS_GESTION = {**TIPOS, "alivio": "Aviso de alivio financiero", "gestion": "Gestión automática diaria"}
 VERSION_META = "v26.0"
 SECRETOS = {"notif_twilio_token", "notif_meta_token", "notif_webhook_sms_auth", "notif_webhook_whatsapp_auth",
             "notif_webhook_llamada_auth"}
@@ -91,6 +93,14 @@ POR_DEFECTO = {
     "notif_webhook_llamada_url": "",
     "notif_webhook_llamada_auth": "",
     "notif_webhook_llamada_cuerpo": '{"to": "{{telefono}}", "script": "{{mensaje}}"}',
+    # Alivio financiero (diferimiento): aviso mensual y antes de que concluya. Ver crm/alivios.py
+    "notif_alivio_asunto": "Su alivio financiero concluye el {{alivio_fin}}",
+    "notif_alivio_texto": (
+        "Estimado(a) {{nombre}}: le recordamos que el {{alivio_tipo}} de su crédito {{operacion}} concluye el "
+        "{{alivio_fin}}. Su próxima cuota es de {{alivio_valor_cuota}} y vence el {{alivio_proximo_pago}}; la última "
+        "cuota de su crédito será el {{alivio_ultima_cuota}}. Pagar a tiempo mantiene su buen historial. "
+        "{{institucion}}. Si ya pagó, por favor no considere este mensaje."),
+    "notif_meta_plantilla_alivio": "",
     "notif_sms_proveedor": "ninguno",
     "notif_whatsapp_proveedor": "ninguno",
     "notif_twilio_sid": "",
@@ -137,11 +147,12 @@ def telefono_e164(celular):
 # --------------------------------------------------------------------------
 # Mensajes
 # --------------------------------------------------------------------------
-def componer(op, tipo, c=None):
+def componer(op, tipo, c=None, extra=None):
     from .documentos import _reemplazar, datos_del_caso
 
     c = c or config()
     datos = {k: ("" if v is None else str(v)) for k, v in datos_del_caso(op).items() if not k.startswith("_")}
+    datos.update({k: ("" if v is None else str(v)) for k, v in (extra or {}).items()})
     return _reemplazar(c[f"notif_{tipo}_asunto"], datos), _reemplazar(c[f"notif_{tipo}_texto"], datos), datos
 
 
@@ -239,10 +250,15 @@ def _meta(c, tipo, telefono, datos):
         raise ErrorEnvio("Complete el token, el identificador del número y el nombre de la plantilla aprobada en Meta.")
     # Meta exige plantillas aprobadas para escribir primero al socio. Variables en este orden:
     # preventiva {{1}} nombre, {{2}} operación, {{3}} valor de la cuota, {{4}} fecha de pago;
-    # temprana y gestión automática {{1}} nombre, {{2}} operación, {{3}} días de mora, {{4}} valor vencido.
-    valores = ([datos.get("nombre"), datos.get("operacion"), datos.get("valor_cuota"), datos.get("fecha_proximo_pago")]
-               if tipo == "preventiva" else
-               [datos.get("nombre"), datos.get("operacion"), datos.get("dias_mora"), datos.get("valor_vencido")])
+    # temprana   {{1}} nombre, {{2}} operación, {{3}} días de mora, {{4}} valor vencido;
+    # alivio     {{1}} nombre, {{2}} operación, {{3}} fin del alivio, {{4}} valor de la próxima cuota, {{5}} su fecha.
+    if tipo == "alivio":
+        valores = [datos["nombre"], datos["operacion"], datos.get("alivio_fin"), datos.get("alivio_valor_cuota"),
+                   datos.get("alivio_proximo_pago")]
+    elif tipo == "preventiva":
+        valores = [datos["nombre"], datos["operacion"], datos["valor_cuota"], datos["fecha_proximo_pago"]]
+    else:
+        valores = [datos["nombre"], datos["operacion"], datos["dias_mora"], datos["valor_vencido"]]
     cuerpo = {
         "messaging_product": "whatsapp", "recipient_type": "individual", "to": telefono.lstrip("+"),
         "type": "template",
@@ -291,9 +307,6 @@ def enviar_mensaje(canal, telefono, mensaje, tipo="preventiva", datos=None, c=No
 # --------------------------------------------------------------------------
 # Notificar a un socio
 # --------------------------------------------------------------------------
-NOMBRE_GESTION = {"preventiva": "Recordatorio de pago", "temprana": "Aviso de mora", "gestion": "Gestión automática"}
-
-
 def destino_para(socio, canal):
     """Correo o teléfono (+593…) del titular para el canal: el principal de la ficha y, si no sirve, otro de
     los registrados y entregados para avisos. None si no hay ninguno válido."""
@@ -361,7 +374,7 @@ def intentar(op, tipo, canal, c, momento, usuario=None, clave=None, compuesto=No
     return n
 
 
-def notificar(op, tipo, canales, usuario=None, clave=None, c=None, momento=None):
+def notificar(op, tipo, canales, usuario=None, clave=None, c=None, momento=None, extra=None):
     """Envía el aviso `tipo` de la operación por los canales indicados. Devuelve las Notificacion creadas.
 
     WhatsApp y SMS cuentan como el mismo medio ("mensaje") para la norma: si se envía por WhatsApp,
@@ -369,7 +382,7 @@ def notificar(op, tipo, canales, usuario=None, clave=None, c=None, momento=None)
     """
     c = c or config()
     momento = momento or ahora()
-    compuesto = componer(op, tipo, c)
+    compuesto = componer(op, tipo, c, extra)
     creadas = []
     mensaje_enviado = False
     orden = sorted(canales, key=lambda x: list(CANALES).index(x))

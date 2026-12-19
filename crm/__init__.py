@@ -87,6 +87,9 @@ def create_app(config_class=Config):
     app.register_blueprint(doble_factor_bp)
 
     app.register_blueprint(firma_bp)
+    from .alivios import bp as alivios_bp
+
+    app.register_blueprint(alivios_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
@@ -308,6 +311,13 @@ def registrar_comandos(app):
         from .gestion_automatica import ciclo
 
         click.echo(dict(ciclo()))
+
+    @app.cli.command("avisos-alivios")
+    def avisos_alivios():
+        """Envía hoy los avisos de alivios financieros (también salen solos con la agenda diaria)."""
+        from .alivios import enviar_avisos
+
+        click.echo(enviar_avisos())
 
     @app.cli.command("demo")
     def demo():

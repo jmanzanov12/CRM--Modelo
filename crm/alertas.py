@@ -8,6 +8,7 @@ Tipos:
   * Pago próximo         – crédito al día cuya próxima cuota (del core) vence en los próximos días.
   * Nueva asignación     – operación asignada en los últimos 3 días y aún sin gestión.
   * Sin gestión          – operación activa sin gestión en los últimos N días.
+  * Alivio financiero    – diferimiento por concluir, retoma de pagos o registrado sin documento de sustento.
 """
 from datetime import datetime, time, timedelta
 
@@ -125,6 +126,12 @@ def calcular_alertas(usuario):
                                f"Riesgo de abandono: {meses} meses sin avance procesal",
                                f"Último avance útil {ultimo:%d/%m/%Y}; abandono posible desde {limite:%d/%m/%Y}",
                                limite, op.socio, op))
+
+    # Alivios financieros (diferimientos): por concluir, retoma de pagos y sin documento de sustento
+    from .alivios import alertas_alivios
+
+    for tipo, nivel, titulo, detalle, fecha, socio, op in alertas_alivios(usuario, h):
+        alertas.append(_alerta(tipo, nivel, titulo, detalle, fecha, socio, op))
 
     nuevas = Operacion.query.filter(
         Operacion.estado == "activa", Operacion.asignado_a_id == usuario.id,
