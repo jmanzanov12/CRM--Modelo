@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Cargar alivios financieros{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-cloud-upload"></i> Cargar alivios y solicitudes de diferimiento</h1>
+  <a class="btn btn-outline-secondary" href="{{ url_for('alivios.lista') }}"><i class="bi bi-arrow-left"></i> Alivios financieros</a>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header"><strong>1. Solicitudes (físicas o electrónicas) en lote</strong></div><div class="card-body">
+    <p class="small">Suba las solicitudes escaneadas, fotos, PDF firmados o correos. Cada archivo se guarda en el <strong>expediente del socio</strong> («Documentos cargados») y se enlaza a su alivio como documento de sustento. El socio se reconoce por la <strong>cédula o el número de operación</strong> en el nombre del archivo (p. ej. <code>0401234567.pdf</code>) o, si no, dentro del documento.</p>
+    <form method="post" enctype="multipart/form-data">{{ csrf() }}<input type="hidden" name="accion" value="solicitudes">
+      <input type="file" name="archivo" multiple class="form-control mb-2" accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.eml,.msg" required>
+      <button class="btn btn-primary">Subir solicitudes</button></form>
+    {% if solicitudes %}<hr>
+      {% if solicitudes.enlazados %}<div class="text-success fw-semibold">{{ solicitudes.enlazados|length }} enlazada(s) a su alivio</div>
+        <ul class="small">{% for nombre, a, como in solicitudes.enlazados %}<li>{{ nombre }} → <a href="{{ url_for('alivios.ver', alivio_id=a.id) }}">{{ a.socio.nombre }} · op. {{ a.operacion.numero }}</a> <span class="text-muted">({{ como }})</span></li>{% endfor %}</ul>{% endif %}
+      {% if solicitudes.sin_alivio %}<div class="text-warning-emphasis fw-semibold">{{ solicitudes.sin_alivio|length }} guardada(s) en el expediente, pero el socio aún no tiene alivio registrado</div>
+        <ul class="small">{% for nombre, s, como in solicitudes.sin_alivio %}<li>{{ nombre }} → <a href="{{ url_for('main.ficha', socio_id=s.id) }}#documentos">{{ s.nombre }}</a>: registre el alivio desde su ficha.</li>{% endfor %}</ul>{% endif %}
+      {% if solicitudes.no_identificados %}<div class="text-danger fw-semibold">{{ solicitudes.no_identificados|length }} no se pudieron asignar</div>
+        <ul class="small">{% for nombre in solicitudes.no_identificados %}<li>{{ nombre }}: no se encontró una cédula u operación de su cartera. Súbala desde la ficha del socio.</li>{% endfor %}</ul>{% endif %}
+      {% if solicitudes.errores %}<ul class="small text-danger">{% for nombre, e in solicitudes.errores %}<li>{{ nombre }}: {{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% endif %}
+  </div></div></div>
+
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header"><strong>2. Alivios desde Excel (reporte del core)</strong></div><div class="card-body">
+    {% if puede_cargar %}
+    <p class="small">Una fila por operación: <em>Número de operación</em> (o <em>Cédula</em> si tiene una sola), <em>Fecha inicio</em> y <em>Fecha fin</em> (o <em>Días</em>). Opcionales: tipo, medio de solicitud, origen, fechas de solicitud y aceptación, cuotas y valor diferido, fecha y valor de la próxima cuota, fecha de la última cuota, responsable (usuario) y observación. Lo que ya estaba registrado no se duplica.</p>
+    <form method="post" enctype="multipart/form-data">{{ csrf() }}<input type="hidden" name="accion" value="excel">
+      <input type="file" name="archivo" class="form-control mb-2" accept=".xlsx,.xls,.csv,.txt" required>
+      <div class="d-flex gap-2"><button class="btn btn-primary">Cargar alivios</button>
+      <a class="btn btn-outline-success" href="{{ url_for('alivios.plantilla') }}"><i class="bi bi-file-earmark-excel"></i> Plantilla</a></div></form>
+    {% if resultado %}<hr>
+      <div class="text-success fw-semibold">{{ resultado.creados|length }} alivio(s) registrado(s)</div>
+      {% if resultado.creados %}<div class="small text-muted">Quedan <strong>sin sustento</strong> hasta que suba las solicitudes (columna izquierda).</div>{% endif %}
+      {% if resultado.duplicados %}<div class="small">{{ resultado.duplicados|length }} ya estaban registrados (no se repitieron).</div>{% endif %}
+      {% if resultado.avisos %}<ul class="small text-warning-emphasis">{% for fila, aviso in resultado.avisos %}<li>Fila {{ fila }}: {{ aviso }}</li>{% endfor %}</ul>{% endif %}
+      {% if resultado.errores %}<div class="text-danger fw-semibold mt-2">{{ resultado.errores|length }} fila(s) con error</div>
+        <ul class="small text-danger">{% for fila, e in resultado.errores %}<li>Fila {{ fila }}: {{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% endif %}
+    {% else %}<p class="text-muted small">La carga desde Excel la hace la administración. Usted puede registrar el alivio desde la ficha de cada socio y subir aquí las solicitudes.</p>{% endif %}
+  </div></div></div>
+</div>
+{% endblock %}

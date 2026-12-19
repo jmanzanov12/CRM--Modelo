@@ -248,6 +248,13 @@ def enviar_agenda_diaria(fecha=None, forzar=False):
         enviados += enviar_alertas_judiciales(fecha)
     except Exception as exc:  # nunca detener la agenda por esto
         current_app.logger.error(f"Error en las alertas judiciales: {exc}")
+    try:  # alivios financieros: aviso mensual, antes de concluir y antes de la primera cuota
+        from .alivios import enviar_avisos
+
+        enviados += enviar_avisos(fecha)["usuarios"]
+    except Exception as exc:  # nunca detener la agenda por esto
+        db.session.rollback()
+        current_app.logger.error(f"Error en los avisos de alivios financieros: {exc}")
     try:  # recordatorios de pago (preventiva) y avisos de mora temprana al socio
         from .notificaciones import enviar_automaticas
 

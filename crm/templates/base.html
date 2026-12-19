@@ -35,6 +35,7 @@
     <li><a class="nav-link {% if ep == 'lideres.plazos' %}active{% endif %}" href="{{ url_for('lideres.plazos') }}"><i class="bi bi-calendar-event"></i> Plazos y audiencias</a></li>
     <li><a class="nav-link {% if ep == 'lideres.gastos' %}active{% endif %}" href="{{ url_for('lideres.gastos') }}"><i class="bi bi-receipt"></i> Gastos judiciales</a></li>
     <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
+    <li><a class="nav-link {% if ep.startswith('alivios.') %}active{% endif %}" href="{{ url_for('alivios.lista') }}"><i class="bi bi-umbrella"></i> Alivios financieros</a></li>
     <li><a class="nav-link {% if ep.startswith('modelos.') %}active{% endif %}" href="{{ url_for('modelos.lista') }}"><i class="bi bi-file-earmark-text"></i> Modelos de documentos</a></li>
     <li><a class="nav-link {% if ep.startswith('main.documentos_cargados') %}active{% endif %}" href="{{ url_for('main.documentos_cargados') }}"><i class="bi bi-folder2-open"></i> Documentos cargados</a></li>
     <li><a class="nav-link {% if ep.startswith('firma.') %}active{% endif %}" href="{{ url_for('firma.validar') }}"><i class="bi bi-patch-check"></i> Validar firma electrónica</a></li>

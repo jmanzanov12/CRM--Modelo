@@ -112,18 +112,25 @@ def buscar():
         for op in ops.order_by(Socio.nombre).limit(300):
             socios.setdefault(op.socio_id, {"socio": op.socio, "operaciones": []})["operaciones"].append(op)
         resultados = list(socios.values())
+        from .alivios import socios_con_alivio
+
+        alivios = socios_con_alivio(socios)
         if request.args.get("exportar"):
             return exportar.excel("busqueda_socios", "Resultados", [
                 "Socio", "Cédula", "Operación", "Tipo de cartera", "Estado", "Saldo total", "Días de mora",
-                "Responsable", "Acuerdo vigente"], [
+                "Responsable", "Acuerdo vigente", "Alivio financiero hasta"], [
                 [r["socio"].nombre, r["socio"].cedula, op.numero, op.tipo_nombre, op.estado, op.saldo_total,
                  op.dias_mora or 0, op.asignado_a.nombre if op.asignado_a else "",
-                 "Sí" if r["socio"].acuerdo_vigente else "No"] for r in resultados for op in r["operaciones"]])
+                 "Sí" if r["socio"].acuerdo_vigente else "No",
+                 al.fecha_fin if (al := alivios.get(r["socio"].id)) else ""] for r in resultados for op in r["operaciones"]])
         if len(resultados) == 1:
             return redirect(url_for("main.ficha", socio_id=resultados[0]["socio"].id))
     elif q:
         flash("Escriba al menos 3 caracteres para buscar.", "info")
-    return render_template("socios/buscar.html", q=q, resultados=resultados)
+    from .alivios import socios_con_alivio
+
+    return render_template("socios/buscar.html", q=q, resultados=resultados,
+                           alivios=socios_con_alivio([r["socio"].id for r in resultados]))
 
 
 def resumen_deuda(operaciones, acuerdos, pagos):
@@ -178,8 +185,14 @@ def ficha(socio_id):
     linea += [{"tipo": "pago", "fecha": datetime.combine(p.fecha, time()), "obj": p} for p in pagos]
     linea.sort(key=lambda x: x["fecha"], reverse=True)
 
+    from .alivios import alivio_actual, alivios_del_socio, ids_con_sustento
+    from .models import MEDIOS_SOLICITUD, ORIGENES_ALIVIO, TIPOS_ALIVIO
+
+    alivios = alivios_del_socio(socio.id, None if current_user.ve_todo else ids)
     return render_template(
         "socios/ficha.html", socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
+        alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),
+        TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
         documentos=documentos_lista, historial_asig=historial_asig,
