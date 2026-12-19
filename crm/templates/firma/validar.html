@@ -9,20 +9,21 @@
     <form method="post" enctype="multipart/form-data" class="card">{{ csrf() }}<div class="card-body">
       <label class="form-label">Documento PDF</label>
       <input type="file" name="archivo" accept="application/pdf,.pdf" class="form-control mb-3" required>
-      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="guardar" value="1" id="fGuardar"
-        onchange="document.getElementById('fSocio').classList.toggle('d-none', !this.checked)">
-        <label class="form-check-label" for="fGuardar">Guardarlo también en la ficha de un socio</label></div>
-      <div class="row g-2 d-none" id="fSocio">
-        <div class="col-6"><input name="cedula" class="form-control" placeholder="Cédula del socio" inputmode="numeric"></div>
-        <div class="col-6"><input name="tipo" class="form-control" value="Estado de cuenta firmado"></div>
-      </div>
+      <p class="small text-muted mb-0">Después de validarlo podrá asignarlo a un socio: queda en su ficha y en su historial de gestión.</p>
     </div><div class="card-footer bg-white"><button class="btn btn-primary"><i class="bi bi-search"></i> Validar</button></div></form>
   </div>
   <div class="col-lg-6">
     {% if resultado %}
     <div class="card"><div class="card-header"><i class="bi bi-file-earmark-pdf"></i> {{ nombre }}</div><div class="card-body">
       {% with res = resultado %}{% include "firma/_resultado.html" %}{% endwith %}
-    </div></div>
+    </div>
+    {% if token %}<div class="card-footer bg-white">
+      <form method="get" action="{{ url_for('firma.asignar', token=token) }}" class="row g-2 align-items-end">
+        <div class="col-sm-8"><label class="form-label small mb-1"><i class="bi bi-person-plus"></i> Asignar a un socio</label>
+          <input name="q" class="form-control" placeholder="Cédula o nombre del socio" required autofocus></div>
+        <div class="col-sm-4"><button class="btn btn-primary w-100"><i class="bi bi-search"></i> Buscar socio</button></div>
+      </form>
+    </div>{% endif %}</div>
     {% else %}
     <div class="card bg-light border-0"><div class="card-body small">
       <p class="mb-2"><strong>¿Qué significa cada resultado?</strong></p>

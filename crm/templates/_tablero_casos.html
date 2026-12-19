@@ -57,7 +57,7 @@
   <div class="row g-3 mb-3">
     <div class="col-lg-6"><div class="card h-100"><div class="card-header">Recuperación por cargas según la calificación anterior</div><div class="card-body">
       <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
-        <thead><tr><th>Calificación</th><th class="text-end">Bajaron saldo</th><th class="text-end">Baja de saldo</th><th class="text-end">Salieron</th><th class="text-end">Saldo que salió</th><th class="text-end">Recuperación</th></tr></thead>
+        <thead><tr><th>Calificación</th><th class="text-end" title="Operaciones cuyo saldo bajó entre cargas">Operaciones que bajaron saldo <i class="bi bi-info-circle"></i></th><th class="text-end">Baja de saldo</th><th class="text-end" title="Operaciones que salieron de la cartera (pagadas, canceladas o retiradas por el core)">Operaciones que salieron <i class="bi bi-info-circle"></i></th><th class="text-end">Saldo que salió</th><th class="text-end" title="Baja de saldo + saldo que salió">Recuperación total <i class="bi bi-info-circle"></i></th></tr></thead>
         <tbody>{% for x in d.recuperacion_calificacion %}<tr><td><span class="badge text-bg-{{ color_calif(x.calificacion) }}">{{ x.calificacion }}</span></td><td class="text-end">{{ x.bajas }}</td><td class="text-end">{{ x.reduccion|dinero }}</td><td class="text-end">{{ x.salidas }}</td><td class="text-end">{{ x.retirado|dinero }}</td><td class="text-end">{{ x.total|dinero }}</td></tr>
         {% else %}<tr><td colspan="6" class="text-muted">Sin cargas con recuperación en el periodo.</td></tr>{% endfor %}</tbody>
       </table></div>

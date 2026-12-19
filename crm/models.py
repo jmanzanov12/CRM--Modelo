@@ -10,6 +10,8 @@ import secrets
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
+import sqlalchemy as sa
+import sqlalchemy.orm  # noqa: F401  (sa.orm.Session para el candado del historial)
 
 from .utils import ahora, hoy
 
@@ -879,3 +881,32 @@ class EventoIntegracion(db.Model):
     enviado = db.Column(db.DateTime)
     intentos = db.Column(db.Integer, default=0)
     ultimo_error = db.Column(db.String(300))
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Regla de José: ningún registro del historial se borra nunca (gestiones, documentos, acuerdos, pagos,
+# asignaciones, cargas, auditoría, reclamos, avisos…). Se corrigen con un registro nuevo, nunca eliminándolos.
+# Este candado rechaza cualquier borrado, venga de una pantalla, de la API o de un error de programación.
+# (Las ubicaciones del seguimiento en línea de gestores sí se depuran a los 90 días por protección de datos, y las
+# cuotas pendientes de un plan reemplazado quedan escritas en la gestión «Modificación del plan de pagos».)
+HISTORIAL_PROTEGIDO = (Socio, Operacion, Carga, CargaDetalle, HistorialAsignacion, Gestion, Acuerdo, Pago, Documento,
+                       Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion)
+
+
+class HistorialProtegido(Exception):
+    pass
+
+
+@sa.event.listens_for(sa.orm.Session, "before_flush")
+def _no_borrar_historial(session, contexto, instancias):
+    for obj in session.deleted:
+        if isinstance(obj, HISTORIAL_PROTEGIDO):
+            raise HistorialProtegido(f"El historial no se borra: {type(obj).__name__} #{getattr(obj, 'id', '')}")
+
+
+@sa.event.listens_for(sa.orm.Session, "do_orm_execute")
+def _no_borrar_historial_masivo(estado):
+    if estado.is_delete:
+        for m in estado.all_mappers:
+            if issubclass(m.class_, HISTORIAL_PROTEGIDO):
+                raise HistorialProtegido(f"El historial no se borra: {m.class_.__name__}")

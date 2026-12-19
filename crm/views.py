@@ -927,7 +927,7 @@ def cartera():
     q = _filtrar_cartera()
     pagina = (q).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
     agencias = [a for (a,) in db.session.query(Operacion.agencia).distinct().order_by(Operacion.agencia) if a]
-    totales = q.with_entities(func.count(Operacion.id), func.coalesce(func.sum(Operacion.saldo_total), 0)).first()
+    totales = q.order_by(None).with_entities(func.count(Operacion.id), func.coalesce(func.sum(Operacion.saldo_total), 0)).one()
     return render_template(
         "cartera/lista.html", pagina=pagina, agencias=agencias, totales=totales,
         usuarios=_usuarios_asignables() if current_user.rol in ("admin", "lider", "jefe_agencia") else [],

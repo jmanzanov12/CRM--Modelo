@@ -1619,13 +1619,30 @@ def test_firma_electronica_de_estados_de_cuenta(app):
         assert db.session.get(Documento, doc_id).firma_estado == "valida"
     assert "Firma válida" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
     # Pantalla de validación: documento alterado después de firmar, y guardado en la ficha del socio
-    r = c.post("/firma-electronica", data={"archivo": (BytesIO(bytes(alterado)), "alterado.pdf"),
-                                           "guardar": "1", "cedula": "0401234567", "tipo": "Estado de cuenta firmado"},
+    r = c.post("/firma-electronica", data={"archivo": (BytesIO(bytes(alterado)), "alterado.pdf")},
                content_type="multipart/form-data")
     html = r.get_data(as_text=True)
-    assert "Firma NO válida" in html and "modificado después de firmar" in html
+    assert "Firma NO válida" in html and "modificado después de firmar" in html and "Asignar a un socio" in html
+    import re as _re
+    token = _re.search(r"/firma-electronica/asignar/([0-9a-f]{32})", html).group(1)
+    # Otro usuario no puede tomar el documento pendiente
+    login(c, "g1")
+    assert c.get(f"/firma-electronica/asignar/{token}?q=lopez").status_code == 403
+    login(c, "admin")
+    # Buscar por nombre, elegir el socio y la operación: queda en la ficha y en el historial de gestión
+    html = c.get(f"/firma-electronica/asignar/{token}?q=juan perez").get_data(as_text=True)
+    assert "0401234567" in html
+    with app.app_context():
+        op_id = Operacion.query.filter_by(socio_id=socio_id).first().id
+    r = c.post(f"/firma-electronica/asignar/{token}", data={"socio_id": socio_id, "operacion_id": op_id,
+                                                           "tipo": "Estado de cuenta firmado", "observacion": "Respaldo"},
+               follow_redirects=True)
+    assert "registrado en su historial" in r.get_data(as_text=True)
     with app.app_context():
         assert Documento.query.filter_by(tipo="Estado de cuenta firmado").one().firma_estado == "invalida"
+        g = Gestion.query.filter_by(tipo="Documento de respaldo").one()
+        assert g.socio_id == socio_id and "alterado.pdf" in g.observacion and "NO válida" in g.resultado
+    assert c.get(f"/firma-electronica/asignar/{token}", follow_redirects=True).status_code == 200  # ya asignado
     r = c.post("/firma-electronica", data={"archivo": (BytesIO(firmar_pdf.pdf_simple()), "simple.pdf")},
                content_type="multipart/form-data")
     assert "Sin firma electrónica" in r.get_data(as_text=True)
@@ -1870,3 +1887,27 @@ def test_firma_fisica_foto_o_escaneo_original_o_copia(app):
     ws = load_workbook(BytesIO(c.get("/documentos-cargados/exportar?soporte=cualquiera").data)).active
     encabezado = [x.value for x in ws[1] + ws[2]]
     assert "Firma física (soporte declarado)" in encabezado and ws.max_row >= 3
+
+
+def test_el_historial_nunca_se_borra(app):
+    from crm.models import Auditoria, Socio
+    with app.app_context():
+        s = Socio(cedula="0401234567", nombre="SOCIO HISTORIAL")
+        db.session.add(s)
+        db.session.flush()
+        op = Operacion(socio_id=s.id, numero="H-1", tipo_cartera="extrajudicial")
+        db.session.add(op)
+        db.session.flush()
+        g = Gestion(socio_id=s.id, operacion_id=op.id, usuario_id=User.query.first().id, tipo="Llamada")
+        db.session.add(g)
+        db.session.commit()
+        db.session.delete(g)
+        with pytest.raises(Exception, match="no se borra"):
+            db.session.commit()
+        db.session.rollback()
+        assert Gestion.query.count() == 1
+        with pytest.raises(Exception, match="no se borra"):
+            Gestion.query.delete()
+            db.session.commit()
+        db.session.rollback()
+        assert Gestion.query.count() == 1 and Auditoria.query.count() >= 0

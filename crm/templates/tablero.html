@@ -49,15 +49,15 @@
 {# Indicadores principales #}
 <div class="row g-3 mb-3">
   {% set tiles = [
-    ('Cartera activa', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ d.socios_activos ~ ' socios'),
-    ('Recuperación', d.recuperado|dinero, 'Tasa ' ~ d.tasa_recuperacion ~ '% · pagos registrados ' ~ (d.pagos|dinero)),
-    ('Casos con acuerdo vigente', d.casos_con_acuerdo, d.vigentes_en_riesgo ~ ' con cuotas vencidas'),
-    ('Cumplimiento de promesas', d.tasa_promesas ~ '%', d.promesas_cumplidas ~ ' de ' ~ (d.promesas_cumplidas + d.promesas_incumplidas) ~ ' vencidas'),
-    ('Gestiones', d.gestiones, 'Cobertura ' ~ d.cobertura ~ '% · contactabilidad ' ~ d.contactabilidad ~ '%'),
+    ('Cartera activa', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ d.socios_activos ~ ' socios', 'Saldo total de las operaciones que siguen en cobranza.'),
+    ('Recuperación', d.recuperado|dinero, d.tasa_recuperacion ~ '% recuperado de la cartera asignada · pagos registrados ' ~ (d.pagos|dinero), 'Recuperado = baja de saldo entre cargas + saldo de las operaciones que salieron. % recuperado = recuperado ÷ (saldo que aún queda + recuperado). Ej.: de $100.000 asignados se recuperan $15.000 → 15%.'),
+    ('Casos con acuerdo vigente', d.casos_con_acuerdo, d.vigentes_en_riesgo ~ ' con cuotas vencidas', 'Operaciones con un acuerdo de pago vigente.'),
+    ('% de promesas cumplidas', d.tasa_promesas ~ '%', d.promesas_cumplidas ~ ' de ' ~ (d.promesas_cumplidas + d.promesas_incumplidas) ~ ' vencidas', 'Promesas de pago cumplidas ÷ promesas cuya fecha ya pasó (cumplidas + incumplidas).'),
+    ('Gestiones', d.gestiones, d.cobertura ~ '% de casos gestionados · ' ~ d.contactabilidad ~ '% de contacto efectivo', '% de casos gestionados: operaciones activas gestionadas en el periodo. % de contacto efectivo: gestiones en que se logró hablar con el socio.'),
   ] %}
-  {% for t, v, sub in tiles %}
-  <div class="col-6 col-xl"><div class="card kpi h-100"><div class="card-body">
-    <div class="etiqueta">{{ t }}</div><div class="valor">{{ v }}</div><div class="sub">{{ sub }}</div></div></div></div>
+  {% for t, v, sub, ayuda in tiles %}
+  <div class="col-6 col-xl"><div class="card kpi h-100" title="{{ ayuda }}"><div class="card-body">
+    <div class="etiqueta">{{ t }} <i class="bi bi-info-circle small"></i></div><div class="valor">{{ v }}</div><div class="sub">{{ sub }}</div></div></div></div>
   {% endfor %}
 </div>
 
@@ -92,7 +92,7 @@
 
   <div class="card mb-3"><div class="card-header">Recuperación por responsable</div>
     <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
-      <thead><tr><th>Responsable</th><th class="text-end">Operaciones activas</th><th class="text-end">Saldo activo</th><th class="text-end">Baja de saldo</th><th class="text-end">Salidas</th><th class="text-end">Recuperación</th><th class="text-end">Pagos registrados</th><th class="text-end">Tasa</th></tr></thead>
+      <thead><tr><th>Responsable</th><th class="text-end">Operaciones activas</th><th class="text-end">Saldo activo</th><th class="text-end" title="Cuánto bajó el saldo de las operaciones que siguen en cartera, entre una carga y la siguiente">Baja de saldo <i class="bi bi-info-circle"></i></th><th class="text-end" title="Saldo de las operaciones que salieron de la cartera (pagadas, canceladas o retiradas por el core)">Saldo de operaciones que salieron <i class="bi bi-info-circle"></i></th><th class="text-end" title="Baja de saldo + saldo de operaciones que salieron">Recuperación total <i class="bi bi-info-circle"></i></th><th class="text-end">Pagos registrados</th><th class="text-end" title="Recuperado ÷ (saldo que aún queda + recuperado) de la cartera de cada responsable">% recuperado de su cartera <i class="bi bi-info-circle"></i></th></tr></thead>
       <tbody>{% for x in d.recuperacion_responsable %}
         <tr><td>{{ x.responsable }}</td><td class="text-end">{{ x.operaciones }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.reduccion|dinero }}</td><td class="text-end">{{ x.retirado|dinero }}</td><td class="text-end fw-semibold">{{ x.recuperado|dinero }}</td><td class="text-end">{{ x.pagos|dinero }}</td><td class="text-end">{{ x.tasa }}%</td></tr>
       {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin datos en el periodo.</td></tr>{% endfor %}</tbody></table></div></div>
@@ -109,7 +109,7 @@
         <tr><td>Monto acordado</td><td class="text-end">{{ d.acuerdos_monto|dinero }}</td></tr>
         <tr><td>Pagado de esos acuerdos</td><td class="text-end">{{ d.acuerdos_pagado|dinero }}</td></tr>
         <tr><td>Actas transaccionales</td><td class="text-end">{{ d.actas }} · {{ d.actas_monto|dinero }}</td></tr>
-        <tr><td>Cumplimiento (cumplidos ÷ cumplidos + incumplidos)</td><td class="text-end fw-semibold">{{ d.tasa_cumplimiento_acuerdos }}%</td></tr>
+        <tr><td>% de acuerdos cumplidos <span class="text-muted small">(cumplidos ÷ cumplidos + incumplidos)</span></td><td class="text-end fw-semibold">{{ d.tasa_cumplimiento_acuerdos }}%</td></tr>
         <tr><td>Acuerdos vigentes con cuotas vencidas <span class="text-muted small">(hoy)</span></td><td class="text-end {{ 'text-danger fw-bold' if d.vigentes_en_riesgo }}">{{ d.vigentes_en_riesgo }} de {{ d.vigentes_total }}</td></tr>
       </tbody></table>
     </div></div></div>
@@ -122,7 +122,7 @@
       <table class="table table-sm tabla-compacta mb-0"><tbody>
         <tr><td>Promesas registradas</td><td class="text-end">{{ d.promesas }}</td></tr>
         <tr><td>Monto prometido</td><td class="text-end">{{ d.monto_prometido|dinero }}</td></tr>
-        <tr><td>Cumplimiento de promesas vencidas</td><td class="text-end fw-semibold">{{ d.tasa_promesas }}%</td></tr>
+        <tr><td>% de promesas cumplidas <span class="text-muted small">(de las que ya vencieron)</span></td><td class="text-end fw-semibold">{{ d.tasa_promesas }}%</td></tr>
       </tbody></table>
       <p class="small text-muted mt-2 mb-0">Una promesa se considera cumplida si después de registrarla hubo un pago o bajó el saldo en una carga.</p>
     </div></div></div>
@@ -134,12 +134,12 @@
   <div class="row g-3 mb-3">
     {% set g_tiles = [
       ('Operaciones gestionadas', d.ops_gestionadas, 'de ' ~ d.activas ~ ' activas (' ~ d.cobertura ~ '%)'),
-      ('Contactos efectivos', d.contactos_efectivos, 'Contactabilidad ' ~ d.contactabilidad ~ '%'),
+      ('Contactos efectivos', d.contactos_efectivos, d.contactabilidad ~ '% de contacto efectivo'),
       ('Información nueva del socio', d.socios_datos_nuevos, d.datos_nuevos ~ ' actualizaciones de datos'),
       ('Sin gestión reciente', d.sin_gestion, 'operaciones activas'),
     ] %}
     {% for t, v, sub in g_tiles %}
-    <div class="col-6 col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">{{ t }}</div><div class="valor fs-4">{{ v }}</div><div class="sub">{{ sub }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">{{ t }} <i class="bi bi-info-circle small"></i></div><div class="valor fs-4">{{ v }}</div><div class="sub">{{ sub }}</div></div></div></div>
     {% endfor %}
   </div>
   <div class="row g-3 mb-3">
@@ -153,7 +153,7 @@
   </div>
   <div class="card mb-3"><div class="card-header">Gestión por responsable</div>
     <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
-      <thead><tr><th>Responsable</th><th class="text-end">Gestiones</th><th class="text-end">Operaciones gestionadas</th><th class="text-end">Asignadas</th><th class="text-end">Cobertura</th><th class="text-end">Contactabilidad</th><th class="text-end">Promesas</th><th class="text-end">Acuerdos</th></tr></thead>
+      <thead><tr><th>Responsable</th><th class="text-end">Gestiones</th><th class="text-end">Operaciones gestionadas</th><th class="text-end">Asignadas</th><th class="text-end" title="Operaciones gestionadas al menos una vez en el periodo ÷ operaciones asignadas">% de casos gestionados <i class="bi bi-info-circle"></i></th><th class="text-end" title="Gestiones en que se habló con el socio (contactado, promesa, pagó, acepta) ÷ gestiones con resultado">% de contacto efectivo <i class="bi bi-info-circle"></i></th><th class="text-end">Promesas</th><th class="text-end">Acuerdos</th></tr></thead>
       <tbody>{% for x in d.gestion_responsable %}
         <tr><td>{{ x.responsable }}</td><td class="text-end">{{ x.gestiones }}</td><td class="text-end">{{ x.operaciones }}</td><td class="text-end">{{ x.asignadas }}</td><td class="text-end">{{ (x.cobertura ~ '%') if x.cobertura is not none else '—' }}</td><td class="text-end">{{ x.contactabilidad }}%</td><td class="text-end">{{ x.promesas }}</td><td class="text-end">{{ x.acuerdos }}</td></tr>
       {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin gestiones en el periodo.</td></tr>{% endfor %}</tbody></table></div></div>

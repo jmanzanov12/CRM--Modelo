@@ -173,6 +173,9 @@ def modificar_plan(acuerdo, plan, usuario, motivo=""):
     """Reemplaza las cuotas aún no pagadas de un acuerdo por un nuevo plan. Las cuotas con pagos se conservan."""
     plan = normalizar_plan(plan)
     conservadas = [c for c in acuerdo.cuotas if (c.monto_pagado or 0) > 0]
+    # El plan anterior queda escrito en el historial de gestión (el historial nunca se pierde).
+    plan_anterior = "; ".join(f"{c.fecha_vencimiento:%d/%m/%Y} {c.monto}" for c in acuerdo.cuotas
+                              if c not in conservadas and c.fecha_vencimiento)
     for c in list(acuerdo.cuotas):
         if c not in conservadas:
             acuerdo.cuotas.remove(c)
@@ -191,7 +194,8 @@ def modificar_plan(acuerdo, plan, usuario, motivo=""):
         categoria="judicial" if acuerdo.operacion.tipo_cartera == "judicial" else "prejudicial",
         tipo="Modificación del plan de pagos", resultado="Acepta acuerdo de pago",
         observacion=f"{acuerdo.tipo_nombre}: total {anterior} → {acuerdo.monto_total}, "
-                    f"{len(plan)} cuota(s) pendientes nuevas." + (f" Motivo: {motivo}" if motivo else ""),
+                    f"{len(plan)} cuota(s) pendientes nuevas." + (f" Motivo: {motivo}" if motivo else "")
+                    + (f" Plan anterior reemplazado: {plan_anterior}." if plan_anterior else ""),
     )
     auditar("plan_modificado", f"Acuerdo #{acuerdo.id}: {len(plan)} cuotas nuevas. {motivo}", usuario)
     return acuerdo
