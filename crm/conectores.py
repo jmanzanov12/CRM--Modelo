@@ -351,18 +351,30 @@ def convertir_monto(valor, decimales_implicitos):
 
 def aplicar_perfil(filas, conf, alias, obligatorias):
     """Ubica el encabezado (en las 10 primeras filas) y devuelve [{campo_crm: valor, "_fila": n}, ...]."""
-    from .utils import normalizar
+    from .utils import normalizar, normalizar_camel
 
     conf = conf or {}
     mapa_perfil = {normalizar(k): v for k, v in (conf.get("columnas") or {}).items() if v}
     encabezado, inicio = None, 0
     for i, fila in enumerate(filas[:10]):
-        mapeo = {}
+        from .importer import _RANGO_ALIAS
+
+        mapeo, rango = {}, {}
         for j, c in enumerate(fila or []):
             n = normalizar(c)
-            campo = mapa_perfil.get(n) or alias.get(n)
-            if campo and campo not in mapeo.values():
-                mapeo[j] = campo
+            if n in mapa_perfil:
+                campo, r = mapa_perfil[n], -1  # lo que dice el perfil del core manda
+            else:
+                clave = n if n in alias else normalizar_camel(c)
+                campo, r = alias.get(clave), _RANGO_ALIAS.get(clave, 99)
+            if not campo:
+                continue
+            previa = next((k for k, v in mapeo.items() if v == campo), None)
+            if previa is None:
+                mapeo[j], rango[campo] = campo, r
+            elif r < rango[campo]:
+                del mapeo[previa]
+                mapeo[j], rango[campo] = campo, r
         if sum(1 for v in mapeo.values() if v in obligatorias) >= min(2, len(obligatorias)):
             encabezado, inicio = mapeo, i + 1
             break
@@ -375,6 +387,9 @@ def aplicar_perfil(filas, conf, alias, obligatorias):
         if not fila or all(v is None or str(v).strip() == "" for v in fila):
             continue
         registro = {"_fila": n}
+        # Fila de totales o pie del reporte: sin cédula, nombre ni operación. No es un caso; se omite.
+        if all(fila[j] in (None, "") for j, c in encabezado.items() if c in obligatorias and j < len(fila)):
+            continue
         for j, valor in enumerate(fila):
             campo = encabezado.get(j)
             if not campo or campo in registro:
@@ -394,7 +409,7 @@ def aplicar_perfil(filas, conf, alias, obligatorias):
 def columnas_detectadas(archivo, nombre=None, conf=None):
     """Para el asistente de perfiles: encabezados del archivo, ejemplos y el campo sugerido para cada uno."""
     from .importer import _ALIAS
-    from .utils import normalizar
+    from .utils import normalizar, normalizar_camel
 
     filas = leer_tabla(archivo, nombre, conf)
     if not filas:
@@ -407,6 +422,6 @@ def columnas_detectadas(archivo, nombre=None, conf=None):
     for j, c in enumerate(cab):
         if c is None or str(c).strip() == "":
             continue
-        salida.append({"columna": str(c).strip(), "sugerido": _ALIAS.get(normalizar(c), ""),
+        salida.append({"columna": str(c).strip(), "sugerido": _ALIAS.get(normalizar(c)) or _ALIAS.get(normalizar_camel(c), ""),
                        "ejemplos": [str(f[j]) for f in ejemplos if j < len(f) and f[j] not in (None, "")][:3]})
     return salida

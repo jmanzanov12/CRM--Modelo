@@ -58,7 +58,7 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_USE_TLS` | Correo para alertas (Office 365, Gmail o servidor propio). |
 | `CRM_HORA_CORREOS` | Hora de la agenda diaria (por defecto 07:00). |
 | `CRM_SESION_MINUTOS` | Minutos de inactividad antes de cerrar sesión (por defecto 60). |
-| `MAX_UPLOAD_MB` | Tamaño máximo de archivo (por defecto 25). |
+| `MAX_UPLOAD_MB` | Tamaño máximo de archivo (por defecto 100; los cortes completos del core pueden pasar de 50 MB). |
 | `CRM_HORA_RESPALDO` | Hora del respaldo diario (por defecto 02:00). |
 | `CRM_DIAS_RESPALDO` | Días que se conservan los respaldos (por defecto 30). |
 | `CRM_CARPETA_RESPALDOS` | Carpeta de respaldos (por defecto `instance/respaldos`). |
