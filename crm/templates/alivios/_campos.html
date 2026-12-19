@@ -1,7 +1,11 @@
 {# Campos del alivio. Se usa en la ficha del socio (nuevo, con `activas`) y en el detalle (corregir, con `alivio_editar`). #}
 {% set e = alivio_editar if alivio_editar is defined and alivio_editar else none %}
 <div class="row g-3">
-  {% if not e %}
+  {% if not e and alivio_buscar is defined and alivio_buscar %}
+  <div class="col-12"><label class="form-label">Cédula del socio o número(s) de operación</label>
+    <input name="buscar" class="form-control" required placeholder="Ej.: 0401234567  ·  o  OP-0001, OP-0002">
+    <div class="form-text">Con la cédula entran todas sus operaciones activas; para elegir solo algunas, escriba sus números separados por coma. La norma permite acogerse una sola vez por entidad.</div></div>
+  {% elif not e %}
   <div class="col-12"><label class="form-label">Operación(es) que entran en el alivio</label>
     <div class="d-flex flex-wrap gap-3">{% for op in activas %}<div class="form-check">
       <input class="form-check-input" type="checkbox" name="operacion_id" value="{{ op.id }}" id="alOp{{ op.id }}" {{ 'checked' if activas|length == 1 }}>
