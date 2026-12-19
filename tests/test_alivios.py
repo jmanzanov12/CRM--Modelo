@@ -184,3 +184,20 @@ def test_carga_excel_y_solicitudes_en_lote(app):
         assert AlivioFinanciero.query.one().tiene_sustento
         assert Documento.query.count() == 2
     assert c.get("/alivios/plantilla").status_code == 200
+
+
+def test_alivios_en_acuerdos_y_tablero(app):
+    c = app.test_client()
+    login(c, "admin")
+    _cartera(c)
+    ids = _ids(app)
+    _registrar(c, [ids["OP1"][0]], ids["OP1"][1])
+    html = c.get("/acuerdos").get_data(as_text=True)
+    assert "Alivios financieros (diferimientos)" in html and "sin documento de sustento" in html
+    html = c.get("/acuerdos?tipo=alivio&estado=vigente").get_data(as_text=True)
+    assert '#alivios">PEREZ JUAN</a>' in html and "Sin sustento" in html
+    assert '#alivios">PEREZ JUAN</a>' not in c.get("/acuerdos?tipo=alivio&estado=cumplido").get_data(as_text=True)
+    wb = load_workbook(BytesIO(c.get("/acuerdos/exportar?tipo=alivio&estado=vigente").data))
+    assert wb.active.max_row == 2
+    html = c.get("/tablero").get_data(as_text=True)
+    assert "Alivios financieros activos" in html and "Alivios sin documento de sustento" in html

@@ -394,6 +394,22 @@ def _filtrar():
     return q.order_by(AlivioFinanciero.fecha_fin, AlivioFinanciero.id)
 
 
+def alivios_de_acuerdos(usuario, estado):
+    """Alivios con los estados de la pantalla Acuerdos: vigente (vigentes y por iniciar), cumplido (concluido),
+    anulado o todos ('')."""
+    h = hoy()
+    q = alivios_visibles(usuario)
+    if estado == "vigente":
+        q = q.filter(AlivioFinanciero.anulado.is_(False), AlivioFinanciero.fecha_fin >= h)
+    elif estado == "cumplido":
+        q = q.filter(AlivioFinanciero.anulado.is_(False), AlivioFinanciero.fecha_fin < h)
+    elif estado == "anulado":
+        q = q.filter(AlivioFinanciero.anulado.is_(True))
+    elif estado:
+        q = q.filter(AlivioFinanciero.id < 0)  # un alivio no se «incumple»: el atraso se ve en la mora
+    return q.order_by(AlivioFinanciero.fecha_fin, AlivioFinanciero.id)
+
+
 def resumen(alivios, con_sustento):
     """Indicadores y la tabla por responsable (abogado, gestor u oficial que tramitó el alivio)."""
     h = hoy()
