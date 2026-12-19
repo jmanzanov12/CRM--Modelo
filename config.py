@@ -39,14 +39,23 @@ def _clave_secreta():
         return secrets.token_hex(32)
 
 
+def _url_base(url):
+    """PostgreSQL siempre con el controlador psycopg2 (el instalado): SQLAlchemy 2.1 usa otro por defecto
+    y algunos servicios entregan la dirección como postgres://."""
+    for prefijo in ("postgres://", "postgresql://"):
+        if url.startswith(prefijo):
+            return "postgresql+psycopg2://" + url[len(prefijo):]
+    return url
+
+
 class Config:
     # Clave para firmar las sesiones: variable SECRET_KEY o una al azar propia de esta instalación.
     SECRET_KEY = _clave_secreta()
 
     # Base de datos: SQLite por defecto (un archivo), PostgreSQL/MySQL/SQL Server en producción.
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
+    SQLALCHEMY_DATABASE_URI = _url_base(os.environ.get(
         "DATABASE_URL", "sqlite:///" + os.path.join(INSTANCE_DIR, "crm.db")
-    )
+    ))
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # Carpeta donde se guardan los documentos cargados (demandas, actas, etc.).
