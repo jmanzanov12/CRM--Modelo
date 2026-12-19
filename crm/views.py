@@ -1013,8 +1013,12 @@ def cargas():
     historial = Carga.query.order_by(Carga.fecha.desc()).limit(50).all()
     receptores = {t: User.query.filter(User.activo.is_(True), User.recibe_cartera.in_([t, "ambas"]),
                                        User.peso_asignacion > 0).count() for t in TIPOS_CARTERA}
+    from .corte_diario import ultimo_estado
+    from .intercambio import conf
+
     return render_template("cartera/cargas.html", historial=historial, receptores=receptores,
-                           usuarios=_usuarios_asignables(), perfiles=sorted(perfiles_core()))
+                           usuarios=_usuarios_asignables(), perfiles=sorted(perfiles_core()), conf=conf,
+                           corte=ultimo_estado())
 
 
 def _carpeta_pendientes():

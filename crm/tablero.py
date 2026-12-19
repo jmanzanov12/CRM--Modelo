@@ -84,6 +84,9 @@ def indicadores(flt):
     r["activas"] = activas.count()
     r["saldo_activo"] = activas.with_entities(func.coalesce(func.sum(Operacion.saldo_total), 0)).scalar() or CERO
     r["socios_activos"] = activas.with_entities(func.count(func.distinct(Operacion.socio_id))).scalar()
+    r["en_mora"], r["saldo_en_mora"] = (activas.filter(Operacion.dias_mora > 0).order_by(None)
+                                        .with_entities(func.count(Operacion.id),
+                                                       func.coalesce(func.sum(Operacion.saldo_total), 0)).one())
     r["judicial"] = activas.filter(Operacion.tipo_cartera == "judicial").count()
     r["extrajudicial"] = activas.filter(Operacion.tipo_cartera == "extrajudicial").count()
 
@@ -440,7 +443,7 @@ def exportar_tablero():
     periodo = f"{flt['desde']:%d/%m/%Y} al {flt['hasta']:%d/%m/%Y}"
     resumen = [
         ["Periodo", periodo], ["Operaciones activas", d["activas"]], ["Socios activos", d["socios_activos"]],
-        ["Saldo activo", d["saldo_activo"]], ["Operaciones judiciales", d["judicial"]],
+        ["Saldo de la cartera vigente cargada", d["saldo_activo"]], ["Operaciones en mora", d["en_mora"]], ["Saldo en mora", d["saldo_en_mora"]], ["Operaciones judiciales", d["judicial"]],
         ["Operaciones extrajudiciales", d["extrajudicial"]],
         ["Recuperación total (baja de saldo + salidas)", d["recuperado"]], ["Baja de saldo", d["reduccion"]],
         ["Saldo de operaciones que salieron", d["retirado"]], ["Operaciones que bajaron saldo", d["n_bajaron"]],

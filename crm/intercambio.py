@@ -358,6 +358,10 @@ def iniciar_integracion(app):
                         procesar_entrada()
                         generar_salida()
                     enviar_webhooks()
+                    if contador % 10 == 0:  # corte diario de cartera desde la carpeta compartida
+                        from .corte_diario import revisar_corte
+
+                        revisar_corte()
                     if contador % 1440 == 0:
                         purgar_eventos()
             except Exception as exc:  # nunca detener el servidor por la integración
