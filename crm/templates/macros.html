@@ -48,3 +48,23 @@
   {% if detalle %}<div class="small text-muted">{% if a.indicio %}{{ a.indicio }} {% endif %}{% if a.alerta %}<span class="text-warning-emphasis">{{ a.alerta }}</span> {% endif %}{% if a.equipo %}Equipo: {{ a.equipo }}. {% endif %}{% if a.fecha_toma %}Tomada: {{ a.fecha_toma }}.{% endif %}</div>{% endif %}
 {% elif d.captura in ('foto', 'escaneo') %}<span class="badge text-bg-light border" title="{{ a.equipo or '' }}"><i class="bi bi-{{ 'camera' if d.captura == 'foto' else 'printer' }}"></i> {{ capturas[d.captura] }}</span>{% endif %}
 {% endmacro %}
+
+{# Escritos, audiencias y plazos: estado y revisión (cumplido / no se cumplió / reabrir) #}
+{% macro badge_plazo(p, ESTADOS_PLAZO) %}{% set e = p.estado %}<span class="badge {{ {'pendiente': 'text-bg-warning', 'vencido': 'text-bg-danger', 'cumplido': 'text-bg-success', 'incumplido': 'text-bg-dark'}[e] }}">{{ ESTADOS_PLAZO[e] }}</span>{% endmacro %}
+{% macro revisar_plazo(p) %}
+{% if p.cumplido %}
+<form method="post" action="{{ url_for('lideres.cumplir_plazo', plazo_id=p.id) }}" class="no-imprimir">{{ csrf() }}<input type="hidden" name="resultado" value="reabrir">
+  <button class="btn btn-sm btn-outline-secondary" title="Volver a pendiente (queda en la bitácora)">Reabrir</button></form>
+{% else %}
+<div class="dropdown no-imprimir"><button class="btn btn-sm btn-outline-success dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" type="button">Revisar</button>
+  <form method="post" action="{{ url_for('lideres.cumplir_plazo', plazo_id=p.id) }}" class="dropdown-menu dropdown-menu-end p-3" style="min-width:300px">{{ csrf() }}
+    <div class="fw-semibold small mb-2">¿Se cumplió?</div>
+    <div class="form-check"><input class="form-check-input" type="radio" name="resultado" value="cumplido" id="pr{{ p.id }}s" checked><label class="form-check-label" for="pr{{ p.id }}s">Sí, se cumplió</label></div>
+    <div class="form-check mb-2"><input class="form-check-input" type="radio" name="resultado" value="incumplido" id="pr{{ p.id }}n"><label class="form-check-label" for="pr{{ p.id }}n">No se cumplió</label></div>
+    <input name="observacion" class="form-control form-control-sm mb-2" maxlength="400" placeholder="Observación (obligatoria si no se cumplió)">
+    {% if p.tipo in ('escrito', 'audiencia', 'diligencia') %}<div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="avance" value="1" id="pr{{ p.id }}a" checked>
+      <label class="form-check-label small" for="pr{{ p.id }}a">Registrar como avance procesal útil (reinicia el conteo de abandono)</label></div>{% endif %}
+    <button class="btn btn-sm btn-success w-100">Guardar revisión</button>
+  </form></div>
+{% endif %}
+{% endmacro %}

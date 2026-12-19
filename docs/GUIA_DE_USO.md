@@ -82,20 +82,29 @@ otra hora?*.
    *Copias para citar*). Queda guardada para todos.
 4. Complete número de juicio, juzgado y el detalle de la actuación.
 
-**Plazos y audiencias:** en la ficha, sección *Plazos y audiencias → Agregar*. Para un término
-escriba la fecha de notificación y los días: el sistema calcula el vencimiento en días hábiles (sin
-fines de semana ni feriados). Para una audiencia, la fecha, hora y lugar. Aparecen en *Alertas*, en su
-agenda por correo y en el menú *Plazos y audiencias*. Márquelos como *Cumplido* al terminar.
+**Escritos, audiencias y plazos:** en la ficha, sección *Escritos, audiencias y plazos → Agregar*.
+- *Escrito por ingresar*: escriba **qué escrito** es (hay sugerencias, p. ej. *Escrito de impulso*,
+  *Contestación a excepciones*), su contenido si quiere, y hasta cuándo hay que ingresarlo (fecha exacta o
+  días hábiles desde la notificación).
+- *Audiencia*: **de qué es** (única, preliminar, de juicio, de ejecución…), fecha, hora y lugar o enlace.
+- *Término / plazo* y *Diligencia*: igual, con su descripción.
+
+Desde los días de aviso elegidos (3 por defecto) aparecen en *Alertas* y llega un correo **diario** a usted y
+a la administración, hasta que alguien pulse **Revisar** y marque *Sí, se cumplió* o *No se cumplió* (con
+la observación). Si queda vencido sin revisar, el aviso sigue cada día. Al marcar un escrito o audiencia
+como cumplido puede registrarlo como avance procesal útil, que reinicia el conteo de abandono. El menú
+*Escritos y audiencias* filtra pendientes, vencidos sin revisar, cumplidos y no cumplidos, y exporta a Excel.
 
 **Gastos judiciales:** sección *Gastos judiciales → Agregar* (peritajes, copias para citar, citación,
 publicaciones…). Si aún no está pagado, marque *Pendiente de pago* y la fecha límite: el sistema avisa
 3 días antes, en Alertas y por correo.
 
-**Abandono del proceso (COGEP arts. 245 y 246):** al registrar un avance procesal deje marcada la
-casilla *Es un avance procesal útil* cuando el escrito o la diligencia impulsa el proceso. Si un juicio
-pasa **4 meses** sin un avance útil, el sistema envía un correo a usted y a la administración, y otro a
-los **5 meses**, antes de que se cumplan los 6 meses del abandono. También aparece en Alertas y arriba
-en *Mi lista de hoy*.
+**Abandono del proceso (COGEP arts. 245 a 247):** al registrar un avance procesal deje marcada la
+casilla *Es un avance procesal útil* cuando el escrito o la diligencia impulsa el proceso. En todos los
+juicios **sin sentencia** (en ejecución no cabe el abandono), cada mes sin avance útil llega un correo a
+usted y a la administración con el tiempo que va sin gestión y cuánto falta para los 6 meses del abandono.
+Desde los **5 meses** el correo es **diario** hasta que registre otra gestión útil. El menú *Riesgo de
+abandono* muestra todos los juicios con ese conteo y se exporta a Excel; también aparece en Alertas.
 
 Las gestiones no se pueden borrar: así queda la trazabilidad completa del caso.
 

@@ -420,6 +420,8 @@ def registrar_comandos(app):
         with db.engine.begin() as con:  # valores por defecto para registros antiguos
             con.execute(text("UPDATE cargas SET modo = 'completa' WHERE modo IS NULL"))
             con.execute(text("UPDATE usuarios SET rol = 'lider' WHERE rol = 'supervisor'"))  # rol renombrado
+            con.execute(text("UPDATE plazos SET resultado = 'cumplido' WHERE cumplido = :si AND resultado IS NULL"),
+                        {"si": True})
         from .models import GastoJudicial, clasificar_gasto
 
         for g in GastoJudicial.query.filter(GastoJudicial.tipo.is_(None)):  # tipo de los gastos antiguos

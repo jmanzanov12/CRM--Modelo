@@ -17,12 +17,13 @@ from werkzeug.utils import secure_filename
 from . import exportar, geo, riesgo
 from .firmas import ESTADOS as ESTADOS_FIRMA
 from .geo import puntos_del_socio
+from .evolucion import evolutivo_socio
 from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
 from .conectores import EXTENSIONES, perfil as perfil_core, perfiles as perfiles_core
 from .importer import DECISIONES_DOBLE, RESULTADOS, CargaError, asignar, dobles_asignaciones, leer_excel, leer_plan_excel, procesar_carga
-from .lideres import TIPOS_PLAZO
+from .lideres import AUDIENCIAS_SUGERIDAS, ESCRITOS_SUGERIDOS, ESTADOS_PLAZO, TIPOS_PLAZO
 from .cumplimiento import (INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados,
                            problemas_de_horario, revisar_gestion)
 from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
@@ -194,6 +195,7 @@ def ficha(socio_id):
         alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),
         TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
+        evolucion=evolutivo_socio(operaciones, pagos), NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
         documentos=documentos_lista, historial_asig=historial_asig,
         puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
@@ -212,7 +214,8 @@ def ficha(socio_id):
         plazos=Plazo.query.filter(Plazo.operacion_id.in_(ids or [0])).order_by(Plazo.cumplido, Plazo.vence).all(),
         TIPOS_GASTO=TIPOS_GASTO,
         gastos=GastoJudicial.query.filter(GastoJudicial.operacion_id.in_(ids or [0])).order_by(GastoJudicial.fecha.desc()).all(),
-        TIPOS_PLAZO=TIPOS_PLAZO, en_lista=request.args.get("lista") == "1", ahora_dt=ahora(),
+        TIPOS_PLAZO=TIPOS_PLAZO, ESTADOS_PLAZO=ESTADOS_PLAZO, ESCRITOS_SUGERIDOS=ESCRITOS_SUGERIDOS,
+        AUDIENCIAS_SUGERIDAS=AUDIENCIAS_SUGERIDAS, en_lista=request.args.get("lista") == "1", ahora_dt=ahora(),
     )
 
 

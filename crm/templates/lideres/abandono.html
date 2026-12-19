@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Riesgo de abandono{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0"><i class="bi bi-hourglass-split"></i> Riesgo de abandono de juicios</h1>
+  <div class="d-flex gap-2"><a class="btn btn-outline-primary btn-sm" href="{{ url_for('lideres.plazos') }}"><i class="bi bi-calendar-event"></i> Escritos, audiencias y plazos</a>
+    <a class="btn btn-outline-success btn-sm" href="?exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a></div>
+</div>
+<p class="text-muted small">Juicios activos <strong>sin sentencia</strong> (en ejecución no cabe el abandono, COGEP art. 247), contados desde su último avance procesal útil. El abandono se declara a los {{ MESES_ABANDONO }} meses sin impulso (arts. 245 y 246). Cada mes llega un correo al responsable y al administrador con el tiempo sin gestión y lo que falta; desde los {{ DIARIO_DESDE }} meses, cada día, hasta que se registre otra gestión útil.</p>
+<div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
+  <thead><tr><th>Socio</th><th>Juicio</th><th>Última etapa</th><th>Último avance útil</th><th>Sin gestión útil</th><th>Falta para el abandono</th><th>Responsable</th></tr></thead>
+  <tbody>{% for f in filas %}<tr class="{{ 'table-danger' if f.meses >= DIARIO_DESDE else ('table-warning' if f.meses >= 3) }}">
+    <td class="small"><a href="{{ url_for('main.ficha', socio_id=f.op.socio_id) }}">{{ f.op.socio.nombre }}</a><div class="text-muted">{{ f.op.socio.cedula }}</div></td>
+    <td class="small">{{ f.op.numero_juicio or f.op.numero }}<div class="text-muted">{{ f.op.juzgado or '' }}</div></td>
+    <td class="small">{{ f.op.estado_procesal or '' }}</td>
+    <td class="small text-nowrap">{{ f.ultimo|fecha }}</td>
+    <td class="small">{{ f.tiempo }}</td>
+    <td class="small text-nowrap">{% if f.restan > 0 %}<strong>{{ f.restan }} días</strong>{% else %}<span class="badge text-bg-danger">Plazo cumplido</span>{% endif %}<div class="text-muted">{{ f.limite|fecha }}</div></td>
+    <td class="small">{{ f.op.asignado_a.nombre if f.op.asignado_a else 'Sin responsable' }}</td>
+  </tr>{% else %}<tr><td colspan="7" class="text-center text-muted py-4">No hay juicios sin sentencia con fecha de último avance.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

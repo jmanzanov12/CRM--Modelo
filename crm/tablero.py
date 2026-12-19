@@ -15,8 +15,8 @@ from decimal import Decimal
 
 from flask import Blueprint, abort, current_app, render_template, request
 from flask_login import current_user, login_required
-from sqlalchemy import func
-from sqlalchemy.orm import joinedload
+from sqlalchemy import and_, case, func
+from sqlalchemy.orm import aliased, joinedload
 
 from . import exportar, riesgo
 from .auth import operaciones_visibles, puede_ver_socio
@@ -266,6 +266,7 @@ def indicadores(flt):
 
     r.update(_casos(activas, nombres))
     r.update(_riesgo(flt, en_scope, activas, acuerdos))
+    r["evolucion_calificacion"] = _evolucion_calificacion(r["evolucion"], en_scope)
     return r
 
 
@@ -381,23 +382,50 @@ def _riesgo(flt, en_scope, activas, acuerdos):
                     "dias_promedio": round(g[c]["dias"] / g[c]["pagos"]) if g[c]["pagos"] else 0}
                    for c in riesgo.CALIFICACIONES if c in g]
 
-    # Recuperación por baja de saldo y salidas, según la calificación que tenía la operación antes de la carga.
-    rec = defaultdict(lambda: {"bajas": 0, "reduccion": CERO, "salidas": 0, "retirado": CERO})
+    # Recuperación por baja de saldo y salidas, según la calificación (y los días de mora) que tenía la operación
+    # en el corte anterior: es la calificación en la que pagó.
+    rec = defaultdict(lambda: {"bajas": 0, "reduccion": CERO, "salidas": 0, "retirado": CERO, "dias_monto": CERO})
+    por_tramo = defaultdict(lambda: {"eventos": 0, "recuperado": CERO, "pagos": 0, "pagado": CERO})
     dets = _rango(CargaDetalle.query.join(Carga).filter(CargaDetalle.operacion_id.in_(en_scope)), Carga.fecha, flt) \
+        .filter(CargaDetalle.resultado.in_(("retirado", "continua"))) \
         .join(Operacion, CargaDetalle.operacion_id == Operacion.id) \
         .with_entities(CargaDetalle.resultado, CargaDetalle.saldo_total, CargaDetalle.saldo_anterior,
-                       CargaDetalle.dias_mora_anterior, Operacion.producto)
+                       CargaDetalle.dias_mora_anterior, CargaDetalle.calificacion_anterior, Operacion.producto)
     for d in dets:
-        c = riesgo.calcular(d.dias_mora_anterior, d.producto)
+        if d.resultado == "retirado":
+            monto = d.saldo_anterior or CERO
+        elif d.saldo_anterior is not None and d.saldo_total is not None and d.saldo_anterior > d.saldo_total:
+            monto = d.saldo_anterior - d.saldo_total
+        else:
+            continue
+        c = riesgo.de_corte(d.calificacion_anterior, d.dias_mora_anterior, d.producto)
         if d.resultado == "retirado":
             rec[c]["salidas"] += 1
-            rec[c]["retirado"] += d.saldo_anterior or 0
-        elif d.resultado == "continua" and d.saldo_anterior is not None and d.saldo_total is not None \
-                and d.saldo_anterior > d.saldo_total:
+            rec[c]["retirado"] += monto
+        else:
             rec[c]["bajas"] += 1
-            rec[c]["reduccion"] += d.saldo_anterior - d.saldo_total
-    recuperacion_calif = [{"calificacion": c, **rec[c], "total": rec[c]["reduccion"] + rec[c]["retirado"]}
-                          for c in riesgo.CALIFICACIONES if c in rec]
+            rec[c]["reduccion"] += monto
+        rec[c]["dias_monto"] += monto * (d.dias_mora_anterior or 0)
+        t = por_tramo[riesgo.tramo_pago(d.dias_mora_anterior)]
+        t["eventos"] += 1
+        t["recuperado"] += monto
+    for p in pagos:
+        t = por_tramo[riesgo.tramo_pago(p.dias_mora)]
+        t["pagos"] += 1
+        t["pagado"] += p.monto or 0
+    total_rec = sum((x["reduccion"] + x["retirado"] for x in rec.values()), CERO)
+    recuperacion_calif = []
+    for c in riesgo.CALIFICACIONES:
+        if c not in rec:
+            continue
+        x = rec[c]
+        tot = x["reduccion"] + x["retirado"]
+        recuperacion_calif.append({
+            "calificacion": c, "bajas": x["bajas"], "reduccion": x["reduccion"], "salidas": x["salidas"],
+            "retirado": x["retirado"], "total": tot, "pct": _pct(tot, total_rec),
+            "dias_promedio": round(float(x["dias_monto"] / tot)) if tot else 0})
+    tramos_pago = [{"tramo": n, **por_tramo[n], "pct": _pct(por_tramo[n]["recuperado"], total_rec)}
+                   for _, _, n in riesgo.TRAMOS_PAGO if n in por_tramo]
 
     # Acuerdos del periodo por forma (formal / verbal)
     fa = defaultdict(lambda: {"acuerdos": 0, "monto": CERO, "pagado": CERO, "cumplidos": 0, "incumplidos": 0,
@@ -414,7 +442,118 @@ def _riesgo(flt, en_scope, activas, acuerdos):
                        "cumplimiento": _pct(fa[k]["cumplidos"], fa[k]["cumplidos"] + fa[k]["incumplidos"])}
                       for k in FORMALIDADES if k in fa]
     return {"pagos_calificacion": pagos_calif, "pagos_calificacion_total": total,
-            "recuperacion_calificacion": recuperacion_calif, "acuerdos_forma": acuerdos_forma}
+            "recuperacion_calificacion": recuperacion_calif, "recuperacion_calificacion_total": total_rec,
+            "tramos_pago": tramos_pago, "acuerdos_forma": acuerdos_forma,
+            **_migracion(flt, en_scope)}
+
+
+# Fotos de carga que cuentan para el evolutivo (las filas con error o excluidas no son fotos de la operación).
+RESULTADOS_FOTO = ("nuevo", "continua", "reingreso", "cambio_tipo", "retirado")
+NUEVA, SALIO = "Ingresó", "Salió"
+
+
+def _migracion(flt, en_scope):
+    """Transición entre calificaciones en el periodo.
+
+    Para cada operación se compara su calificación al inicio del periodo (la del corte anterior a su primera
+    carga del periodo) con la del último corte del periodo. Si en el último corte salió de la cartera, termina
+    en «Salió». Si llegó por primera vez en el periodo, empieza en «Ingresó».
+    """
+    baja = case((and_(CargaDetalle.resultado == "continua", CargaDetalle.saldo_anterior > CargaDetalle.saldo_total),
+                 CargaDetalle.saldo_anterior - CargaDetalle.saldo_total), else_=0)
+    salida = case((CargaDetalle.resultado == "retirado", CargaDetalle.saldo_anterior), else_=0)
+    por_op = _rango(
+        db.session.query(CargaDetalle.operacion_id.label("op"), func.min(CargaDetalle.id).label("primero"),
+                         func.max(CargaDetalle.id).label("ultimo"),
+                         func.coalesce(func.sum(baja), 0).label("baja"), func.coalesce(func.sum(salida), 0).label("salida"))
+        .join(Carga, CargaDetalle.carga_id == Carga.id)
+        .filter(CargaDetalle.operacion_id.in_(en_scope), CargaDetalle.resultado.in_(RESULTADOS_FOTO)),
+        Carga.fecha, flt).group_by(CargaDetalle.operacion_id).subquery()
+    d1, d2 = aliased(CargaDetalle), aliased(CargaDetalle)
+    filas = db.session.query(
+        por_op.c.baja, por_op.c.salida, d1.resultado, d1.calificacion_anterior, d1.dias_mora_anterior,
+        d1.saldo_anterior, d1.saldo_total, d2.resultado, d2.calificacion, d2.dias_mora, d2.saldo_total, Operacion.producto,
+    ).join(d1, d1.id == por_op.c.primero).join(d2, d2.id == por_op.c.ultimo) \
+        .join(Operacion, Operacion.id == por_op.c.op).all()
+
+    filas_m = list(riesgo.CALIFICACIONES) + [NUEVA]
+    cols_m = list(riesgo.CALIFICACIONES) + [SALIO]
+    celdas = defaultdict(lambda: {"n": 0, "saldo": CERO})
+    cohorte = defaultdict(lambda: {"operaciones": 0, "saldo_inicial": CERO, "recuperado": CERO, "salieron": 0,
+                                   "mejoraron": 0, "se mantuvo": 0, "empeoraron": 0, "saldo_final": CERO})
+    mov = {k: {"operaciones": 0, "saldo": CERO} for k in ("mejoraron", "se mantuvieron", "empeoraron", "salieron", "ingresaron")}
+    for (baja_op, salida_op, r1, c1_ant, m1_ant, s1_ant, s1, r2, c2, m2, s2, producto) in filas:
+        if r1 == "nuevo":
+            ini, saldo_ini = NUEVA, s1 or CERO
+        else:
+            ini, saldo_ini = riesgo.de_corte(c1_ant, m1_ant, producto), s1_ant or CERO
+        fin = SALIO if r2 == "retirado" else riesgo.de_corte(c2, m2, producto)
+        celdas[(ini, fin)]["n"] += 1
+        celdas[(ini, fin)]["saldo"] += saldo_ini
+        x = cohorte[ini]
+        x["operaciones"] += 1
+        x["saldo_inicial"] += saldo_ini
+        x["recuperado"] += (baja_op or 0) + (salida_op or 0)
+        x["saldo_final"] += 0 if fin == SALIO else (s2 or 0)
+        if fin == SALIO:
+            x["salieron"] += 1
+            k = "salieron"
+        elif ini == NUEVA:
+            k = "ingresaron"
+        else:
+            m = riesgo.movimiento(ini, fin)
+            x[{"mejoró": "mejoraron", "empeoró": "empeoraron"}.get(m, "se mantuvo")] += 1
+            k = {"mejoró": "mejoraron", "empeoró": "empeoraron"}.get(m, "se mantuvieron")
+        mov[k]["operaciones"] += 1
+        mov[k]["saldo"] += saldo_ini
+    usadas_f = [f for f in filas_m if any(celdas[(f, c)]["n"] for c in cols_m)]
+    usadas_c = [c for c in cols_m if any(celdas[(f, c)]["n"] for f in filas_m)]
+    matriz = []
+    for f in usadas_f:
+        total_f = sum(celdas[(f, c)]["n"] for c in usadas_c)
+        matriz.append({"desde": f, "total": total_f, "saldo": sum((celdas[(f, c)]["saldo"] for c in usadas_c), CERO),
+                       "celdas": [{"hacia": c, "n": celdas[(f, c)]["n"], "saldo": celdas[(f, c)]["saldo"],
+                                   "pct": _pct(celdas[(f, c)]["n"], total_f), "clase": _clase_celda(f, c)}
+                                  for c in usadas_c]})
+    total_rec = sum((x["recuperado"] for x in cohorte.values()), CERO)
+    migracion_cohorte = [{"calificacion": f, **cohorte[f], "se_mantuvo": cohorte[f]["se mantuvo"],
+                          "pct_recuperado": _pct(cohorte[f]["recuperado"], cohorte[f]["saldo_inicial"]),
+                          "pct_del_total": _pct(cohorte[f]["recuperado"], total_rec)}
+                         for f in usadas_f]
+    total_ops = sum(v["operaciones"] for v in mov.values())
+    resumen = [{"movimiento": k, **v, "pct": _pct(v["operaciones"], total_ops)} for k, v in mov.items() if v["operaciones"]]
+    return {"matriz_transicion": matriz, "matriz_columnas": usadas_c, "migracion_cohorte": migracion_cohorte,
+            "migracion_resumen": resumen, "migracion_operaciones": total_ops}
+
+
+def _clase_celda(desde, hacia):
+    if hacia == SALIO:
+        return "mt-salio"
+    m = riesgo.movimiento(desde, hacia)
+    return {"mejoró": "mt-mejor", "empeoró": "mt-peor", "se mantuvo": "mt-igual"}.get(m, "")
+
+
+def _evolucion_calificacion(cargas, en_scope):
+    """Saldo de la cartera por calificación en cada carga completa (evolutivo de la cartera)."""
+    ids = [c["carga"] for c in cargas]
+    if not ids:
+        return []
+    base = db.session.query(CargaDetalle).filter(CargaDetalle.carga_id.in_(ids), CargaDetalle.operacion_id.in_(en_scope),
+                                                 CargaDetalle.resultado.notin_(["retirado", "error", "excluido"]))
+    suma = defaultdict(lambda: defaultdict(lambda: CERO))
+    for carga_id, calif, saldo in base.filter(CargaDetalle.calificacion.isnot(None)) \
+            .with_entities(CargaDetalle.carga_id, CargaDetalle.calificacion, func.sum(CargaDetalle.saldo_total)) \
+            .group_by(CargaDetalle.carga_id, CargaDetalle.calificacion):
+        suma[carga_id][riesgo.normalizar_calificacion(calif) or "E"] += saldo or 0
+    # Cargas anteriores a este cambio no guardaban la calificación: se calcula con los días de mora.
+    for carga_id, dias, producto, saldo in base.filter(CargaDetalle.calificacion.is_(None)) \
+            .join(Operacion, CargaDetalle.operacion_id == Operacion.id) \
+            .with_entities(CargaDetalle.carga_id, CargaDetalle.dias_mora, Operacion.producto, func.sum(CargaDetalle.saldo_total)) \
+            .group_by(CargaDetalle.carga_id, CargaDetalle.dias_mora, Operacion.producto):
+        suma[carga_id][riesgo.calcular(dias, producto)] += saldo or 0
+    return [{"fecha": c["fecha"], "fecha_txt": f"{c['fecha']:%d/%m/%Y}", "carga": c["carga"], "tipo": c["tipo"] or "",
+             "saldos": {k: suma[c["carga"]].get(k, CERO) for k in riesgo.CALIFICACIONES},
+             "saldos_num": {k: float(suma[c["carga"]].get(k, CERO)) for k in riesgo.CALIFICACIONES}} for c in cargas]
 
 
 # --------------------------------------------------------------------------
@@ -496,10 +635,29 @@ def exportar_tablero():
                                     "% del monto", "Días de mora promedio"],
          [[x["calificacion"], x["riesgo"], x["pagos"], x["socios"], x["monto"], x["pct"], x["dias_promedio"]]
           for x in d["pagos_calificacion"]]),
-        ("Recuperación por calificación", ["Calificación anterior", "Operaciones que bajaron saldo", "Baja de saldo",
-                                           "Operaciones que salieron", "Saldo de las que salieron", "Recuperación"],
-         [[x["calificacion"], x["bajas"], x["reduccion"], x["salidas"], x["retirado"], x["total"]]
-          for x in d["recuperacion_calificacion"]]),
+        ("Recuperación por calificación", ["Calificación en que pagó", "Operaciones que bajaron saldo", "Baja de saldo",
+                                           "Operaciones que salieron", "Saldo de las que salieron", "Recuperación",
+                                           "% del total recuperado", "Días de mora al pagar (promedio ponderado)"],
+         [[x["calificacion"], x["bajas"], x["reduccion"], x["salidas"], x["retirado"], x["total"], x["pct"],
+           x["dias_promedio"]] for x in d["recuperacion_calificacion"]]),
+        ("Días de mora al pagar", ["Días de mora", "Bajas y salidas", "Recuperado", "% del recuperado",
+                                   "Pagos registrados", "Monto de pagos registrados"],
+         [[x["tramo"], x["eventos"], x["recuperado"], x["pct"], x["pagos"], x["pagado"]] for x in d["tramos_pago"]]),
+        ("Migración por calificación", ["Calificación al inicio", "Operaciones", "Saldo al inicio", "Recuperado",
+                                        "% recuperado de esa calificación", "% del total recuperado", "Saldo al final",
+                                        "Salieron", "Mejoraron", "Se mantuvieron", "Empeoraron"],
+         [[x["calificacion"], x["operaciones"], x["saldo_inicial"], x["recuperado"], x["pct_recuperado"],
+           x["pct_del_total"], x["saldo_final"], x["salieron"], x["mejoraron"], x["se_mantuvo"], x["empeoraron"]]
+          for x in d["migracion_cohorte"]]),
+        ("Matriz de transición", ["Al inicio / al final"] + d["matriz_columnas"] + ["Total"],
+         [[f["desde"]] + [x["n"] for x in f["celdas"]] + [f["total"]] for f in d["matriz_transicion"]]),
+        ("Matriz de transición (saldo)", ["Al inicio / al final"] + d["matriz_columnas"] + ["Total"],
+         [[f["desde"]] + [x["saldo"] for x in f["celdas"]] + [f["saldo"]] for f in d["matriz_transicion"]]),
+        ("Movimiento de calificación", ["Movimiento", "Operaciones", "%", "Saldo al inicio"],
+         [[x["movimiento"].capitalize(), x["operaciones"], x["pct"], x["saldo"]] for x in d["migracion_resumen"]]),
+        ("Evolución por calificación", ["Fecha carga", "Carga", "Tipo"] + list(riesgo.CALIFICACIONES),
+         [[x["fecha"], x["carga"], x["tipo"]] + [x["saldos"][c] for c in riesgo.CALIFICACIONES]
+          for x in d["evolucion_calificacion"]]),
         ("Acuerdos por forma", ["Forma", "Acuerdos del periodo", "Monto", "Pagado", "Vigentes", "Cumplidos",
                                 "Incumplidos", "Cumplimiento %"],
          [[x["forma"], x["acuerdos"], x["monto"], x["pagado"], x["vigentes"], x["cumplidos"], x["incumplidos"],
@@ -529,8 +687,9 @@ def _hojas_historico(ops_ids, socio_ids, desde=None, hasta=None):
     docs = rango(Documento.query.filter(Documento.socio_id.in_(socio_ids)), Documento.fecha)
     asig = rango(HistorialAsignacion.query.filter(HistorialAsignacion.operacion_id.in_(ops_ids)),
                  HistorialAsignacion.fecha).order_by(HistorialAsignacion.fecha)
-    cargas = rango(CargaDetalle.query.join(Carga).filter(CargaDetalle.operacion_id.in_(ops_ids)), Carga.fecha) \
-        .order_by(Carga.fecha)
+    cargas = rango(CargaDetalle.query.join(Carga).filter(CargaDetalle.operacion_id.in_(ops_ids),
+                                                        CargaDetalle.resultado.notin_(("error", "excluido"))), Carga.fecha) \
+        .options(joinedload(CargaDetalle.carga), joinedload(CargaDetalle.operacion)).order_by(Carga.fecha, CargaDetalle.id)
     acuerdos = acuerdos.all()
     return [
         ("Socios", ["Cédula", "Nombre", "Celular", "Teléfono", "Email", "Dirección", "Dirección trabajo", "Agencia",
@@ -561,9 +720,11 @@ def _hojas_historico(ops_ids, socio_ids, desde=None, hasta=None):
            c.monto_pagado, c.fecha_pago,
            "Pagada" if c.pagada else ("Vencida" if c.fecha_vencimiento < hoy() else "Pendiente")]
           for a in acuerdos for c in a.cuotas]),
-        ("Pagos", ["Fecha", "Cédula", "Operación", "Monto", "Origen", "Referencia", "Registrado por"],
+        ("Pagos", ["Fecha", "Cédula", "Operación", "Monto", "Origen", "Referencia", "Registrado por",
+                   "Calificación al pagar", "Días de mora al pagar"],
          [[p.fecha, p.operacion.socio.cedula, p.operacion.numero, p.monto,
-           "Core" if p.origen == "core" else "Manual", p.referencia, p.usuario.nombre if p.usuario else ""]
+           "Core" if p.origen == "core" else "Manual", p.referencia, p.usuario.nombre if p.usuario else "",
+           p.calificacion, p.dias_mora]
           for p in pagos]),
         ("Documentos", ["Fecha", "Cédula", "Operación", "Tipo", "Archivo", "Descripción", "Cargado por"],
          [[d.fecha, d_socio.cedula, d.operacion.numero if d.operacion else "", d.tipo, d.nombre_original,
@@ -573,10 +734,18 @@ def _hojas_historico(ops_ids, socio_ids, desde=None, hasta=None):
          [[h.fecha, h.operacion.numero if h.operacion else "", h.anterior.nombre if h.anterior else "",
            h.nuevo.nombre if h.nuevo else "", h.motivo, h.realizado_por.nombre if h.realizado_por else "Sistema"]
           for h in asig]),
-        ("Saldos por carga", ["Fecha carga", "Carga", "Operación", "Cédula", "Resultado", "Saldo anterior",
-                              "Saldo", "Mora anterior", "Mora"],
+        ("Saldos y calificación por carga", ["Fecha carga", "Carga", "Operación", "Cédula", "Resultado",
+                                             "Saldo anterior", "Saldo", "Baja de saldo", "Mora anterior", "Mora",
+                                             "Calificación anterior", "Calificación", "Movimiento"],
          [[d.carga.fecha, d.carga_id, d.numero_operacion, d.cedula, d.resultado, d.saldo_anterior, d.saldo_total,
-           d.dias_mora_anterior, d.dias_mora] for d in cargas]),
+           (d.saldo_anterior - d.saldo_total) if d.saldo_anterior is not None and d.saldo_total is not None
+           and d.resultado in ("continua", "retirado") and d.saldo_anterior > d.saldo_total else 0,
+           d.dias_mora_anterior, d.dias_mora, ca, cn, (riesgo.movimiento(ca, cn) or "") if d.resultado != "retirado" else "salió"]
+          for d in cargas
+          for prod in [d.operacion.producto if d.operacion else None]
+          for ca in [riesgo.de_corte(d.calificacion_anterior, d.dias_mora_anterior, prod)
+                     if d.dias_mora_anterior is not None or d.calificacion_anterior else ""]
+          for cn in [riesgo.de_corte(d.calificacion, d.dias_mora, prod)]]),
     ]
 
 

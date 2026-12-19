@@ -266,6 +266,10 @@ class CargaDetalle(db.Model):
     saldo_anterior = db.Column(db.Numeric(14, 2))
     dias_mora = db.Column(db.Integer)
     dias_mora_anterior = db.Column(db.Integer)
+    # Calificación de riesgo en este corte y en el corte anterior (del core o calculada): son la base del
+    # evolutivo de cada socio y de la matriz de transición entre calificaciones.
+    calificacion = db.Column(db.String(3))
+    calificacion_anterior = db.Column(db.String(3))
 
     carga = db.relationship("Carga", back_populates="detalles")
     operacion = db.relationship("Operacion")
@@ -911,20 +915,39 @@ class Plazo(db.Model):
     __tablename__ = "plazos"
     id = db.Column(db.Integer, primary_key=True)
     operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False, index=True)
-    tipo = db.Column(db.String(20), default="termino")  # audiencia | termino | diligencia
-    descripcion = db.Column(db.String(200), nullable=False)
+    tipo = db.Column(db.String(20), default="termino")  # escrito | audiencia | termino | diligencia
+    descripcion = db.Column(db.String(200), nullable=False)  # qué escrito o de qué es la audiencia
+    detalle = db.Column(db.Text)  # contenido del escrito o puntos de la audiencia
     fecha_inicio = db.Column(db.Date)  # notificación desde la que corre el término
     dias = db.Column(db.Integer)  # días del término
     habiles = db.Column(db.Boolean, default=True)
     vence = db.Column(db.DateTime, nullable=False, index=True)  # fecha y hora de la audiencia o vencimiento
     lugar = db.Column(db.String(200))
+    dias_aviso = db.Column(db.Integer, default=3)  # desde cuántos días antes se avisa (diario hasta revisarlo)
+    # Revisión: cumplido = cerrado (sí o no se cumplió); resultado dice cuál. Nada se borra: reabrir queda en bitácora.
     cumplido = db.Column(db.Boolean, default=False, index=True)
+    resultado = db.Column(db.String(15), index=True)  # cumplido | incumplido (None = pendiente)
     fecha_cumplido = db.Column(db.DateTime)
+    observacion_cierre = db.Column(db.String(400))
+    cerrado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     creado = db.Column(db.DateTime, default=ahora)
 
     operacion = db.relationship("Operacion")
-    usuario = db.relationship("User")
+    usuario = db.relationship("User", foreign_keys=[usuario_id])
+    cerrado_por = db.relationship("User", foreign_keys=[cerrado_por_id])
+
+    @property
+    def estado(self):
+        """pendiente | vencido (sin revisar) | cumplido | incumplido"""
+        if self.cumplido:
+            return self.resultado or "cumplido"
+        return "vencido" if self.vence < ahora() else "pendiente"
+
+    @property
+    def titulo(self):
+        prefijo = {"escrito": "Ingresar escrito", "audiencia": "Audiencia", "diligencia": "Diligencia"}.get(self.tipo)
+        return f"{prefijo}: {self.descripcion}" if prefijo else self.descripcion
 
 
 # Tipos de gasto judicial para los indicadores y tableros (clave → nombre que se muestra).

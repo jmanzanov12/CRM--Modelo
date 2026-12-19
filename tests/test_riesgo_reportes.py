@@ -100,3 +100,73 @@ def test_tablero_casos_y_riesgo(app):
     assert formas == {"Formal": 1, "Verbal": 1}
     for hoja in ("Agencia", "Producto", "Responsable", "Situación (juicio y acuerdo)", "Tipo de proceso"):
         assert hoja[:31] in wb.sheetnames
+
+
+def _carga(c, filas):
+    archivo = excel(filas, encabezado=("Cédula", "Nombre", "Número de operación", "Agencia", "Saldo total",
+                                       "Saldo vencido", "Días mora", "Cuotas vencidas", "Producto", "Calificación"))
+    r = c.post("/cargas", data={"tipo_cartera": "extrajudicial", "modo": "completa",
+                                "archivo": (archivo, "cartera.xlsx")}, content_type="multipart/form-data",
+               follow_redirects=True)
+    assert "Carga aplicada" in r.get_data(as_text=True)
+
+
+def test_evolucion_y_transicion_de_calificacion(app):
+    """Transición entre cortes, cuánto se recuperó de cada calificación y evolutivo del socio con días de mora."""
+    from datetime import timedelta
+
+    from crm.models import Carga, CargaDetalle, Socio, db
+    from crm.utils import ahora
+    c = app.test_client()
+    login(c, "admin")
+    # Corte 1 (hace 45 días, antes del periodo del tablero)
+    _carga(c, [
+        ("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1500, 300, 40, 2, "Consumo", ""),      # B1
+        ("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 100, 10, 1, "Consumo", ""),         # A2
+        ("0403333333", "RUIZ LUIS", "OP3", "Norte", 600, 600, 100, 4, "Consumo", ""),        # D
+    ])
+    with app.app_context():
+        primera = Carga.query.one()
+        primera.fecha = ahora() - timedelta(days=45)
+        d = CargaDetalle.query.filter_by(numero_operacion="OP1").one()
+        assert d.calificacion == "B1" and d.calificacion_anterior is None
+        db.session.commit()
+    # Corte 2: OP1 paga y mejora a A2, OP2 empeora a B2, OP3 sale (canceló), OP4 ingresa.
+    _carga(c, [
+        ("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1000, 0, 10, 0, "Consumo", ""),
+        ("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 300, 50, 2, "Consumo", ""),
+        ("0404444444", "MORA EVA", "OP4", "Matriz", 300, 0, 0, 0, "Consumo", "A1"),
+    ])
+    with app.app_context():
+        d = CargaDetalle.query.join(Carga).filter(CargaDetalle.numero_operacion == "OP1").order_by(Carga.fecha.desc()).first()
+        assert (d.calificacion_anterior, d.calificacion) == ("B1", "A2")
+        socio1 = Socio.query.filter_by(cedula="0401234567").one().id
+
+    html = c.get("/tablero?seccion=riesgo").get_data(as_text=True)
+    for texto in ("Matriz de transición", "¿Cuánto de la cartera de cada calificación se recuperó?",
+                  "¿Con cuántos días de mora pagan?", "Evolución de la cartera por calificación", "mt-mejor", "mt-peor"):
+        assert texto in html, texto
+
+    wb = load_workbook(BytesIO(c.get("/tablero/exportar").data))
+    matriz = {f[0]: f[1:] for f in wb["Matriz de transición"].iter_rows(values_only=True)}
+    cols = list(matriz.pop("Al inicio / al final"))
+    celda = lambda fila, col: matriz[fila][cols.index(col)]  # noqa: E731
+    assert celda("B1", "A2") == 1 and celda("A2", "B2") == 1 and celda("D", "Salió") == 1 and celda("Ingresó", "A1") == 1
+    mov = {f[0]: f[1] for f in wb["Movimiento de calificación"].iter_rows(min_row=2, values_only=True)}
+    assert mov == {"Mejoraron": 1, "Empeoraron": 1, "Salieron": 1, "Ingresaron": 1}
+    coh = {f[0]: f for f in wb["Migración por calificación"].iter_rows(min_row=2, values_only=True)}
+    assert float(coh["B1"][2]) == 1500 and float(coh["B1"][3]) == 500 and coh["B1"][4] == 33.3  # 500 de 1.500
+    assert float(coh["D"][3]) == 600 and coh["D"][4] == 100.0 and coh["D"][7] == 1
+    rec = {f[0]: f for f in wb["Recuperación por calificación"].iter_rows(min_row=2, values_only=True)}
+    assert float(rec["B1"][5]) == 500 and rec["B1"][7] == 40 and float(rec["D"][5]) == 600 and rec["D"][7] == 100
+    tramos = {f[0]: float(f[2]) for f in wb["Días de mora al pagar"].iter_rows(min_row=2, values_only=True)}
+    assert tramos == {"31 a 60": 500, "91 a 180": 600}
+    evol = list(wb["Evolución por calificación"].iter_rows(min_row=2, values_only=True))
+    assert len(evol) == 2
+
+    ficha = c.get(f"/socio/{socio1}").get_data(as_text=True)
+    for texto in ("Evolución de la calificación de riesgo", "Pagó en:", "Bajó el saldo entre cargas", "Peor:"):
+        assert texto in ficha, texto
+    hist = load_workbook(BytesIO(c.get(f"/socio/{socio1}/exportar").data))
+    filas = list(hist["Saldos y calificación por carga"].iter_rows(min_row=2, values_only=True))
+    assert [f[10:13] for f in filas] == [(None, "B1", None), ("B1", "A2", "mejoró")]
