@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Gestión automática{% endblock %}
+{% block contenido %}
+{% set es_admin = current_user.rol == 'admin' %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-robot"></i> Gestión automática diaria</h1>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-outline-secondary" href="{{ url_for('notificaciones.historial', tipo='gestion') }}"><i class="bi bi-list-ul"></i> Historial de avisos</a>
+    <a class="btn btn-outline-success" href="{{ url_for('gestion_automatica.pantalla', fecha=fecha.isoformat(), exportar=1) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
+  </div>
+</div>
+<p class="text-muted">Si el responsable (asesor, abogado, oficial o gestor) <strong>no registró ninguna gestión</strong> con un socio en mora hasta la <strong>hora límite</strong>, el CRM le hace hasta <strong>{{ c.gauto_cantidad }} gestiones</strong> ese día por canales sorteados al azar (correo, llamada con bot, SMS o WhatsApp), a horas también al azar dentro del horario permitido.
+  Respeta la norma de contacto: solo días hábiles de {{ inicio.strftime('%H:%M') }} a {{ fin.strftime('%H:%M') }}, una gestión diaria por medio (WhatsApp y SMS son el mismo medio), solo al titular y por los medios que él entregó. Si el asesor gestiona antes, las pendientes se cancelan solas. Todo queda en el historial del socio.</p>
+{% if c.notif_simulacion == '1' %}<div class="alert alert-info py-2"><i class="bi bi-info-circle"></i> <strong>Modo simulación activo</strong> (en <a href="{{ url_for('notificaciones.configurar') if es_admin else '#' }}">Avisos al socio</a>): no se envía nada real, pero todo se registra como «simulado» para probar.</div>{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body"><div class="small text-muted">Socios programados</div><div class="fs-4 fw-semibold">{{ total_socios }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body"><div class="small text-muted">Realizadas</div><div class="fs-4 fw-semibold">{{ por_estado.get('hecha', 0) }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body"><div class="small text-muted">Por salir</div><div class="fs-4 fw-semibold">{{ por_estado.get('pendiente', 0) }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body"><div class="small text-muted" title="El asesor registró una gestión antes de que saliera la automática">Canceladas (gestionó el asesor)</div><div class="fs-4 fw-semibold">{{ por_estado.get('cancelada', 0) }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body"><div class="small text-muted" title="Sin datos de contacto, sin proveedor o fuera de la norma">No se pudieron</div><div class="fs-4 fw-semibold">{{ por_estado.get('omitida', 0) + por_estado.get('error', 0) }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body"><div class="small text-muted">Por canal</div><div class="small">{% for k, v in CANALES.items() %}{{ v }}: <strong>{{ por_canal.get(k, 0) }}</strong><br>{% endfor %}</div></div></div></div>
+</div>
+
+<div class="row g-3">
+<div class="col-lg-5">
+<form method="post" class="card">{{ csrf() }}
+  <div class="card-header d-flex justify-content-between align-items-center"><span>Configuración</span>
+    <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="gauto_activa" value="1" id="gaAct" {{ 'checked' if c.gauto_activa == '1' }} {{ 'disabled' if not es_admin }}><label class="form-check-label" for="gaAct">Activa</label></div></div>
+  <div class="card-body">
+    <div class="row g-2 mb-2">
+      <div class="col-4"><label class="form-label small mb-1">Hora límite del asesor</label><input type="time" name="gauto_hora_limite" class="form-control" value="{{ c.gauto_hora_limite }}"></div>
+      <div class="col-4"><label class="form-label small mb-1">Última hora de envío</label><input type="time" name="gauto_hora_fin" class="form-control" value="{{ c.gauto_hora_fin }}"></div>
+      <div class="col-4"><label class="form-label small mb-1">Gestiones por socio al día</label><input type="number" min="1" max="4" name="gauto_cantidad" class="form-control" value="{{ c.gauto_cantidad }}"></div>
+    </div>
+    <div class="mb-2"><label class="form-label small mb-1">Canales para sortear</label><div class="d-flex flex-wrap gap-3">{% for k, v in CANALES.items() %}
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="gauto_canales" value="{{ k }}" id="ga{{ k }}" {{ 'checked' if k in c.gauto_canales.split(',') }}><label class="form-check-label" for="ga{{ k }}">{{ v }}</label></div>{% endfor %}</div>
+      <div class="form-text">Con la norma de una gestión diaria por medio, 3 gestiones salen por correo, llamada y mensaje (WhatsApp o SMS, al azar).</div></div>
+    <div class="row g-2 mb-2">
+      <div class="col-6"><label class="form-label small mb-1">Cartera</label><select name="gauto_cartera" class="form-select">{% for k, v in CARTERAS.items() %}<option value="{{ k }}" {{ 'selected' if c.gauto_cartera == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-3"><label class="form-label small mb-1">Mora desde (días)</label><input type="number" min="0" name="gauto_mora_desde" class="form-control" value="{{ c.gauto_mora_desde }}"></div>
+      <div class="col-3"><label class="form-label small mb-1">Máx. socios/día</label><input type="number" min="1" name="gauto_maximo_socios" class="form-control" value="{{ c.gauto_maximo_socios }}"></div>
+    </div>
+    <div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="gauto_con_acuerdo" value="1" id="gaAc" {{ 'checked' if c.gauto_con_acuerdo == '1' }}><label class="form-check-label" for="gaAc">Incluir socios con acuerdo de pago vigente</label></div>
+    <div class="mb-2"><label class="form-label small mb-1">Asunto del correo</label><input name="notif_gestion_asunto" class="form-control" value="{{ c.notif_gestion_asunto }}"></div>
+    <div class="mb-2"><label class="form-label small mb-1">Mensaje (correo, SMS y WhatsApp)</label><textarea name="notif_gestion_texto" rows="4" class="form-control">{{ c.notif_gestion_texto }}</textarea></div>
+    <div class="mb-2"><label class="form-label small mb-1"><i class="bi bi-telephone-outbound"></i> Guion de la llamada (lo lee el bot)</label><textarea name="notif_gestion_guion" rows="5" class="form-control">{{ c.notif_gestion_guion }}</textarea>
+      <div class="form-text">Campos: <code>{{ '{{nombre}}' }}</code> <code>{{ '{{operacion}}' }}</code> <code>{{ '{{dias_mora}}' }}</code> <code>{{ '{{valor_vencido}}' }}</code> <code>{{ '{{saldo_total}}' }}</code> <code>{{ '{{valor_cuota}}' }}</code> <code>{{ '{{institucion}}' }}</code> <code>{{ '{{institucion_telefono}}' }}</code> <code>{{ '{{responsable}}' }}</code>. Escriba los números como se dicen; el bot los lee en voz alta.</div></div>
+    <div class="small text-muted">Proveedores de llamada, SMS y WhatsApp: en <a href="{{ url_for('notificaciones.configurar') if es_admin else '#' }}">Avisos al socio</a>.</div>
+  </div>
+  {% if es_admin %}<div class="card-footer"><button class="btn btn-primary" name="accion" value="guardar"><i class="bi bi-save"></i> Guardar</button></div>{% endif %}
+</form>
+{% if por_responsable %}
+<div class="card mt-3"><div class="card-header">Socios sin gestión del asesor (por responsable)</div><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Responsable</th><th class="text-end">Socios</th></tr></thead>
+  <tbody>{% for nombre, n in por_responsable %}<tr><td>{{ nombre }}</td><td class="text-end">{{ n }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% endif %}
+</div>
+
+<div class="col-lg-7">
+<div class="card"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <form class="d-flex gap-2 align-items-center" method="get"><span>Gestiones del</span><input type="date" name="fecha" value="{{ fecha.isoformat() }}" class="form-control form-control-sm" style="width:auto" onchange="this.form.submit()"></form>
+  {% if es_admin and es_hoy %}<form method="post" class="d-flex gap-2 flex-wrap">{{ csrf() }}
+    <button class="btn btn-sm btn-outline-primary" name="accion" value="planificar" title="Programa ya a los socios que hoy no tienen gestión del asesor"><i class="bi bi-calendar-plus"></i> Programar ahora{% if candidatos_ahora is not none %} ({{ candidatos_ahora }}){% endif %}</button>
+    <button class="btn btn-sm btn-outline-primary" name="accion" value="enviar_todo" data-confirmar="¿Enviar ya todas las gestiones automáticas de hoy, sin esperar su hora? Igual respetan la norma de contacto."><i class="bi bi-send"></i> Enviar ya las de hoy</button></form>{% endif %}
+</div>
+  {% if not hoy_habil %}<div class="alert alert-warning m-2 py-2 small"><i class="bi bi-calendar-x"></i> Este día no es hábil para gestiones de cobranza (fin de semana o feriado): no se programan gestiones automáticas.</div>{% endif %}
+  <div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Hora</th><th>Socio</th><th>N.º</th><th>Canal</th><th>Estado</th><th>Detalle</th></tr></thead>
+  <tbody>{% for p in filas %}<tr>
+    <td class="small">{{ p.programada.strftime('%H:%M') }}</td>
+    <td><a href="{{ url_for('main.ficha', socio_id=p.socio_id) }}">{{ p.socio.nombre }}</a><div class="small text-muted">{{ p.operacion.numero }}{% if p.operacion.asignado_a %} · {{ p.operacion.asignado_a.nombre }}{% endif %}</div></td>
+    <td>{{ p.orden }}</td>
+    <td class="small">{{ CANALES.get(p.canal_usado or p.canal) }}{% if p.canal_usado and p.canal_usado != p.canal %} <span class="text-muted">(sorteado: {{ CANALES.get(p.canal) }})</span>{% endif %}{% if p.destino %}<div class="text-muted">{{ p.destino }}</div>{% endif %}</td>
+    <td><span class="badge text-bg-{{ {'hecha': 'success', 'pendiente': 'primary', 'cancelada': 'secondary', 'error': 'danger'}.get(p.estado, 'warning') }}">{{ ESTADOS.get(p.estado, p.estado) }}</span></td>
+    <td class="small">{{ p.detalle or '' }}</td></tr>
+  {% else %}<tr><td colspan="6" class="text-center text-muted py-3">No hay gestiones automáticas para este día.</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+</div>
+{% endblock %}

@@ -12,11 +12,17 @@ el historial del socio como gestión (sale en el informe para la SEPS) y no se r
 Proveedores de SMS y WhatsApp: Twilio, WhatsApp Cloud API de Meta o cualquier proveedor con una
 dirección web (webhook) que reciba el teléfono y el mensaje. Se configuran en pantalla; para cambiar
 de proveedor no hay que tocar el código.
+
+Llamadas con bot: el CRM llama al socio y una voz lee un guion preestablecido (con sus datos: nombre,
+operación, días de mora, valor vencido…). Proveedor Twilio (voz) o cualquier central/IVR con dirección web.
+
+Modo simulación: para probar sin proveedor; no envía nada pero registra todo como «simulado».
 """
 import base64
 import json
 import re
 import urllib.error
+from xml.sax.saxutils import escape as escapar_xml
 import urllib.parse
 import urllib.request
 from datetime import timedelta
@@ -32,17 +38,21 @@ from .utils import ahora, auditar, hoy
 
 bp = Blueprint("notificaciones", __name__)
 
-CANALES = {"correo": "Correo", "whatsapp": "WhatsApp", "sms": "SMS"}
-MEDIO_DEL_CANAL = {"correo": "correo", "whatsapp": "mensaje", "sms": "mensaje"}
+CANALES = {"correo": "Correo", "whatsapp": "WhatsApp", "sms": "SMS", "llamada": "Llamada (bot)"}
+MEDIO_DEL_CANAL = {"correo": "correo", "whatsapp": "mensaje", "sms": "mensaje", "llamada": "llamada"}
 TIPOS = {"preventiva": "Recordatorio de pago (cartera preventiva)", "temprana": "Aviso de mora (cartera temprana)"}
 PROVEEDORES = {
     "ninguno": "Sin proveedor (desactivado)",
     "twilio": "Twilio",
     "meta": "WhatsApp Cloud API (Meta)",
     "webhook": "Otro proveedor (dirección web / webhook)",
+    "simulacion": "Simulación (prueba: no envía nada)",
 }
+TIPOS_GESTION = {**TIPOS, "gestion": "Gestión automática diaria"}
 VERSION_META = "v26.0"
-SECRETOS = {"notif_twilio_token", "notif_meta_token", "notif_webhook_sms_auth", "notif_webhook_whatsapp_auth"}
+SECRETOS = {"notif_twilio_token", "notif_meta_token", "notif_webhook_sms_auth", "notif_webhook_whatsapp_auth",
+            "notif_webhook_llamada_auth"}
+CASILLAS = {"notif_simulacion"}
 
 POR_DEFECTO = {
     "notif_preventiva_activa": "0",
@@ -63,6 +73,24 @@ POR_DEFECTO = {
         "Estimado(a) {{nombre}}: su crédito {{operacion}} registra {{dias_mora}} días de atraso, con un valor "
         "vencido de {{valor_vencido}}. Le invitamos a ponerse al día para evitar recargos. Si necesita ayuda, "
         "comuníquese al {{institucion_telefono}}. {{institucion}}. Si ya pagó, por favor no considere este mensaje."),
+    "notif_preventiva_guion": (
+        "Buenos días. Le saluda el asistente virtual de {{institucion}}. Este mensaje es para {{nombre}}. "
+        "Le recordamos que la cuota de su crédito, por {{valor_cuota}}, vence el {{fecha_proximo_pago}}. "
+        "Pagar a tiempo mantiene su buen historial. Si ya pagó, por favor no considere esta llamada. Gracias."),
+    "notif_temprana_guion": (
+        "Buenos días. Le saluda el asistente virtual de {{institucion}}. Este mensaje es para {{nombre}}. "
+        "Su crédito registra {{dias_mora}} días de atraso, con un valor vencido de {{valor_vencido}}. "
+        "Le invitamos a ponerse al día. Para un acuerdo de pago comuníquese al {{institucion_telefono}}. "
+        "Si ya pagó, por favor no considere esta llamada. Gracias."),
+    "notif_simulacion": "0",
+    "notif_llamada_proveedor": "ninguno",
+    "notif_twilio_voz_desde": "",
+    "notif_llamada_voz": "Polly.Mia",
+    "notif_llamada_idioma": "es-MX",
+    "notif_llamada_repetir": "2",
+    "notif_webhook_llamada_url": "",
+    "notif_webhook_llamada_auth": "",
+    "notif_webhook_llamada_cuerpo": '{"to": "{{telefono}}", "script": "{{mensaje}}"}',
     "notif_sms_proveedor": "ninguno",
     "notif_whatsapp_proveedor": "ninguno",
     "notif_twilio_sid": "",
@@ -75,6 +103,7 @@ POR_DEFECTO = {
     "notif_meta_idioma": "es",
     "notif_meta_plantilla_preventiva": "",
     "notif_meta_plantilla_temprana": "",
+    "notif_meta_plantilla_gestion": "",
     "notif_webhook_sms_url": "",
     "notif_webhook_sms_auth": "",
     "notif_webhook_sms_cuerpo": '{"to": "{{telefono}}", "message": "{{mensaje}}"}',
@@ -98,9 +127,9 @@ def _canales(texto):
 
 
 def telefono_e164(celular):
-    """0991234567 → +593991234567 (Ecuador). Devuelve None si no parece un celular."""
+    """0991234567 → +593991234567 y 022345678 → +59322345678 (Ecuador). None si no parece un teléfono."""
     num = "".join(ch for ch in (celular or "") if ch.isdigit())
-    if num.startswith("0") and len(num) == 10:
+    if num.startswith("0") and len(num) in (9, 10):
         num = "593" + num[1:]
     return "+" + num if len(num) >= 11 else None
 
@@ -114,6 +143,16 @@ def componer(op, tipo, c=None):
     c = c or config()
     datos = {k: ("" if v is None else str(v)) for k, v in datos_del_caso(op).items() if not k.startswith("_")}
     return _reemplazar(c[f"notif_{tipo}_asunto"], datos), _reemplazar(c[f"notif_{tipo}_texto"], datos), datos
+
+
+def guion(op, tipo, c=None, datos=None):
+    """Texto que lee el bot en la llamada."""
+    from .documentos import _reemplazar
+
+    c = c or config()
+    if datos is None:
+        datos = componer(op, tipo, c)[2]
+    return _reemplazar(c.get(f"notif_{tipo}_guion") or "", datos)
 
 
 # --------------------------------------------------------------------------
@@ -174,6 +213,25 @@ def _twilio(c, canal, telefono, mensaje):
     return _http(url, {"To": para, "From": desde, "Body": mensaje}, {}, formato="form", usuario_clave=f"{sid}:{token}")
 
 
+def _twilio_llamada(c, telefono, texto):
+    sid, token = c["notif_twilio_sid"], c["notif_twilio_token"]
+    desde = c["notif_twilio_voz_desde"] or c["notif_twilio_sms_desde"]
+    if not (sid and token and desde):
+        raise ErrorEnvio("Complete la cuenta, el token y el número de Twilio habilitado para voz.")
+    voz = (c.get("notif_llamada_voz") or "").strip()
+    idioma = (c.get("notif_llamada_idioma") or "es-MX").strip()
+    atributos = f' language="{escapar_xml(idioma)}"' + (f' voice="{escapar_xml(voz)}"' if voz else "")
+    try:
+        repetir = min(3, max(1, int(c.get("notif_llamada_repetir") or 1)))
+    except ValueError:
+        repetir = 1
+    decir = f"<Say{atributos}>{escapar_xml(texto)}</Say>"
+    twiml = '<Response><Pause length="1"/>' + '<Pause length="2"/>'.join([decir] * repetir) + "</Response>"
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Calls.json"
+    return _http(url, {"To": telefono, "From": desde, "Twiml": twiml}, {}, formato="form",
+                 usuario_clave=f"{sid}:{token}")
+
+
 def _meta(c, tipo, telefono, datos):
     token, telefono_id = c["notif_meta_token"], c["notif_meta_telefono_id"]
     plantilla = c.get(f"notif_meta_plantilla_{tipo}")
@@ -181,10 +239,10 @@ def _meta(c, tipo, telefono, datos):
         raise ErrorEnvio("Complete el token, el identificador del número y el nombre de la plantilla aprobada en Meta.")
     # Meta exige plantillas aprobadas para escribir primero al socio. Variables en este orden:
     # preventiva {{1}} nombre, {{2}} operación, {{3}} valor de la cuota, {{4}} fecha de pago;
-    # temprana   {{1}} nombre, {{2}} operación, {{3}} días de mora, {{4}} valor vencido.
-    valores = ([datos["nombre"], datos["operacion"], datos["valor_cuota"], datos["fecha_proximo_pago"]]
+    # temprana y gestión automática {{1}} nombre, {{2}} operación, {{3}} días de mora, {{4}} valor vencido.
+    valores = ([datos.get("nombre"), datos.get("operacion"), datos.get("valor_cuota"), datos.get("fecha_proximo_pago")]
                if tipo == "preventiva" else
-               [datos["nombre"], datos["operacion"], datos["dias_mora"], datos["valor_vencido"]])
+               [datos.get("nombre"), datos.get("operacion"), datos.get("dias_mora"), datos.get("valor_vencido")])
     cuerpo = {
         "messaging_product": "whatsapp", "recipient_type": "individual", "to": telefono.lstrip("+"),
         "type": "template",
@@ -197,21 +255,32 @@ def _meta(c, tipo, telefono, datos):
                  {"Authorization": f"Bearer {token}"})
 
 
+def simulando(c=None):
+    c = c or config()
+    return c.get("notif_simulacion") == "1"
+
+
 def enviar_mensaje(canal, telefono, mensaje, tipo="preventiva", datos=None, c=None):
-    """Envía un SMS o WhatsApp. Devuelve (estado, detalle)."""
+    """Envía un SMS, un WhatsApp o hace una llamada con el bot. Devuelve (estado, detalle)."""
     c = c or config()
     proveedor = c[f"notif_{canal}_proveedor"]
-    if proveedor == "ninguno" or proveedor not in PROVEEDORES or (canal == "sms" and proveedor == "meta"):
+    if simulando(c) or proveedor == "simulacion":
+        current_app.extensions.setdefault("mensajes_enviados", []).append(
+            {"canal": canal, "telefono": telefono, "mensaje": mensaje, "proveedor": "simulacion"})
+        return "simulado", "Modo simulación: no se envió."
+    if proveedor == "ninguno" or proveedor not in PROVEEDORES or (canal != "whatsapp" and proveedor == "meta"):
         return "omitido", f"No hay proveedor de {CANALES[canal]} configurado."
     if current_app.config.get("MAIL_SUPPRESS_SEND") or current_app.config.get("CRM_SIN_MENSAJES"):
         current_app.extensions.setdefault("mensajes_enviados", []).append(
             {"canal": canal, "telefono": telefono, "mensaje": mensaje, "proveedor": proveedor})
         return "simulado", f"Modo de prueba ({PROVEEDORES[proveedor]}): no se envió."
     try:
-        if proveedor == "twilio":
+        if proveedor == "twilio" and canal == "llamada":
+            _, respuesta = _twilio_llamada(c, telefono, mensaje)
+        elif proveedor == "twilio":
             _, respuesta = _twilio(c, canal, telefono, mensaje)
         elif proveedor == "meta":
-            _, respuesta = _meta(c, tipo if tipo in TIPOS else "preventiva", telefono, datos or {})
+            _, respuesta = _meta(c, tipo if tipo in TIPOS_GESTION else "preventiva", telefono, datos or {})
         else:
             _, respuesta = _webhook(c, canal, telefono, mensaje)
         return "enviado", respuesta[:300]
@@ -222,20 +291,85 @@ def enviar_mensaje(canal, telefono, mensaje, tipo="preventiva", datos=None, c=No
 # --------------------------------------------------------------------------
 # Notificar a un socio
 # --------------------------------------------------------------------------
+NOMBRE_GESTION = {"preventiva": "Recordatorio de pago", "temprana": "Aviso de mora", "gestion": "Gestión automática"}
+
+
+def destino_para(socio, canal):
+    """Correo o teléfono (+593…) del titular para el canal: el principal de la ficha y, si no sirve, otro de
+    los registrados y entregados para avisos. None si no hay ninguno válido."""
+    from .contactos import para_avisos
+
+    if canal == "correo":
+        return next((v for _, v in para_avisos(socio, ["correo"])), None)
+    tipos = ["celular", "telefono"] if canal == "llamada" else ["celular"]
+    for _, valor in para_avisos(socio, tipos):
+        numero = telefono_e164(valor)
+        if numero and (canal == "llamada" or numero.startswith("+5939") or not numero.startswith("+593")):
+            return numero
+    return None
+
+
+def intentar(op, tipo, canal, c, momento, usuario=None, clave=None, compuesto=None, observacion_extra=""):
+    """Un contacto por un canal: revisa datos, norma y proveedor, lo envía y, si salió, lo registra como
+    gestión en el historial del socio. Devuelve la Notificacion (estado enviado|simulado|error|omitido)."""
+    from .correo import enviar
+    from .documentos import texto_a_html
+    from .servicios import registrar_gestion
+
+    socio = op.socio
+    asunto, texto, datos = compuesto or componer(op, tipo, c)
+    if canal == "llamada":
+        mensaje = guion(op, tipo, c, datos) or texto
+    else:
+        mensaje = texto if canal != "correo" else f"{asunto}\n\n{texto}"
+    n = Notificacion(operacion_id=op.id, socio_id=socio.id, usuario_id=usuario.id if usuario else None,
+                     tipo=tipo, canal=canal, mensaje=mensaje, clave=clave, fecha=momento)
+    db.session.add(n)
+    medio = MEDIO_DEL_CANAL[canal]
+    n.destino = destino_para(socio, canal)
+    if not n.destino:
+        n.estado, n.detalle = "omitido", ("El socio no tiene correo." if canal == "correo"
+                                          else "El socio no tiene un teléfono válido." if canal == "llamada"
+                                          else "El socio no tiene un celular válido.")
+        return n
+    problemas = verificar_contacto(socio, medio, momento, "titular")
+    if problemas:
+        n.estado, n.detalle = "omitido", ("Norma de contacto: " + " ".join(problemas))[:500]
+        return n
+    if canal == "correo" and simulando(c):
+        n.estado, n.detalle = "simulado", "Modo simulación: no se envió."
+    elif canal == "correo":
+        reg = enviar(n.destino, asunto, texto_a_html(texto), f"aviso_{tipo}", clave=clave, usuario=usuario)
+        reg.socio_id = socio.id
+        n.estado = {"enviado": "enviado"}.get(reg.estado, "error" if reg.estado == "error" else "omitido")
+        n.detalle = reg.detalle
+    else:
+        n.estado, n.detalle = enviar_mensaje(canal, n.destino, mensaje, tipo, datos, c)
+    if n.estado in ("enviado", "simulado"):
+        responsable = usuario or op.asignado_a or User.query.filter_by(rol="admin", activo=True).first()
+        if responsable:
+            if canal == "llamada":
+                resultado = "Llamada del bot realizada" if n.estado == "enviado" else "Llamada simulada (prueba)"
+            else:
+                resultado = "Notificación enviada" if n.estado == "enviado" else "Notificación simulada (prueba)"
+            registrar_gestion(
+                op, responsable, categoria="prejudicial", tipo=f"{NOMBRE_GESTION.get(tipo, 'Aviso')} por {CANALES[canal]}",
+                resultado=resultado, contacto=n.destino,
+                observacion=((("Enviado automáticamente por el CRM. " if not usuario else "") + observacion_extra
+                              + ("Guion leído: " if canal == "llamada" else "") + n.mensaje)[:4000]),
+                medio=medio, interlocutor="titular", fecha_contacto=momento, origen="automatico")
+    return n
+
+
 def notificar(op, tipo, canales, usuario=None, clave=None, c=None, momento=None):
     """Envía el aviso `tipo` de la operación por los canales indicados. Devuelve las Notificacion creadas.
 
     WhatsApp y SMS cuentan como el mismo medio ("mensaje") para la norma: si se envía por WhatsApp,
     el SMS solo se usa cuando WhatsApp no fue posible.
     """
-    from .correo import enviar
-    from .documentos import texto_a_html
-    from .servicios import registrar_gestion
-
     c = c or config()
     momento = momento or ahora()
-    socio = op.socio
-    asunto, texto, datos = componer(op, tipo, c)
+    compuesto = componer(op, tipo, c)
     creadas = []
     mensaje_enviado = False
     orden = sorted(canales, key=lambda x: list(CANALES).index(x))
@@ -248,42 +382,17 @@ def notificar(op, tipo, canales, usuario=None, clave=None, c=None, momento=None)
         if clave_canal and Notificacion.query.filter(Notificacion.clave == clave_canal,
                                                      Notificacion.estado == "omitido").first():
             continue  # ya se revisó hoy y no correspondía; no se repite el registro
-        n = Notificacion(operacion_id=op.id, socio_id=socio.id, usuario_id=usuario.id if usuario else None,
-                         tipo=tipo, canal=canal, mensaje=texto if canal != "correo" else f"{asunto}\n\n{texto}",
-                         clave=clave_canal, fecha=momento)
-        db.session.add(n)
+        if MEDIO_DEL_CANAL[canal] == "mensaje" and mensaje_enviado:
+            n = Notificacion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=usuario.id if usuario else None,
+                             tipo=tipo, canal=canal, mensaje=compuesto[1], clave=clave_canal, fecha=momento,
+                             estado="omitido", detalle="Ya se envió un mensaje por WhatsApp.")
+            db.session.add(n)
+            creadas.append(n)
+            continue
+        n = intentar(op, tipo, canal, c, momento, usuario=usuario, clave=clave_canal, compuesto=compuesto)
         creadas.append(n)
-        medio = MEDIO_DEL_CANAL[canal]
-        if medio == "mensaje" and mensaje_enviado:
-            n.estado, n.detalle = "omitido", "Ya se envió un mensaje por WhatsApp."
-            continue
-        n.destino = socio.email if canal == "correo" else telefono_e164(socio.celular)
-        if not n.destino:
-            n.estado, n.detalle = "omitido", ("El socio no tiene correo." if canal == "correo"
-                                              else "El socio no tiene un celular válido.")
-            continue
-        problemas = verificar_contacto(socio, medio, momento, "titular")
-        if problemas:
-            n.estado, n.detalle = "omitido", ("Norma de contacto: " + " ".join(problemas))[:500]
-            continue
-        if canal == "correo":
-            reg = enviar(socio.email, asunto, texto_a_html(texto), f"aviso_{tipo}", clave=clave_canal, usuario=usuario)
-            reg.socio_id = socio.id
-            n.estado = {"enviado": "enviado"}.get(reg.estado, "error" if reg.estado == "error" else "omitido")
-            n.detalle = reg.detalle
-        else:
-            n.estado, n.detalle = enviar_mensaje(canal, n.destino, texto, tipo, datos, c)
         if n.estado in ("enviado", "simulado"):
-            mensaje_enviado = mensaje_enviado or medio == "mensaje"
-            responsable = usuario or op.asignado_a or User.query.filter_by(rol="admin", activo=True).first()
-            if responsable:
-                registrar_gestion(
-                    op, responsable, categoria="prejudicial",
-                    tipo=f"{'Recordatorio de pago' if tipo == 'preventiva' else 'Aviso de mora'} por {CANALES[canal]}",
-                    resultado="Notificación enviada" if n.estado == "enviado" else "Notificación simulada (prueba)",
-                    contacto=n.destino, observacion=(("Enviado automáticamente por el CRM. " if not usuario else "")
-                                                     + n.mensaje)[:4000],
-                    medio=medio, interlocutor="titular", fecha_contacto=momento, origen="automatico")
+            mensaje_enviado = mensaje_enviado or MEDIO_DEL_CANAL[canal] == "mensaje"
     return creadas
 
 
@@ -337,7 +446,7 @@ def configurar():
         accion = request.form.get("accion", "guardar")
         if accion == "guardar":
             for clave in POR_DEFECTO:
-                if clave.endswith("_activa"):
+                if clave.endswith("_activa") or clave in CASILLAS:
                     valor = "1" if request.form.get(clave) else "0"
                 elif clave.endswith("_canales"):
                     valor = ",".join(_canales(",".join(request.form.getlist(clave))))
@@ -360,6 +469,8 @@ def configurar():
                 from .correo import enviar
                 reg = enviar(destino, "Prueba de notificaciones", f"<p>{texto}</p>", "prueba", usuario=current_user)
                 estado, detalle = reg.estado, reg.detalle
+            elif canal == "llamada" and telefono_e164(destino):
+                estado, detalle = enviar_mensaje(canal, telefono_e164(destino), texto, "preventiva", {}, c)
             elif canal in ("sms", "whatsapp") and telefono_e164(destino):
                 estado, detalle = enviar_mensaje(canal, telefono_e164(destino), texto, "preventiva",
                                                  {"nombre": "Prueba", "operacion": "0000", "valor_cuota": "$ 1.00",
@@ -380,7 +491,7 @@ def configurar():
     hoy_ = {t: len(casos_del_dia(t, c=c)) for t in TIPOS}
     ultimas = Notificacion.query.order_by(Notificacion.id.desc()).limit(50).all()
     from .documentos import CAMPOS
-    return render_template("notificaciones/configurar.html", c=c, CANALES=CANALES, TIPOS=TIPOS,
+    return render_template("notificaciones/configurar.html", c=c, CANALES=CANALES, TIPOS=TIPOS, TIPOS_GESTION=TIPOS_GESTION,
                            PROVEEDORES=PROVEEDORES, SECRETOS=SECRETOS, hoy_=hoy_, ultimas=ultimas, CAMPOS=CAMPOS)
 
 
@@ -400,10 +511,10 @@ def historial():
         return exportar.excel("notificaciones", "Notificaciones", [
             "Fecha", "Socio", "Cédula", "Operación", "Aviso", "Canal", "Destino", "Estado", "Detalle", "Mensaje"],
             [[n.fecha, n.socio.nombre if n.socio else "", n.socio.cedula if n.socio else "",
-              n.operacion.numero if n.operacion else "", TIPOS.get(n.tipo, n.tipo), CANALES.get(n.canal, n.canal),
+              n.operacion.numero if n.operacion else "", TIPOS_GESTION.get(n.tipo, n.tipo), CANALES.get(n.canal, n.canal),
               n.destino, n.estado, n.detalle, n.mensaje] for n in q.limit(20000)])
     pagina = q.paginate(per_page=100, error_out=False)
-    return render_template("notificaciones/historial.html", pagina=pagina, TIPOS=TIPOS, CANALES=CANALES, f=f)
+    return render_template("notificaciones/historial.html", pagina=pagina, TIPOS=TIPOS_GESTION, CANALES=CANALES, f=f)
 
 
 @bp.route("/operacion/<int:op_id>/notificar", methods=["POST"])

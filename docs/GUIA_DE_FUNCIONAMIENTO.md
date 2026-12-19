@@ -90,6 +90,25 @@ a mano y los acuerdos nunca se sobrescriben con las cargas del core.
   botón para enviar una prueba a su propio celular o correo.
 - Salen solos cada mañana, respetan la norma de contacto, no se repiten y quedan en el historial del
   socio y en el informe SEPS. También se envían a mano desde la ficha (*Aviso de pago o mora*).
+- **Llamada con bot:** el CRM llama al socio y una voz automática lee un guion preestablecido (se edita en
+  pantalla, con los mismos campos). Proveedor: Twilio (voz) o la central telefónica / IVR de su proveedor
+  por dirección web. El guion leído queda escrito en la gestión.
+- **Modo simulación:** para probar sin proveedor; no se envía nada real, pero todo queda registrado como
+  «simulado».
+
+**Gestión automática diaria** (menú *Gestión automática*): si el responsable no registró ninguna gestión
+con un socio en mora hasta la **hora límite** (por defecto 15:00), el CRM le hace hasta **3 gestiones**
+ese día por canales sorteados al azar (correo, llamada con bot, SMS o WhatsApp) y a horas al azar hasta la
+última hora permitida. Con la norma de una gestión diaria por medio, las 3 salen por correo, llamada y
+mensaje (WhatsApp o SMS). Si un canal no se puede usar (sin dato, sin proveedor o fuera de la norma) se
+prueba otro canal libre. Si el asesor gestiona antes, las pendientes se cancelan solas. Solo días hábiles,
+solo al titular y por los medios que él entregó. La pantalla muestra lo programado, lo realizado, lo
+cancelado y los socios sin gestión del asesor por responsable, y se exporta a Excel.
+
+**Varios teléfonos, correos y direcciones por socio** (ficha → *Teléfonos, correos y direcciones*):
+cada dato nuevo se agrega con la **causa** por la que se agrega (obligatoria), de quién es (socio,
+codeudor o garante; nunca terceros), si es el principal y si el socio lo entregó para recibir avisos.
+Nada se borra: un dato que ya no sirve se da de baja con su causa y queda en el historial.
 - La carga de cartera necesita las columnas **Fecha próximo pago** y **Valor cuota** (ya están en la
   plantilla). Los créditos al día se cargan como cartera extrajudicial con 0 días de mora.
 
