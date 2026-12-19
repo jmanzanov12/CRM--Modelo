@@ -35,6 +35,8 @@
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-bank"></i> Sin juicio</span>{% endif %}
         {% if acuerdo_vigente %}<span class="badge bg-success-subtle text-success-emphasis fs-6 fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-file-earmark"></i> Sin acuerdo</span>{% endif %}
+        {% if alivio and alivio.estado in ('vigente', 'por_iniciar') %}<a href="#alivios" class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal text-decoration-none" title="{{ alivio.tipo_nombre }}"><i class="bi bi-umbrella"></i> Alivio financiero {{ 'hasta' if alivio.estado == 'vigente' else 'desde ' ~ (alivio.fecha_inicio|fecha) ~ ' hasta' }} {{ alivio.fecha_fin|fecha }}{% if alivio.id not in alivios_sustento %} · <span class="text-danger">sin sustento</span>{% endif %}</a>
+        {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-umbrella"></i> Sin alivio financiero{% if alivio %} vigente{% endif %}</span>{% endif %}
         {% if socio.origen == 'manual' %}<span class="badge bg-secondary-subtle text-secondary-emphasis fs-6 fw-normal" title="Registrado a mano; la carga masiva completará los datos que falten"><i class="bi bi-pencil-square"></i> Registrado a mano{% if operaciones|selectattr('provisional')|list %} · operación provisional{% endif %}</span>{% endif %}
         {% for r in rec_abiertos if r.calificacion == 'infundado' %}<span class="fs-6">{{ badge_reclamo(r) }}</span>{% endfor %}
         {% if socio.fecha_actualizacion_datos %}<span class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal"><i class="bi bi-person-check"></i> Datos actualizados {{ socio.fecha_actualizacion_datos|fecha }}</span>{% endif %}
@@ -66,6 +68,7 @@
       <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }}><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
       <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
+      {% if activas %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Registrar alivio / diferimiento</button>{% endif %}
       <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
       <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
       {% set op_wa = (operaciones|selectattr('estado', 'equalto', 'activa')|list or [none])[0] %}
@@ -105,6 +108,11 @@
         {% if R.acuerdos %}{% for a in R.acuerdos %}<div class="fw-semibold">{{ a.tipo_nombre }} · {{ a.formalidad_nombre.split(' (')[0] }}</div>
           <div class="small text-muted">{% set pc = a.proxima_cuota %}{% if pc %}Próxima cuota {{ pc.fecha_vencimiento|fecha }}{% else %}Sin cuotas pendientes{% endif %}</div>{% endfor %}
         {% else %}<div class="fw-semibold">Sin acuerdo</div>{% endif %}</div>
+      <div class="col-6 col-md"><div class="etiqueta">Alivio financiero</div>
+        {% if alivio and alivio.estado in ('vigente', 'por_iniciar') %}<div class="fw-semibold">Hasta {{ alivio.fecha_fin|fecha }}</div>
+          <div class="small text-muted">{% if alivio.fecha_proximo_pago %}Próxima cuota {{ alivio.fecha_proximo_pago|fecha }}{% else %}{{ alivio.tipo_corto }}{% endif %}</div>
+        {% elif alivio %}<div class="fw-semibold">Concluyó {{ alivio.fecha_fin|fecha }}</div><div class="small text-muted">{{ alivio.tipo_corto }}</div>
+        {% else %}<div class="fw-semibold">No tiene</div>{% endif %}</div>
       <div class="col-6 col-md"><div class="etiqueta">Último pago</div>
         {% if R.ultimo_pago %}<div class="fw-semibold">{{ R.ultimo_pago.monto|dinero }}</div><div class="small text-muted">{{ R.ultimo_pago.fecha|fecha }}{% if R.ultimo_pago.calificacion %} · pagó en {{ R.ultimo_pago.calificacion }}{% endif %}</div>
         {% else %}<div class="fw-semibold">Sin pagos</div>{% endif %}</div>
@@ -129,6 +137,21 @@
 {% else %}
   <div class="alert alert-light border banner-acuerdo border-secondary"><i class="bi bi-info-circle"></i> <strong>Sin acuerdo de pago vigente.</strong>
   {% if ultima_gestion %} Última gestión: {{ ultima_gestion.fecha|fecha }} · {{ ultima_gestion.tipo }}{% if ultima_gestion.resultado %} · {{ ultima_gestion.resultado }}{% endif %} ({{ ultima_gestion.usuario.nombre }}).{% else %} Aún no tiene gestiones registradas.{% endif %}</div>
+{% endif %}
+{# ---------- Alivio financiero (diferimiento): cuándo concluye, próxima y última cuota ---------- #}
+{% if alivio and alivio.estado in ('vigente', 'por_iniciar') %}{% set al = alivio %}{% set sin_sus = al.id not in alivios_sustento %}
+  <div class="alert alert-info border-info d-flex flex-wrap gap-4 align-items-center">
+    <div><i class="bi bi-umbrella fs-3"></i></div>
+    <div><div class="small text-uppercase fw-semibold">Alivio financiero {{ 'vigente' if al.estado == 'vigente' else 'por iniciar' }}</div>
+      <div>{{ al.tipo_corto }} · Op. {{ al.operacion.numero }}{% if al.gestor %} · tramitado por {{ al.gestor.nombre }}{% endif %}</div></div>
+    <div><div class="small">Periodo diferido</div><strong>{{ al.fecha_inicio|fecha }} al {{ al.fecha_fin|fecha }}</strong>{% if al.estado == 'vigente' %}<div class="small">{{ 'concluye hoy' if al.dias_para_fin == 0 else 'faltan ' ~ al.dias_para_fin ~ ' día(s)' }}</div>{% endif %}</div>
+    <div><div class="small">Próxima cuota</div><strong>{{ al.valor_proxima_cuota|dinero if al.valor_proxima_cuota else '—' }}</strong>{% if al.fecha_proximo_pago %} el {{ al.fecha_proximo_pago|fecha }}{% endif %}</div>
+    <div><div class="small">Última cuota</div><strong>{{ al.fecha_ultima_cuota|fecha if al.fecha_ultima_cuota else 'sin registrar' }}</strong></div>
+    {% if al.cuotas_diferidas %}<div><div class="small">Cuotas diferidas</div><strong>{{ al.cuotas_diferidas }}</strong>{% if al.valor_diferido %} · {{ al.valor_diferido|dinero }}{% endif %}</div>{% endif %}
+    <div>{% if sin_sus %}<span class="badge text-bg-warning fs-6 fw-normal"><i class="bi bi-exclamation-triangle"></i> Sin documento de sustento</span>
+      {% else %}<span class="badge text-bg-success fw-normal"><i class="bi bi-paperclip"></i> Con sustento</span>{% endif %}
+      <a href="{{ url_for('alivios.ver', alivio_id=al.id) }}" class="ms-1 small">Ver detalle</a></div>
+  </div>
 {% endif %}
 {% if alertas %}
 <div class="mb-3 d-flex flex-wrap gap-2">
@@ -307,6 +330,32 @@
     </div>
 
     {# ---------- Documentos ---------- #}
+    {# ---------- Alivios financieros ---------- #}
+    {% if alivios %}
+    <div class="card mb-3" id="alivios">
+      <div class="card-header"><i class="bi bi-umbrella"></i> Alivios financieros ({{ alivios|length }})</div>
+      <div class="table-responsive"><table class="table tabla-compacta mb-0">
+        <thead><tr><th>Alivio</th><th>Periodo</th><th>Próxima / última cuota</th><th>Sustento</th><th></th></tr></thead>
+        <tbody>{% for a in alivios %}
+          <tr class="{{ 'text-muted' if a.estado in ('concluido', 'anulado') }}">
+            <td><strong>{{ a.tipo_corto }}</strong> <span class="badge {{ {'vigente': 'text-bg-info', 'por_iniciar': 'text-bg-primary', 'concluido': 'text-bg-secondary', 'anulado': 'text-bg-dark'}[a.estado] }}">{{ a.estado_nombre }}</span>
+              <div class="small text-muted">Op. {{ a.operacion.numero }} · {{ MEDIOS_SOLICITUD.get(a.medio_solicitud, 'Solicitud sin indicar').split(' (')[0] }}{% if a.gestor %} · {{ a.gestor.nombre }}{% endif %}{% if a.calificacion %} · calificación al diferir {{ a.calificacion }}{% endif %}</div>
+              {% if a.anulado %}<div class="small">Anulado: {{ a.motivo_anulacion }}</div>{% endif %}</td>
+            <td class="small">{{ a.fecha_inicio|fecha }} al <strong>{{ a.fecha_fin|fecha }}</strong>{% if a.cuotas_diferidas %}<div class="text-muted">{{ a.cuotas_diferidas }} cuota(s) diferida(s)</div>{% endif %}</td>
+            <td class="small">{% if a.fecha_proximo_pago %}{{ a.valor_proxima_cuota|dinero if a.valor_proxima_cuota else '' }} el {{ a.fecha_proximo_pago|fecha }}{% else %}—{% endif %}
+              {% if a.fecha_ultima_cuota %}<div class="text-muted">Última: {{ a.fecha_ultima_cuota|fecha }}</div>{% endif %}</td>
+            <td class="small">{% if a.id in alivios_sustento %}{% for d in a.documentos %}<div><a href="{{ url_for('main.leer', doc_id=d.id) }}"><i class="bi bi-file-earmark"></i> {{ d.nombre_original|truncate(30) }}</a></div>{% endfor %}
+              {% elif not a.anulado %}<span class="text-danger"><i class="bi bi-exclamation-triangle"></i> Sin sustento</span>
+              <form method="post" enctype="multipart/form-data" action="{{ url_for('alivios.sustento', alivio_id=a.id) }}" class="d-flex gap-1 mt-1 no-imprimir">{{ csrf() }}
+                <input type="hidden" name="volver" value="{{ url_for('main.ficha', socio_id=socio.id) }}#alivios">
+                <input type="file" name="archivo" multiple class="form-control form-control-sm" accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx" capture="environment" required>
+                <button class="btn btn-sm btn-outline-primary">Subir</button></form>{% else %}—{% endif %}</td>
+            <td><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('alivios.ver', alivio_id=a.id) }}">Abrir</a></td>
+          </tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+    {% endif %}
+
     <div class="card mb-3" id="documentos">
       <div class="card-header d-flex justify-content-between"><span><i class="bi bi-paperclip"></i> Documentos ({{ documentos|length }})</span>
         <span class="no-imprimir"><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.documentos_cargados', q=socio.cedula) }}" title="Ver en Documentos cargados"><i class="bi bi-box-arrow-up-right"></i></a>
@@ -608,6 +657,18 @@
   </div>
   <div class="modal-footer"><button class="btn btn-primary">Guardar</button></div></form>
 </div></div></div>
+<div class="modal fade" id="modalAlivio" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('alivios.nuevo', socio_id=socio.id) }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-umbrella"></i> Registrar alivio financiero / diferimiento de cuotas</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% include "alivios/_campos.html" %}
+    <div class="mt-3"><label class="form-label">Documento de sustento <span class="text-muted small">(solicitud física o electrónica, aceptación del socio, tabla de amortización actualizada)</span></label>
+      <input type="file" name="archivo" multiple class="form-control" accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.eml,.msg">
+      <div class="form-text">Puede registrarlo sin documento: quedará marcado <strong>sin sustento</strong> en alertas y en el tablero hasta que lo suba. El documento se guarda en el expediente del socio.</div></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Registrar alivio</button></div>
+  </form></div></div></div>
+
 <div class="modal fade" id="modalDocumento" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" action="{{ url_for('main.nuevo_documento') }}" enctype="multipart/form-data">{{ csrf() }}
   <input type="hidden" name="socio_id" value="{{ socio.id }}">

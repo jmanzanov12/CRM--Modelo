@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Alivios financieros{% endblock %}
+{% block contenido %}
+{% set f = request.args %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-umbrella"></i> Alivios financieros y diferimientos</h1>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-primary" href="{{ url_for('alivios.cargar') }}"><i class="bi bi-cloud-upload"></i> Cargar alivios o solicitudes</a>
+    <a class="btn btn-success" href="{{ url_for('alivios.exportar_lista', **f) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md"><a class="card text-decoration-none h-100" href="{{ url_for('alivios.lista', estado='activos') }}"><div class="card-body"><div class="small text-muted">Socios con alivio</div><div class="fs-3 fw-semibold">{{ R.socios }}</div><div class="small text-muted">{{ R.activos }} operación(es) · {{ R.valor_diferido|dinero }} diferido</div></div></a></div>
+  <div class="col-6 col-md"><a class="card text-decoration-none h-100" href="{{ url_for('alivios.lista', estado='vigente') }}"><div class="card-body"><div class="small text-muted">Vigentes hoy</div><div class="fs-3 fw-semibold">{{ R.vigentes }}</div></div></a></div>
+  <div class="col-6 col-md"><a class="card text-decoration-none h-100" href="{{ url_for('alivios.lista', estado='por_concluir') }}"><div class="card-body"><div class="small text-muted">Concluyen en 30 días</div><div class="fs-3 fw-semibold text-warning-emphasis">{{ R.por_concluir }}</div></div></a></div>
+  <div class="col-6 col-md"><a class="card text-decoration-none h-100 {{ 'border-danger' if R.sin_sustento }}" href="{{ url_for('alivios.lista', estado='validos', sustento='no') }}"><div class="card-body"><div class="small text-muted">Sin documento de sustento</div><div class="fs-3 fw-semibold {{ 'text-danger' if R.sin_sustento }}">{{ R.sin_sustento }}</div><div class="small text-muted">{{ R.sin_sustento_activos }} activos</div></div></a></div>
+  <div class="col-6 col-md"><a class="card text-decoration-none h-100" href="{{ url_for('alivios.lista', estado='concluido') }}"><div class="card-body"><div class="small text-muted">Concluidos</div><div class="fs-3 fw-semibold">{{ R.concluidos }}</div>{% if R.anulados %}<div class="small text-muted">{{ R.anulados }} anulado(s)</div>{% endif %}</div></a></div>
+</div>
+
+<div class="card mb-3"><div class="card-header"><i class="bi bi-people"></i> Alivios por abogado, gestor u oficial (quién los tramitó y cuándo concluyen)</div>
+  <div class="table-responsive"><table class="table tabla-compacta mb-0">
+    <thead><tr><th>Responsable</th><th class="text-end">Alivios</th><th class="text-end">Activos</th><th class="text-end">Concluidos</th><th class="text-end">Sin sustento</th><th>Fechas en que concluyen</th></tr></thead>
+    <tbody>{% for p in R.por_gestor %}
+      <tr><td>{% if p.usuario %}<a href="{{ url_for('alivios.lista', estado='todos', gestor_id=p.usuario.id) }}">{{ p.usuario.nombre }}</a><div class="small text-muted">{{ p.usuario.rol_nombre }}</div>{% else %}Sin responsable{% endif %}</td>
+        <td class="text-end fw-semibold">{{ p.total }}</td><td class="text-end">{{ p.activos }}</td><td class="text-end">{{ p.concluidos }}</td>
+        <td class="text-end {{ 'text-danger fw-semibold' if p.sin_sustento }}">{{ p.sin_sustento }}</td>
+        <td class="small">{% for fecha, a in p.fechas[:12] %}<a href="{{ url_for('alivios.ver', alivio_id=a.id) }}" class="badge {{ 'text-bg-warning' if a.dias_para_fin <= 15 else 'text-bg-light border' }} fw-normal me-1 mb-1 text-decoration-none" title="{{ a.socio.nombre }} · op. {{ a.operacion.numero }}">{{ fecha|fecha }}</a>{% endfor %}{% if p.fechas|length > 12 %}<span class="text-muted">y {{ p.fechas|length - 12 }} más</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="text-center text-muted py-3">Aún no hay alivios registrados.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+
+<form class="d-flex flex-wrap gap-2 mb-3">
+  <input name="q" class="form-control form-control-sm w-auto" placeholder="Cédula, nombre u operación" value="{{ f.get('q', '') }}">
+  <select name="estado" class="form-select form-select-sm w-auto">{% for k, v in [('activos', 'Activos (vigentes y por iniciar)'), ('vigente', 'Vigentes hoy'), ('por_concluir', 'Concluyen en 30 días'), ('concluido', 'Concluidos'), ('validos', 'Todos menos anulados'), ('anulado', 'Anulados'), ('todos', 'Todos')] %}<option value="{{ k }}" {{ 'selected' if f.get('estado', 'activos') == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="sustento" class="form-select form-select-sm w-auto"><option value="">Con y sin sustento</option><option value="no" {{ 'selected' if f.get('sustento') == 'no' }}>Sin documento de sustento</option><option value="si" {{ 'selected' if f.get('sustento') == 'si' }}>Con documento</option></select>
+  <select name="tipo" class="form-select form-select-sm w-auto"><option value="">Todos los tipos</option>{% for k, v in TIPOS.items() %}<option value="{{ k }}" {{ 'selected' if f.get('tipo') == k }}>{{ v.split(' (')[0] }}</option>{% endfor %}</select>
+  {% if current_user.ve_todo or current_user.rol == 'jefe_agencia' %}<select name="gestor_id" class="form-select form-select-sm w-auto"><option value="">Todos los responsables</option>{% for u in gestores %}<option value="{{ u.id }}" {{ 'selected' if f.get('gestor_id')|int == u.id }}>{{ u.nombre }}</option>{% endfor %}</select>{% endif %}
+  <span class="d-flex align-items-center gap-1 small">Concluye <input type="date" name="fin_desde" class="form-control form-control-sm w-auto" value="{{ f.get('fin_desde', '') }}"> a <input type="date" name="fin_hasta" class="form-control form-control-sm w-auto" value="{{ f.get('fin_hasta', '') }}"></span>
+  <button class="btn btn-sm btn-primary">Filtrar</button>
+</form>
+
+<div class="card mb-3"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Socio</th><th>Alivio</th><th>Periodo</th><th>Próxima cuota</th><th>Última cuota</th><th>Sustento</th><th>Tramitado por</th><th></th></tr></thead>
+  <tbody>{% for a in alivios %}
+    <tr class="{{ 'text-muted' if a.estado in ('concluido', 'anulado') }}">
+      <td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=a.socio_id) }}#alivios">{{ a.socio.nombre }}</a><div class="small text-muted">{{ a.socio.cedula }} · Op. {{ a.operacion.numero }}</div></td>
+      <td>{{ a.tipo_corto }} <span class="badge {{ {'vigente': 'text-bg-info', 'por_iniciar': 'text-bg-primary', 'concluido': 'text-bg-secondary', 'anulado': 'text-bg-dark'}[a.estado] }}">{{ a.estado_nombre }}</span>
+        <div class="small text-muted">{{ 'Física' if a.medio_solicitud == 'fisica' else ('Electrónica' if a.medio_solicitud == 'electronica' else 'Solicitud sin indicar') }}{% if a.cuotas_diferidas %} · {{ a.cuotas_diferidas }} cuota(s){% endif %}</div></td>
+      <td class="small">{{ a.fecha_inicio|fecha }} al <strong>{{ a.fecha_fin|fecha }}</strong>{% if a.estado == 'vigente' %}<div class="{{ 'text-warning-emphasis fw-semibold' if a.dias_para_fin <= 15 else 'text-muted' }}">faltan {{ a.dias_para_fin }} día(s)</div>{% endif %}</td>
+      <td class="small">{% if a.fecha_proximo_pago %}{{ a.valor_proxima_cuota|dinero if a.valor_proxima_cuota else '' }} el {{ a.fecha_proximo_pago|fecha }}{% else %}—{% endif %}</td>
+      <td class="small">{{ a.fecha_ultima_cuota|fecha if a.fecha_ultima_cuota else '—' }}</td>
+      <td>{% if a.id in con_sustento %}<span class="badge text-bg-success fw-normal"><i class="bi bi-paperclip"></i> Sí</span>{% elif a.anulado %}—{% else %}<span class="badge text-bg-danger fw-normal"><i class="bi bi-exclamation-triangle"></i> Sin sustento</span>{% endif %}</td>
+      <td class="small">{{ a.gestor.nombre if a.gestor else '—' }}</td>
+      <td><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('alivios.ver', alivio_id=a.id) }}">Abrir</a></td></tr>
+  {% else %}<tr><td colspan="8" class="text-center text-muted py-4">No hay alivios con estos filtros. Se registran desde la ficha del socio (botón <em>Registrar alivio / diferimiento</em>) o con <em>Cargar alivios o solicitudes</em>.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+
+{% if current_user.rol in ('admin', 'lider') %}
+<div class="card" id="avisos"><div class="card-header"><i class="bi bi-bell"></i> Avisos de recuperación preventiva</div><div class="card-body">
+  <p class="small text-muted mb-2">Cada mes durante el alivio, {{ c.alivio_dias_fin }} día(s) antes de que concluya y {{ c.alivio_dias_pago }} día(s) antes de la primera cuota, el CRM avisa por correo al responsable del caso, a quien tramitó el alivio y a la administración, y al socio por los medios elegidos (solo en el horario legal de contacto; si ese día no se puede, lo intenta los {{ c.alivio_dias_reintento }} días siguientes). Salen solos con la agenda diaria.</p>
+  {% if current_user.rol == 'admin' %}
+  <form method="post" action="{{ url_for('alivios.configurar') }}" class="row g-2 align-items-end">{{ csrf() }}
+    <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alivio_avisar_socio" value="1" id="avSocio" {{ 'checked' if c.alivio_avisar_socio == '1' }}><label class="form-check-label" for="avSocio">Avisar también al socio</label></div></div>
+    <div class="col-md-4"><label class="form-label small">Canales al socio</label><div class="d-flex gap-3">{% for k, v in [('correo', 'Correo'), ('whatsapp', 'WhatsApp'), ('sms', 'SMS')] %}<div class="form-check"><input class="form-check-input" type="checkbox" name="alivio_canales" value="{{ k }}" id="avc{{ k }}" {{ 'checked' if k in c.alivio_canales.split(',') }}><label class="form-check-label" for="avc{{ k }}">{{ v }}</label></div>{% endfor %}</div></div>
+    <div class="col-4 col-md-2"><label class="form-label small">Días antes del fin</label><input type="number" min="0" max="60" name="alivio_dias_fin" class="form-control form-control-sm" value="{{ c.alivio_dias_fin }}"></div>
+    <div class="col-4 col-md-2"><label class="form-label small">Días antes de la cuota</label><input type="number" min="0" max="60" name="alivio_dias_pago" class="form-control form-control-sm" value="{{ c.alivio_dias_pago }}"></div>
+    <div class="col-4 col-md-2"><label class="form-label small">Días de reintento</label><input type="number" min="0" max="30" name="alivio_dias_reintento" class="form-control form-control-sm" value="{{ c.alivio_dias_reintento }}"></div>
+    <div class="col-12"><a data-bs-toggle="collapse" href="#textoAlivio" class="small">Cambiar el texto del aviso al socio</a>
+      <div class="collapse mt-2" id="textoAlivio">
+        <input name="notif_alivio_asunto" class="form-control form-control-sm mb-1" placeholder="Asunto (vacío = el actual)">
+        <textarea name="notif_alivio_texto" rows="3" class="form-control form-control-sm" placeholder="Texto (vacío = el actual). Campos: {{ '{{' }}nombre}}, {{ '{{' }}operacion}}, {{ '{{' }}alivio_fin}}, {{ '{{' }}alivio_valor_cuota}}, {{ '{{' }}alivio_proximo_pago}}, {{ '{{' }}alivio_ultima_cuota}}, {{ '{{' }}institucion}}"></textarea></div></div>
+    <div class="col-12 d-flex gap-2"><button class="btn btn-sm btn-primary">Guardar</button></div>
+  </form>{% endif %}
+  <form method="post" action="{{ url_for('alivios.enviar_hoy') }}" class="mt-2">{{ csrf() }}<button class="btn btn-sm btn-outline-primary"><i class="bi bi-send"></i> Enviar ahora los avisos de hoy</button></form>
+</div></div>
+{% endif %}
+{% endblock %}

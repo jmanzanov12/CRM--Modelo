@@ -487,6 +487,8 @@ class Documento(db.Model):
     texto = db.Column(db.Text)
     texto_metodo = db.Column(db.String(10))  # word | pdf | ocr | excel | texto | correo | '' (sin texto)
     texto_leido = db.Column(db.DateTime)
+    # Documento de sustento de un alivio financiero (solicitud física o electrónica, aceptación, tabla nueva…)
+    alivio_id = db.Column(db.Integer, db.ForeignKey("alivios.id"), index=True)
 
     operacion = db.relationship("Operacion")
     usuario = db.relationship("User")
@@ -532,6 +534,102 @@ class Documento(db.Model):
             return json.loads(self.firma_detalle or "{}")
         except ValueError:
             return {}
+
+
+# --------------------------------------------------------------------------
+# Alivios financieros (diferimiento de cuotas, refinanciamiento, reestructuración…)
+# --------------------------------------------------------------------------
+TIPOS_ALIVIO = {
+    "diferimiento_nino": "Diferimiento extraordinario El Niño (Res. JPRFM-2026-051-F)",
+    "diferimiento": "Diferimiento de cuotas (otra norma o política interna)",
+    "refinanciamiento": "Refinanciamiento",
+    "reestructuracion": "Reestructuración",
+    "novacion": "Novación",
+    "otro": "Otro alivio financiero",
+}
+ORIGENES_ALIVIO = {"socio": "A pedido del socio", "entidad": "Iniciativa de la entidad, con aceptación expresa del socio"}
+MEDIOS_SOLICITUD = {"fisica": "Física (papel firmado)", "electronica": "Electrónica (correo, web, app o firma electrónica)"}
+ESTADOS_ALIVIO = {"vigente": "Vigente", "por_iniciar": "Por iniciar", "concluido": "Concluido", "anulado": "Anulado"}
+
+
+class AlivioFinanciero(db.Model):
+    """Alivio financiero de una operación: durante el periodo diferido el socio no paga y las cuotas pasan al
+    final de la tabla. El CRM recuerda cuándo concluye, cuál es la próxima cuota y la nueva última cuota, y
+    avisa cada mes al responsable, al administrador y al socio (recuperación preventiva).
+
+    Se puede registrar con o sin documento de sustento; los que no lo tienen salen en alertas y en el tablero.
+    Como todo el historial, no se borra: si se registró por error se anula con su motivo."""
+
+    __tablename__ = "alivios"
+    id = db.Column(db.Integer, primary_key=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False, index=True)
+    tipo = db.Column(db.String(25), nullable=False, default="diferimiento_nino", index=True)
+    origen = db.Column(db.String(10), default="socio")  # socio | entidad
+    medio_solicitud = db.Column(db.String(12))  # fisica | electronica
+    fecha_solicitud = db.Column(db.Date)
+    fecha_aceptacion = db.Column(db.Date)  # el diferimiento surte efecto desde el acuerdo entre las partes
+    fecha_inicio = db.Column(db.Date, nullable=False, index=True)
+    fecha_fin = db.Column(db.Date, nullable=False, index=True)  # concluye el periodo diferido
+    cuotas_diferidas = db.Column(db.Integer)
+    valor_diferido = db.Column(db.Numeric(14, 2))
+    fecha_proximo_pago = db.Column(db.Date, index=True)  # primera cuota a pagar al terminar el alivio
+    valor_proxima_cuota = db.Column(db.Numeric(14, 2))
+    fecha_ultima_cuota = db.Column(db.Date)  # nueva última cuota (las diferidas pasan al final de la tabla)
+    # Foto del riesgo al instrumentar el alivio (la norma manda mantener esa calificación durante el periodo)
+    calificacion = db.Column(db.String(3))
+    dias_mora = db.Column(db.Integer)
+    observacion = db.Column(db.Text)
+    gestor_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)  # abogado, gestor u oficial que lo tramitó
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))  # quien lo registró en el CRM
+    carga = db.Column(db.String(10), default="manual")  # manual | excel | api
+    anulado = db.Column(db.Boolean, default=False, index=True)
+    motivo_anulacion = db.Column(db.String(300))
+    fecha_anulacion = db.Column(db.DateTime)
+    anulado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+
+    socio = db.relationship("Socio")
+    operacion = db.relationship("Operacion")
+    gestor = db.relationship("User", foreign_keys=[gestor_id])
+    usuario = db.relationship("User", foreign_keys=[usuario_id])
+    anulado_por = db.relationship("User", foreign_keys=[anulado_por_id])
+
+    @property
+    def tipo_nombre(self):
+        return TIPOS_ALIVIO.get(self.tipo, self.tipo)
+
+    @property
+    def tipo_corto(self):
+        return self.tipo_nombre.split(" (")[0]
+
+    def estado_en(self, fecha=None):
+        fecha = fecha or hoy()
+        if self.anulado:
+            return "anulado"
+        if fecha < self.fecha_inicio:
+            return "por_iniciar"
+        return "vigente" if fecha <= self.fecha_fin else "concluido"
+
+    @property
+    def estado(self):
+        return self.estado_en()
+
+    @property
+    def estado_nombre(self):
+        return ESTADOS_ALIVIO[self.estado]
+
+    @property
+    def dias_para_fin(self):
+        return (self.fecha_fin - hoy()).days
+
+    @property
+    def documentos(self):
+        return Documento.query.filter_by(alivio_id=self.id).order_by(Documento.fecha).all()
+
+    @property
+    def tiene_sustento(self):
+        return db.session.query(Documento.id).filter_by(alivio_id=self.id).first() is not None
 
 
 class UbicacionUsuario(db.Model):
@@ -890,7 +988,8 @@ class EventoIntegracion(db.Model):
 # (Las ubicaciones del seguimiento en línea de gestores sí se depuran a los 90 días por protección de datos, y las
 # cuotas pendientes de un plan reemplazado quedan escritas en la gestión «Modificación del plan de pagos».)
 HISTORIAL_PROTEGIDO = (Socio, Operacion, Carga, CargaDetalle, HistorialAsignacion, Gestion, Acuerdo, Pago, Documento,
-                       Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion)
+                       Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion,
+                       AlivioFinanciero)
 
 
 class HistorialProtegido(Exception):

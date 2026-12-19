@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Alivio financiero · {{ a.socio.nombre }}{% endblock %}
+{% block contenido %}
+{% set sin_sus = not a.tiene_sustento %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div><h1 class="h4 mb-0"><i class="bi bi-umbrella"></i> {{ a.tipo_corto }}
+    <span class="badge {{ {'vigente': 'text-bg-info', 'por_iniciar': 'text-bg-primary', 'concluido': 'text-bg-secondary', 'anulado': 'text-bg-dark'}[a.estado] }} fs-6">{{ a.estado_nombre }}</span></h1>
+    <div class="text-muted"><a href="{{ url_for('main.ficha', socio_id=a.socio_id) }}#alivios">{{ a.socio.nombre }}</a> · C.I. {{ a.socio.cedula }} · Op. {{ a.operacion.numero }}</div></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('alivios.lista') }}"><i class="bi bi-arrow-left"></i> Todos los alivios</a>
+</div>
+{% if a.anulado %}<div class="alert alert-dark"><strong>Anulado</strong> el {{ a.fecha_anulacion|fecha }}{% if a.anulado_por %} por {{ a.anulado_por.nombre }}{% endif %}: {{ a.motivo_anulacion }}. El registro se conserva en el historial.</div>{% endif %}
+{% if sin_sus and not a.anulado %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> <strong>Sin documento de sustento.</strong> La norma exige la aceptación expresa y escrita del socio: suba la solicitud física o electrónica.</div>{% endif %}
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card mb-3"><div class="card-body">
+      <div class="row g-3">
+        <div class="col-6 col-md-4"><div class="small text-muted">Periodo diferido</div><strong>{{ a.fecha_inicio|fecha }} al {{ a.fecha_fin|fecha }}</strong>
+          <div class="small text-muted">{{ (a.fecha_fin - a.fecha_inicio).days + 1 }} días{% if a.estado == 'vigente' %} · faltan {{ a.dias_para_fin }}{% endif %}</div></div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Próxima cuota</div><strong>{{ a.valor_proxima_cuota|dinero if a.valor_proxima_cuota else '—' }}</strong>{% if a.fecha_proximo_pago %}<div class="small">el {{ a.fecha_proximo_pago|fecha }}</div>{% endif %}</div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Nueva última cuota</div><strong>{{ a.fecha_ultima_cuota|fecha if a.fecha_ultima_cuota else 'sin registrar' }}</strong></div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Cuotas diferidas</div><strong>{{ a.cuotas_diferidas if a.cuotas_diferidas is not none else '—' }}</strong>{% if a.valor_diferido %} · {{ a.valor_diferido|dinero }}{% endif %}</div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Solicitud</div>{{ MEDIOS_SOLICITUD.get(a.medio_solicitud, 'Sin indicar') }}{% if a.fecha_solicitud %}<div class="small">del {{ a.fecha_solicitud|fecha }}</div>{% endif %}</div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Origen y aceptación</div>{{ ORIGENES_ALIVIO.get(a.origen, '') }}{% if a.fecha_aceptacion %}<div class="small">Aceptó el {{ a.fecha_aceptacion|fecha }}</div>{% endif %}</div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Calificación al diferir</div><strong>{{ a.calificacion or '—' }}</strong>{% if a.dias_mora is not none %} · {{ a.dias_mora }} días de mora{% endif %}
+          <div class="small text-muted">Se mantiene durante el periodo (art. 7)</div></div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Tramitado por</div>{{ a.gestor.nombre if a.gestor else '—' }}{% if a.gestor %}<div class="small text-muted">{{ a.gestor.rol_nombre }}</div>{% endif %}</div>
+        <div class="col-6 col-md-4"><div class="small text-muted">Registrado</div>{{ a.creado|fecha }}{% if a.usuario %}<div class="small text-muted">por {{ a.usuario.nombre }}{% if a.carga != 'manual' %} (carga {{ a.carga }}){% endif %}</div>{% endif %}</div>
+        {% if a.observacion %}<div class="col-12"><div class="small text-muted">Observación</div>{{ a.observacion }}</div>{% endif %}
+      </div></div></div>
+
+    {% if puede_corregir and not a.anulado %}
+    <div class="card mb-3"><div class="card-header"><a data-bs-toggle="collapse" href="#corregir" class="text-decoration-none"><i class="bi bi-pencil"></i> Corregir datos del alivio</a></div>
+      <div class="collapse" id="corregir"><div class="card-body">
+        <form method="post">{{ csrf() }}{% include "alivios/_campos.html" %}
+          <button class="btn btn-primary mt-3">Guardar corrección</button></form></div></div></div>
+    {% endif %}
+
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-bell"></i> Avisos de recuperación preventiva</div>
+      <div class="table-responsive"><table class="table tabla-compacta mb-0">
+        <thead><tr><th>Fecha</th><th>Aviso</th><th>Estado</th></tr></thead>
+        <tbody>{% for clave, dia, titulo in eventos %}{% set enviado = (clave ~ ':' ~ dia.isoformat()) in enviados %}
+          <tr><td>{{ dia|fecha }}</td><td>{{ titulo }}</td><td class="small">{% if a.anulado %}—{% elif enviado %}<span class="text-success">Enviado al socio</span>{% elif dia < hoy() %}<span class="text-muted">Fecha pasada</span>{% else %}Programado{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <div class="card-footer small text-muted">El responsable, quien tramitó el alivio y la administración reciben el aviso por correo; el socio, por los medios configurados y solo en el horario legal de contacto.</div></div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-paperclip"></i> Documentos de sustento</div>
+      <ul class="list-group list-group-flush">{% for d in a.documentos %}
+        <li class="list-group-item"><a href="{{ url_for('main.leer', doc_id=d.id) }}"><i class="bi bi-file-earmark"></i> {{ d.nombre_original }}</a>
+          <div class="small text-muted">{{ d.fecha|fecha }}{% if d.usuario %} · {{ d.usuario.nombre }}{% endif %}{% if d.descripcion %} · {{ d.descripcion }}{% endif %}</div></li>
+      {% else %}<li class="list-group-item text-danger">No hay documento de sustento.</li>{% endfor %}</ul>
+      {% if not a.anulado %}<div class="card-body border-top">
+        <form method="post" enctype="multipart/form-data" action="{{ url_for('alivios.sustento', alivio_id=a.id) }}">{{ csrf() }}
+          <label class="form-label small">Subir solicitud, aceptación o tabla actualizada (física: foto o escaneo; electrónica: PDF o correo)</label>
+          <input type="file" name="archivo" multiple class="form-control mb-2" accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.eml,.msg" required>
+          <input name="descripcion" class="form-control form-control-sm mb-2" placeholder="Descripción (opcional)">
+          <button class="btn btn-sm btn-primary">Guardar en el expediente</button></form></div>{% endif %}</div>
+
+    {% if puede_corregir and not a.anulado %}
+    <div class="card mb-3 border-danger-subtle"><div class="card-body">
+      <form method="post" action="{{ url_for('alivios.anular', alivio_id=a.id) }}">{{ csrf() }}
+        <label class="form-label small">¿Se registró por error? Anúlelo (no se borra: queda en el historial)</label>
+        <div class="d-flex gap-2"><input name="motivo" class="form-control form-control-sm" placeholder="Motivo de la anulación" required>
+        <button class="btn btn-sm btn-outline-danger" data-confirmar="¿Anular este alivio?">Anular</button></div></form></div></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
