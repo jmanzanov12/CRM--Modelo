@@ -116,6 +116,8 @@
         <tr><td>Actas transaccionales</td><td class="text-end">{{ d.actas }} · {{ d.actas_monto|dinero }}</td></tr>
         <tr><td>% de acuerdos cumplidos <span class="text-muted small">(cumplidos ÷ cumplidos + incumplidos)</span></td><td class="text-end fw-semibold">{{ d.tasa_cumplimiento_acuerdos }}%</td></tr>
         <tr><td>Acuerdos vigentes con cuotas vencidas <span class="text-muted small">(hoy)</span></td><td class="text-end {{ 'text-danger fw-bold' if d.vigentes_en_riesgo }}">{{ d.vigentes_en_riesgo }} de {{ d.vigentes_total }}</td></tr>
+        <tr><td><a href="{{ url_for('main.acuerdos', tipo='alivio') }}">Alivios financieros activos</a> <span class="text-muted small">(hoy; {{ d.alivios_concluidos }} concluidos)</span></td><td class="text-end">{{ d.alivios_activos }}</td></tr>
+        <tr><td><a href="{{ url_for('alivios.lista', estado='validos', sustento='no') }}">Alivios sin documento de sustento</a></td><td class="text-end {{ 'text-danger fw-bold' if d.alivios_sin_sustento }}">{{ d.alivios_sin_sustento }}</td></tr>
       </tbody></table>
     </div></div></div>
     <div class="col-lg-6"><div class="card h-100"><div class="card-header">Promesas de pago del periodo</div><div class="card-body">

@@ -177,6 +177,16 @@ def indicadores(flt):
         CuotaAcuerdo.fecha_vencimiento < hoy(),
         func.coalesce(CuotaAcuerdo.monto_pagado, 0) < CuotaAcuerdo.monto).distinct().count()
     r["casos_con_acuerdo"] = vigentes.with_entities(func.count(func.distinct(Acuerdo.operacion_id))).scalar()
+    # Alivios financieros (diferimientos) de la misma cartera
+    from .models import AlivioFinanciero
+    from .alivios import ids_con_sustento
+
+    alivios = AlivioFinanciero.query.filter(AlivioFinanciero.operacion_id.in_(en_scope),
+                                            AlivioFinanciero.anulado.is_(False)).all()
+    con = ids_con_sustento([a.id for a in alivios])
+    r["alivios_activos"] = sum(1 for a in alivios if a.fecha_fin >= hoy())
+    r["alivios_concluidos"] = sum(1 for a in alivios if a.fecha_fin < hoy())
+    r["alivios_sin_sustento"] = sum(1 for a in alivios if a.id not in con)
 
     # ---------------- Promesas de pago ----------------
     promesas = _rango(Gestion.query.filter(Gestion.operacion_id.in_(en_scope), Gestion.fecha_promesa.isnot(None)),
@@ -593,6 +603,8 @@ def exportar_tablero():
         ["Pagado de esos acuerdos", d["acuerdos_pagado"]], ["Actas transaccionales", d["actas"]],
         ["Monto actas", d["actas_monto"]], ["% de acuerdos cumplidos", d["tasa_cumplimiento_acuerdos"]],
         ["Casos con acuerdo vigente", d["casos_con_acuerdo"]], ["Acuerdos vigentes con cuotas vencidas", d["vigentes_en_riesgo"]],
+        ["Alivios financieros activos", d["alivios_activos"]], ["Alivios financieros concluidos", d["alivios_concluidos"]],
+        ["Alivios sin documento de sustento", d["alivios_sin_sustento"]],
         ["Promesas de pago", d["promesas"]], ["Promesas cumplidas", d["promesas_cumplidas"]],
         ["Promesas incumplidas", d["promesas_incumplidas"]], ["Promesas pendientes", d["promesas_pendientes"]],
         ["Monto prometido", d["monto_prometido"]], ["% de promesas cumplidas", d["tasa_promesas"]],

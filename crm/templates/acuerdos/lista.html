@@ -11,8 +11,31 @@
 <form class="d-flex gap-2 mb-3">
   <select name="estado" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
     {% for k, v in [('vigente', 'Vigentes'), ('cumplido', 'Cumplidos'), ('incumplido', 'Incumplidos'), ('anulado', 'Anulados'), ('', 'Todos')] %}<option value="{{ k }}" {{ 'selected' if a.get('estado', 'vigente') == k }}>{{ v }}</option>{% endfor %}</select>
-  <select name="tipo" class="form-select form-select-sm w-auto" onchange="this.form.submit()"><option value="">Acuerdos y actas</option><option value="acuerdo" {{ 'selected' if a.get('tipo') == 'acuerdo' }}>Solo acuerdos de pago</option><option value="acta" {{ 'selected' if a.get('tipo') == 'acta' }}>Solo actas transaccionales</option></select>
+  <select name="tipo" class="form-select form-select-sm w-auto" onchange="this.form.submit()"><option value="">Acuerdos y actas</option><option value="acuerdo" {{ 'selected' if a.get('tipo') == 'acuerdo' }}>Solo acuerdos de pago</option><option value="acta" {{ 'selected' if a.get('tipo') == 'acta' }}>Solo actas transaccionales</option><option value="alivio" {{ 'selected' if a.get('tipo') == 'alivio' }}>Alivios financieros (diferimientos)</option></select>
 </form>
+{% set RA = R_alivios %}
+<div class="alert alert-info d-flex flex-wrap gap-4 align-items-center py-2">
+  <span><i class="bi bi-umbrella"></i> <strong>Alivios financieros</strong></span>
+  <a class="text-decoration-none" href="{{ url_for('main.acuerdos', tipo='alivio', estado='vigente') }}"><strong>{{ RA.activos }}</strong> activos ({{ RA.socios }} socios)</a>
+  <a class="text-decoration-none" href="{{ url_for('alivios.lista', estado='por_concluir') }}"><strong>{{ RA.por_concluir }}</strong> concluyen en 30 días</a>
+  <a class="text-decoration-none {{ 'text-danger fw-semibold' if RA.sin_sustento }}" href="{{ url_for('alivios.lista', estado='validos', sustento='no') }}"><strong>{{ RA.sin_sustento }}</strong> sin documento de sustento</a>
+  <a class="text-decoration-none" href="{{ url_for('main.acuerdos', tipo='alivio', estado='cumplido') }}"><strong>{{ RA.concluidos }}</strong> concluidos</a>
+  <a class="ms-auto small" href="{{ url_for('alivios.lista') }}">Ver por abogado o gestor y sus fechas</a>
+</div>
+{% if a.get('tipo') == 'alivio' %}
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Socio</th><th>Alivio</th><th>Periodo</th><th>Próxima cuota</th><th>Última cuota</th><th>Sustento</th><th>Tramitado por</th></tr></thead>
+  <tbody>{% for al in pagina.items %}
+    <tr class="{{ 'text-muted' if al.estado in ('concluido', 'anulado') }}">
+      <td><a href="{{ url_for('main.ficha', socio_id=al.socio_id) }}#alivios">{{ al.socio.nombre }}</a><div class="small text-muted">{{ al.socio.cedula }} · Op. {{ al.operacion.numero }}</div></td>
+      <td class="small"><a href="{{ url_for('alivios.ver', alivio_id=al.id) }}">{{ al.tipo_corto }}</a> <span class="badge {{ {'vigente': 'text-bg-info', 'por_iniciar': 'text-bg-primary', 'concluido': 'text-bg-secondary', 'anulado': 'text-bg-dark'}[al.estado] }}">{{ al.estado_nombre }}</span></td>
+      <td class="small">{{ al.fecha_inicio|fecha }} al <strong>{{ al.fecha_fin|fecha }}</strong></td>
+      <td class="small">{% if al.fecha_proximo_pago %}{{ al.valor_proxima_cuota|dinero if al.valor_proxima_cuota else '' }} el {{ al.fecha_proximo_pago|fecha }}{% else %}—{% endif %}</td>
+      <td class="small">{{ al.fecha_ultima_cuota|fecha if al.fecha_ultima_cuota else '—' }}</td>
+      <td>{% if al.id in con_sustento %}<span class="badge text-bg-success fw-normal">Sí</span>{% elif al.anulado %}—{% else %}<span class="badge text-bg-danger fw-normal">Sin sustento</span>{% endif %}</td>
+      <td class="small">{{ al.gestor.nombre if al.gestor else '—' }}</td></tr>
+  {% else %}<tr><td colspan="7" class="text-center text-muted py-4">No hay alivios financieros con este filtro{% if a.get('estado') == 'incumplido' %} (un alivio no se incumple: el atraso posterior se ve en la mora del crédito){% endif %}.</td></tr>{% endfor %}</tbody></table></div></div>
+{% else %}
 <div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
   <thead><tr><th>Fecha</th><th>Socio</th><th>Tipo</th><th class="text-end">Total</th><th class="text-end">Pagado</th><th class="text-end">Saldo</th><th>Próxima cuota</th><th>Estado</th><th>Registró</th></tr></thead>
   <tbody>{% for ac in pagina.items %}{% set prox = ac.proxima_cuota %}{% set venc = ac.cuotas_vencidas %}
@@ -22,5 +45,6 @@
       <td class="small">{% if prox %}{{ prox.fecha_vencimiento|fecha }} · {{ prox.monto|dinero }}{% endif %}{% if venc and ac.estado == 'vigente' %} <span class="badge bg-danger">{{ venc|length }} vencida(s)</span>{% endif %}</td>
       <td>{{ badge_estado_acuerdo(ac.estado) }}</td><td class="small">{{ ac.usuario.nombre }}</td></tr>
   {% else %}<tr><td colspan="9" class="text-center text-muted py-4">No hay acuerdos con este filtro.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endif %}
 {{ paginacion(pagina, 'main.acuerdos') }}
 {% endblock %}

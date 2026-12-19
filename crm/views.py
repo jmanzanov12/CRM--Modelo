@@ -1230,13 +1230,31 @@ def _filtrar_acuerdos():
 @bp.route("/acuerdos")
 @login_required
 def acuerdos():
-    pagina = (_filtrar_acuerdos()).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
-    return render_template("acuerdos/lista.html", pagina=pagina)
+    from .alivios import alivios_de_acuerdos, ids_con_sustento, resumen
+
+    if request.args.get("tipo") == "alivio":  # alivios financieros dentro de Acuerdos
+        pagina = alivios_de_acuerdos(current_user, request.args.get("estado", "vigente")) \
+            .paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
+    else:
+        pagina = (_filtrar_acuerdos()).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
+    from .alivios import alivios_visibles
+
+    todos = alivios_visibles(current_user).all()
+    return render_template("acuerdos/lista.html", pagina=pagina,
+                           R_alivios=resumen(todos, ids_con_sustento([x.id for x in todos])),
+                           con_sustento=ids_con_sustento([x.id for x in pagina.items])
+                           if request.args.get("tipo") == "alivio" else set())
 
 
 @bp.route("/acuerdos/exportar")
 @login_required
 def exportar_acuerdos():
+    if request.args.get("tipo") == "alivio":
+        from .alivios import ENCABEZADOS, _filas_export, alivios_de_acuerdos, ids_con_sustento
+
+        alivios = alivios_de_acuerdos(current_user, request.args.get("estado", "vigente")).all()
+        return exportar.excel("alivios_financieros", "Alivios", ENCABEZADOS,
+                              _filas_export(alivios, ids_con_sustento([x.id for x in alivios])))
     filas = []
     for a in _filtrar_acuerdos().limit(100000):
         prox = a.proxima_cuota
