@@ -8,6 +8,11 @@
   .grafico { position: relative; height: 280px; }
   .kpi .sub { font-size: .8rem; color: #6c757d; }
   .nav-tablero .nav-link { font-weight: 600; }
+  /* Matriz de transición: azul = mejoró, gris = se mantuvo, naranja = empeoró (sin rojo: el rojo es de alertas). */
+  .matriz-transicion td { min-width: 3.6rem; }
+  .mt-mejor { background: #dbeafb; } .mt-igual { background: #eef0f2; outline: 2px solid #9aa5b1; outline-offset: -2px; }
+  .mt-peor { background: #fde3d3; } .mt-salio { background: #e3f1e6; }
+  .mt-leyenda { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: middle; }
   @media print { .no-imprimir { display: none !important; } .tab-pane { display: block !important; opacity: 1 !important; } .grafico { height: 220px; } }
 </style>
 <div class="viz-root">
@@ -255,6 +260,21 @@ let califHecho = false;
 function graficosRiesgo() {
   if (califHecho) return; califHecho = true;
   barras('gCalif', dims.calificacion.map(x => x[0]), dims.calificacion.map(x => x[1]), {dinero: true});
+  const ec = {{ d.evolucion_calificacion|map(attribute='fecha_txt')|list|tojson }}.map((f, i) => ({fecha: f, tipo: {{ d.evolucion_calificacion|map(attribute='tipo')|list|tojson }}[i], saldos: {{ d.evolucion_calificacion|map(attribute='saldos_num')|list|tojson }}[i]}));
+  if (document.getElementById('gEvolCalif') && ec.length) {
+    // Escala secuencial de azul (A1, menos riesgo) a naranja oscuro (E, pérdida): las calificaciones tienen orden.
+    const RAMPA = ['#cfe3f7', '#9cc5ee', '#5f9fdf', '#2f6fb0', '#f9c9a5', '#f4a06a', '#e8793a', '#b85a22', '#6e3510'];
+    const CAL = ['A1', 'A2', 'A3', 'B1', 'B2', 'C1', 'C2', 'D', 'E'];
+    new Chart(document.getElementById('gEvolCalif'), {type: 'bar',
+      data: {labels: ec.map(x => x.fecha + (new Set(ec.map(y => y.tipo)).size > 1 ? ' ' + x.tipo.slice(0, 5) : '')),
+        datasets: CAL.map((c, i) => ({label: c, data: ec.map(x => Number(x.saldos[c])), backgroundColor: RAMPA[i], borderColor: '#fff', borderWidth: 1}))
+          .filter(ds => ds.data.some(v => v > 0))},
+      options: {maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+        plugins: {legend: {position: 'top', align: 'start', labels: {boxWidth: 10, boxHeight: 10}},
+          tooltip: {callbacks: {label: c => `${c.dataset.label}: ${dinero(c.raw)}`}}},
+        scales: {x: {stacked: true, grid: {display: false}}, y: {stacked: true, beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {callback: v => dinero(v).replace(',00', '')}}}}});
+  }
+  barras('gTramosPago', {{ d.tramos_pago|map(attribute='tramo')|list|tojson }}, {{ d.tramos_pago|map(attribute='recuperado')|map('float')|list|tojson }}, {dinero: true});
   barras('gPagosCalif', {{ d.pagos_calificacion|map(attribute='calificacion')|list|tojson }}, {{ d.pagos_calificacion|map(attribute='monto')|map('float')|list|tojson }}, {dinero: true});
 }
 document.querySelector('[data-seccion="riesgo"]').addEventListener('shown.bs.tab', graficosRiesgo);

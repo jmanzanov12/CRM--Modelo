@@ -266,6 +266,10 @@ class CargaDetalle(db.Model):
     saldo_anterior = db.Column(db.Numeric(14, 2))
     dias_mora = db.Column(db.Integer)
     dias_mora_anterior = db.Column(db.Integer)
+    # Calificación de riesgo en este corte y en el corte anterior (del core o calculada): son la base del
+    # evolutivo de cada socio y de la matriz de transición entre calificaciones.
+    calificacion = db.Column(db.String(3))
+    calificacion_anterior = db.Column(db.String(3))
 
     carga = db.relationship("Carga", back_populates="detalles")
     operacion = db.relationship("Operacion")

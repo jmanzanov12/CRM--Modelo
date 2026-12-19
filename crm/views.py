@@ -17,6 +17,7 @@ from werkzeug.utils import secure_filename
 from . import exportar, geo, riesgo
 from .firmas import ESTADOS as ESTADOS_FIRMA
 from .geo import puntos_del_socio
+from .evolucion import evolutivo_socio
 from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
@@ -181,6 +182,7 @@ def ficha(socio_id):
     return render_template(
         "socios/ficha.html", socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
+        evolucion=evolutivo_socio(operaciones, pagos), NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
         documentos=documentos_lista, historial_asig=historial_asig,
         puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
