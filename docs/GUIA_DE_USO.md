@@ -167,6 +167,24 @@ Si el socio presentó un reclamo, toque **Registrar reclamo**, adjunte la resolu
 
 Los acuerdos que nacen de un reclamo quedan marcados.
 
+### Alivios financieros y diferimiento de cuotas (fenómeno El Niño)
+
+Cuando el socio pide diferir sus cuotas (Res. JPRFM-2026-051-F: hasta 90 días, una sola vez por entidad,
+una o varias operaciones en la misma solicitud), toque **Registrar alivio / diferimiento** en su ficha:
+
+- Marque las operaciones, el tipo de alivio, si la solicitud fue **física o electrónica**, el inicio y los
+  días (o la fecha en que concluye), la próxima cuota y la nueva última cuota.
+- Adjunte la solicitud, la aceptación del socio o la tabla actualizada. Si aún no la tiene, puede
+  registrar el alivio igual: quedará **sin sustento** en alertas y en el tablero hasta que la suba.
+- La ficha muestra arriba si el socio tiene alivio, cuándo concluye, la próxima cuota y la última cuota.
+- Cada mes, antes de que concluya y antes de la primera cuota, el CRM avisa al responsable, a quien
+  tramitó el alivio, a la administración y al socio (al socio solo en el horario legal de contacto).
+- En **Alivios financieros** (menú) verá todos los socios con alivio, cuántos tramitó cada abogado o
+  gestor y en qué fechas concluyen, y los que no tienen documento. Todo se exporta a Excel.
+- **Cargar alivios o solicitudes:** suba el reporte del core en Excel o muchas solicitudes a la vez; cada
+  archivo va al expediente del socio por la cédula o el número de operación de su nombre o su contenido.
+- Si un alivio se registró por error, se **anula** con su motivo: no se borra del historial.
+
 ## 11. Seguimiento y alertas
 
 - **Seguimiento:** acuerdos con pagos vencidos, pagos de los próximos 7 días, acuerdos vigentes, casos

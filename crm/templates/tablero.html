@@ -54,7 +54,7 @@
 {# Indicadores principales #}
 <div class="row g-3 mb-3">
   {% set tiles = [
-    ('Cartera activa', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ d.socios_activos ~ ' socios', 'Saldo total de las operaciones que siguen en cobranza.'),
+    ('Cartera vigente cargada', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ d.en_mora ~ ' en mora (' ~ (d.saldo_en_mora|dinero) ~ ')', 'Todas las operaciones que vinieron en la última carga del core y no se han retirado: al día y en mora, judiciales y extrajudiciales. Las retiradas (pagadas, canceladas o que ya no vienen) no se cuentan. «En mora» = con 1 o más días de mora.'),
     ('Recuperación', d.recuperado|dinero, d.tasa_recuperacion ~ '% recuperado de la cartera asignada · pagos registrados ' ~ (d.pagos|dinero), 'Recuperado = baja de saldo entre cargas + saldo de las operaciones que salieron. % recuperado = recuperado ÷ (saldo que aún queda + recuperado). Ej.: de $100.000 asignados se recuperan $15.000 → 15%.'),
     ('Casos con acuerdo vigente', d.casos_con_acuerdo, d.vigentes_en_riesgo ~ ' con cuotas vencidas', 'Operaciones con un acuerdo de pago vigente.'),
     ('% de promesas cumplidas', d.tasa_promesas ~ '%', d.promesas_cumplidas ~ ' de ' ~ (d.promesas_cumplidas + d.promesas_incumplidas) ~ ' vencidas', 'Promesas de pago cumplidas ÷ promesas cuya fecha ya pasó (cumplidas + incumplidas).'),
@@ -88,7 +88,7 @@
       {% if d.evolucion %}<div class="grafico"><canvas id="gEvolucion" role="img" aria-label="Evolución del saldo por carga"></canvas></div>
       {% else %}<p class="text-muted mb-0">Aún no hay cargas completas para mostrar la evolución.</p>{% endif %}
     </div></div></div>
-    <div class="col-lg-5"><div class="card h-100"><div class="card-header">Saldo activo por días de mora</div><div class="card-body">
+    <div class="col-lg-5"><div class="card h-100"><div class="card-header">Saldo vigente por días de mora</div><div class="card-body">
       <div class="grafico"><canvas id="gMora" role="img" aria-label="Saldo por tramo de mora"></canvas></div>
       <table class="table table-sm tabla-compacta mt-2 mb-0"><thead><tr><th>Días de mora</th><th class="text-end">Operaciones</th><th class="text-end">Saldo</th></tr></thead>
         <tbody>{% for t in d.tramos_mora %}<tr><td>{{ t.tramo }}</td><td class="text-end">{{ t.operaciones }}</td><td class="text-end">{{ t.saldo|dinero }}</td></tr>{% endfor %}</tbody></table>
@@ -97,7 +97,7 @@
 
   <div class="card mb-3"><div class="card-header">Recuperación por responsable</div>
     <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
-      <thead><tr><th>Responsable</th><th class="text-end">Operaciones activas</th><th class="text-end">Saldo activo</th><th class="text-end" title="Cuánto bajó el saldo de las operaciones que siguen en cartera, entre una carga y la siguiente">Baja de saldo <i class="bi bi-info-circle"></i></th><th class="text-end" title="Saldo de las operaciones que salieron de la cartera (pagadas, canceladas o retiradas por el core)">Saldo de operaciones que salieron <i class="bi bi-info-circle"></i></th><th class="text-end" title="Baja de saldo + saldo de operaciones que salieron">Recuperación total <i class="bi bi-info-circle"></i></th><th class="text-end">Pagos registrados</th><th class="text-end" title="Recuperado ÷ (saldo que aún queda + recuperado) de la cartera de cada responsable">% recuperado de su cartera <i class="bi bi-info-circle"></i></th></tr></thead>
+      <thead><tr><th>Responsable</th><th class="text-end">Operaciones vigentes</th><th class="text-end">Saldo vigente</th><th class="text-end" title="Cuánto bajó el saldo de las operaciones que siguen en cartera, entre una carga y la siguiente">Baja de saldo <i class="bi bi-info-circle"></i></th><th class="text-end" title="Saldo de las operaciones que salieron de la cartera (pagadas, canceladas o retiradas por el core)">Saldo de operaciones que salieron <i class="bi bi-info-circle"></i></th><th class="text-end" title="Baja de saldo + saldo de operaciones que salieron">Recuperación total <i class="bi bi-info-circle"></i></th><th class="text-end">Pagos registrados</th><th class="text-end" title="Recuperado ÷ (saldo que aún queda + recuperado) de la cartera de cada responsable">% recuperado de su cartera <i class="bi bi-info-circle"></i></th></tr></thead>
       <tbody>{% for x in d.recuperacion_responsable %}
         <tr><td>{{ x.responsable }}</td><td class="text-end">{{ x.operaciones }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.reduccion|dinero }}</td><td class="text-end">{{ x.retirado|dinero }}</td><td class="text-end fw-semibold">{{ x.recuperado|dinero }}</td><td class="text-end">{{ x.pagos|dinero }}</td><td class="text-end">{{ x.tasa }}%</td></tr>
       {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin datos en el periodo.</td></tr>{% endfor %}</tbody></table></div></div>

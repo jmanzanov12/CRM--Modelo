@@ -191,3 +191,15 @@ C:\crm\crm-servicio.exe start
 | «Bad Gateway» | El servicio del CRM está detenido: `C:\crm\crm-servicio.exe status`. |
 | No llegan correos de alertas | Datos `MAIL_*` del `.env`; reinicie el servicio después de cambiarlos. |
 | El respaldo falla | Ruta de `CRM_PG_DUMP`. |
+
+## Corte diario de cartera desde una carpeta compartida
+
+1. Cree o comparta la carpeta donde se deja cada día el reporte de cartera del core (puede tener subcarpetas por mes,
+   por ejemplo `Cartera Alianza\12 DICIEMBRE\Cartera 19 diciembre 2026 8 am.xlsx`).
+2. Dé permiso de **lectura** sobre esa carpeta a la cuenta con la que corre el servicio del CRM (WinSW). Si es una
+   carpeta de red, use la ruta completa `\\servidor\compartida\Cartera Alianza`, no una letra de unidad.
+3. En el CRM: **Carga masiva de cartera → Corte diario automático**, escriba la carpeta, el tipo de cartera, marque
+   **Activado** y pulse **Revisar la carpeta ahora** para probar.
+
+El CRM revisa la carpeta cada 10 minutos y carga solo el archivo más nuevo, como carga completa con asignación
+automática. No mueve ni borra los archivos. El resultado queda en la misma pantalla y en el historial de cargas.

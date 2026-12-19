@@ -68,6 +68,11 @@ def create_app(config_class=Config):
 
     app.register_blueprint(asignacion_bp)
     from .notificaciones import bp as notificaciones_bp
+    from .contactos import bp as contactos_bp
+    from .gestion_automatica import bp as gestion_automatica_bp
+
+    app.register_blueprint(contactos_bp)
+    app.register_blueprint(gestion_automatica_bp)
 
     app.register_blueprint(notificaciones_bp)
     from .ayuda import bp as ayuda_bp
@@ -82,6 +87,9 @@ def create_app(config_class=Config):
     app.register_blueprint(doble_factor_bp)
 
     app.register_blueprint(firma_bp)
+    from .alivios import bp as alivios_bp
+
+    app.register_blueprint(alivios_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero
@@ -296,6 +304,21 @@ def registrar_comandos(app):
 
         click.echo(enviar_automaticas())
 
+    @app.cli.command("gestion-automatica")
+    def gestion_automatica_cmd():
+        """Planifica (a la hora límite) y envía las gestiones automáticas que ya tocan. El servidor lo hace
+        solo cada minuto; sirve para el Programador de tareas de Windows si el CRM corre sin su programador."""
+        from .gestion_automatica import ciclo
+
+        click.echo(dict(ciclo()))
+
+    @app.cli.command("avisos-alivios")
+    def avisos_alivios():
+        """Envía hoy los avisos de alivios financieros (también salen solos con la agenda diaria)."""
+        from .alivios import enviar_avisos
+
+        click.echo(enviar_avisos())
+
     @app.cli.command("demo")
     def demo():
         """Carga usuarios y cartera de ejemplo para probar el sistema."""
@@ -325,6 +348,12 @@ def registrar_comandos(app):
                 for u in User.query.filter(User.usuario != "admin").all():
                     u.set_password(clave_demo)
                 db.session.commit()
+        from .models import Configuracion
+
+        if not db.session.get(Configuracion, "notif_simulacion"):
+            # En la prueba con datos ficticios nada sale a teléfonos o correos reales: todo se simula.
+            db.session.add(Configuracion(clave="notif_simulacion", valor="1"))
+            db.session.commit()
         click.echo("Versión de prueba lista.")
 
     @app.cli.command("enviar-alertas")

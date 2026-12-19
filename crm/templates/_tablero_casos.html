@@ -1,6 +1,6 @@
 {# ======================= CASOS (conteos y cortes de la cartera activa) ======================= #}
 <div class="tab-pane fade {{ 'show active' if seccion == 'casos' }}" id="casos">
-  <p class="small text-muted">Cartera activa al día de hoy, con los filtros de cartera, responsable y agencia (las fechas no aplican a estos conteos).</p>
+  <p class="small text-muted">Cartera vigente cargada (al día y en mora, sin las retiradas), con los filtros de cartera, responsable y agencia (las fechas no aplican a estos conteos).</p>
   <div class="row g-2 mb-3">
     {% for etiqueta, n in d.conteos_casos %}
     <div class="col-6 col-md-4 col-xl-3"><div class="card kpi h-100"><div class="card-body py-2">
@@ -35,7 +35,7 @@
 <div class="tab-pane fade {{ 'show active' if seccion == 'riesgo' }}" id="riesgo">
   <p class="small text-muted">La calificación es la que envía el core; si no la envía, el CRM la calcula con los días de mora y el segmento del crédito (tabla de la SEPS para cooperativas). Cada pago guarda la calificación que tenía el socio el día que pagó.</p>
   <div class="row g-3 mb-3">
-    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Cartera activa por calificación</div><div class="card-body">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Cartera vigente por calificación</div><div class="card-body">
       {% set cal = d.dimensiones.calificacion[1] %}
       <div class="grafico"><canvas id="gCalif" role="img" aria-label="Saldo de la cartera por calificación de riesgo"></canvas></div>
       <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">

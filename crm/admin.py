@@ -497,3 +497,29 @@ def logo_entidad():
     if not reg or not reg.valor:
         abort(404)
     return send_from_directory(os.path.join(current_app.config["UPLOAD_FOLDER"], "_logo"), reg.valor, max_age=86400)
+
+
+@bp.route("/corte-diario", methods=["POST"])
+@rol_requerido("admin")
+def corte_diario():
+    """Configura la carga automática del corte diario de cartera desde una carpeta compartida."""
+    from .corte_diario import revisar_corte
+    from .intercambio import guardar_conf
+
+    f = request.form
+    if f.get("accion") == "revisar":
+        try:
+            r = revisar_corte(forzar=True, esperar=0)
+        except OSError as exc:
+            r = f"No se pudo leer la carpeta: {exc}"
+        flash(r or "No hay un corte nuevo: el más reciente ya está cargado.", "info")
+        return redirect(url_for("main.cargas") + "#corte")
+    tipo = f.get("tipo") if f.get("tipo") in ("extrajudicial", "judicial") else "extrajudicial"
+    guardar_conf("corte_activo", "1" if f.get("activo") else "0")
+    guardar_conf("corte_carpeta", (f.get("carpeta") or "").strip())
+    guardar_conf("corte_tipo", tipo)
+    guardar_conf("corte_perfil", f.get("perfil") or "")
+    auditar("corte_diario_configurado", f"{'activo' if f.get('activo') else 'inactivo'}: {f.get('carpeta')}")
+    db.session.commit()
+    flash("Carga automática del corte diario guardada.", "success")
+    return redirect(url_for("main.cargas") + "#corte")

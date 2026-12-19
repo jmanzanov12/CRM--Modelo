@@ -19,7 +19,7 @@ CATALOGOS = {
     "tipo_documento": [
         "Demanda", "Providencia / auto", "Razón de citación", "Sentencia", "Acuerdo de pago firmado",
         "Acta transaccional", "Comprobante de pago", "Pagaré", "Notificación", "Fotografía de visita",
-        "Cédula", "Reclamo / resolución SEPS", "Otro",
+        "Cédula", "Reclamo / resolución SEPS", "Solicitud de alivio financiero", "Otro",
     ],
 }
 
