@@ -79,3 +79,38 @@ def color(calif):
     """Clase de Bootstrap para la insignia de la calificación."""
     letra = (calif or "A")[0]
     return {"A": "success", "B": "warning", "C": "danger", "D": "danger", "E": "dark"}.get(letra, "secondary")
+
+
+# --------------------------------------------------------------------------
+# Evolución (migración) entre calificaciones
+# --------------------------------------------------------------------------
+def nivel(calif):
+    """Posición de la calificación (A1 = 0 … E = 8). Sirve para saber si mejoró o empeoró."""
+    c = normalizar_calificacion(calif)
+    return CALIFICACIONES.index(c) if c else None
+
+
+def movimiento(antes, despues):
+    """'mejoró', 'se mantuvo' o 'empeoró' al pasar de una calificación a otra (None si falta una)."""
+    a, d = nivel(antes), nivel(despues)
+    if a is None or d is None:
+        return None
+    return "mejoró" if d < a else ("empeoró" if d > a else "se mantuvo")
+
+
+def de_corte(guardada, dias_mora, producto=None):
+    """Calificación de una foto de carga: la guardada en ese corte o, en cargas antiguas, la calculada."""
+    return normalizar_calificacion(guardada) or calcular(dias_mora, producto)
+
+
+# Tramos de días de mora en que paga el socio (para ver con cuánta mora se recupera la cartera).
+TRAMOS_PAGO = [(0, 0, "Al día (0)"), (1, 15, "1 a 15"), (16, 30, "16 a 30"), (31, 60, "31 a 60"),
+               (61, 90, "61 a 90"), (91, 180, "91 a 180"), (181, 360, "181 a 360"), (361, None, "Más de 360")]
+
+
+def tramo_pago(dias):
+    d = max(int(dias or 0), 0)
+    for desde, hasta, nombre in TRAMOS_PAGO:
+        if d >= desde and (hasta is None or d <= hasta):
+            return nombre
+    return TRAMOS_PAGO[-1][2]

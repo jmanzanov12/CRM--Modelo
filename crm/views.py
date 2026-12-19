@@ -17,6 +17,7 @@ from werkzeug.utils import secure_filename
 from . import exportar, geo, riesgo
 from .firmas import ESTADOS as ESTADOS_FIRMA
 from .geo import puntos_del_socio
+from .evolucion import evolutivo_socio
 from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
@@ -194,10 +195,12 @@ def ficha(socio_id):
         alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),
         TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
+        evolucion=evolutivo_socio(operaciones, pagos), NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
         documentos=documentos_lista, historial_asig=historial_asig,
         puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
         reclamos=Reclamo.query.filter_by(socio_id=socio.id).order_by(Reclamo.cerrado, Reclamo.fecha.desc()).all(),
+        contactos=contactos_mod.lista(socio), contactos_mod=contactos_mod,
         reservado=any(caso_reservado(current_user, o) for o in operaciones if o.estado == "activa"),
         modelos_doc=[m for m in Plantilla.query.filter(Plantilla.activo.is_(True), Plantilla.tipo.notin_(("correo", "whatsapp")))
                      .order_by(Plantilla.tipo, Plantilla.nombre) if any(m.aplica_a(o.tipo_cartera) for o in operaciones)],
@@ -377,31 +380,33 @@ CAMPOS_CONTACTO = {"celular": "Celular", "telefono": "Teléfono", "email": "Emai
                    "direccion_trabajo": "Dirección de trabajo"}
 
 
+from . import contactos as contactos_mod  # noqa: E402  (varios teléfonos, correos y direcciones por socio)
+
+
 @bp.route("/socio/<int:socio_id>/datos", methods=["POST"])
 @login_required
 def actualizar_datos(socio_id):
-    """Registra información nueva del socio (teléfono, dirección…) y deja constancia en el historial."""
+    """Registra información nueva del socio como dato principal (el anterior se conserva en la lista de
+    contactos) y deja constancia en el historial con la causa."""
+    from .contactos import CAMPO_SOCIO, agregar
+
     socio = db.get_or_404(Socio, socio_id)
     if not puede_ver_socio(current_user, socio):
         abort(403)
-    cambios = []
-    for campo, etiqueta in CAMPOS_CONTACTO.items():
-        nuevo = (request.form.get(campo) or "").strip()
-        anterior = getattr(socio, campo) or ""
-        if nuevo and nuevo != anterior:
-            cambios.append(f"{etiqueta}: {anterior or '(vacío)'} → {nuevo}")
-            setattr(socio, campo, nuevo)
-    if not cambios:
+    causa = (request.form.get("causa") or request.form.get("fuente") or "").strip()
+    nuevos = [(tipo, (request.form.get(campo) or "").strip()) for tipo, campo in CAMPO_SOCIO.items()]
+    nuevos = [(t, v) for t, v in nuevos if v and v != (getattr(socio, CAMPO_SOCIO[t]) or "")]
+    if not nuevos:
         flash("No hubo cambios en los datos de contacto.", "info")
         return redirect(url_for("main.ficha", socio_id=socio.id))
-    socio.fecha_actualizacion_datos = ahora()
-    op = operaciones_visibles(current_user, socio.operaciones.filter_by(estado="activa")).first() \
-        or socio.operaciones.first()
-    fuente = (request.form.get("fuente") or "").strip()
-    registrar_gestion(op, current_user, categoria="prejudicial", tipo=TIPO_ACTUALIZACION_DATOS,
-                      resultado="Información nueva",
-                      observacion="\n".join(cambios) + (f"\nFuente: {fuente}" if fuente else ""))
-    db.session.commit()
+    try:
+        for tipo, valor in nuevos:
+            agregar(socio, tipo, valor, causa, current_user, principal=True, autorizado_avisos=True)
+        db.session.commit()
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+        return redirect(url_for("main.ficha", socio_id=socio.id) + "#contactos")
     flash("Datos del socio actualizados y registrados en el historial.", "success")
     return redirect(url_for("main.ficha", socio_id=socio.id) + "#historial")
 

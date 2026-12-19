@@ -290,6 +290,13 @@ def iniciar_programador(app):
                             enviar_agenda_diaria(momento.date())
             except Exception as exc:  # nunca detener el servidor por un error de correo
                 app.logger.error(f"Error en la agenda diaria por correo: {exc}")
+            try:  # gestión automática diaria (socios que el asesor no gestionó): planifica y envía
+                with app.app_context():
+                    from .gestion_automatica import ciclo as ciclo_gestion_automatica
+
+                    ciclo_gestion_automatica()
+            except Exception as exc:  # nunca detener el servidor por esto
+                app.logger.error(f"Error en la gestión automática: {exc}")
             time.sleep(60)
 
     hilo = threading.Thread(target=ciclo, name="agenda-correos", daemon=True)

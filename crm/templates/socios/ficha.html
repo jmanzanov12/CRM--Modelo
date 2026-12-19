@@ -49,6 +49,7 @@
         {% if socio.email %}<span><i class="bi bi-envelope"></i> <a href="mailto:{{ socio.email }}">{{ socio.email }}</a></span>{% endif %}
         {% if socio.direccion or socio.domicilio_lat is not none %}<span><i class="bi bi-geo-alt"></i> {{ socio.direccion or 'Domicilio' }}{% if socio.domicilio_lat is not none %} <a href="{{ geo.enlace_ruta(socio.domicilio_lat, socio.domicilio_lng) }}" target="_blank" rel="noopener" class="badge text-bg-primary text-decoration-none" title="Ruta en Google Maps desde donde estoy"><i class="bi bi-sign-turn-right"></i> Cómo llegar</a>{% endif %}</span>{% endif %}
         {% if socio.direccion_trabajo or socio.trabajo_lat is not none %}<span><i class="bi bi-building"></i> {{ socio.direccion_trabajo or 'Trabajo' }}{% if socio.trabajo_lat is not none %} <a href="{{ geo.enlace_ruta(socio.trabajo_lat, socio.trabajo_lng) }}" target="_blank" rel="noopener" class="badge text-bg-primary text-decoration-none"><i class="bi bi-sign-turn-right"></i> Cómo llegar</a>{% endif %}</span>{% endif %}
+        {% set n_contactos = contactos|selectattr('activo')|list|length %}<a href="#contactos" class="no-imprimir"><i class="bi bi-person-lines-fill"></i> {{ n_contactos }} dato(s) de contacto</a>
       </div>
       <div class="mt-1 small no-imprimir">
         {% if bloqueados %}<span class="text-danger"><i class="bi bi-slash-circle"></i> No contactar por: {% for m in bloqueados|sort %}{{ MEDIOS[m] }}{{ ', ' if not loop.last }}{% endfor %}.</span>
@@ -195,6 +196,78 @@
         {% endfor %}
         </tbody>
       </table></div>
+    </div>
+
+    {# ---------- Evolución de la calificación de riesgo ---------- #}
+    {% if evolucion %}
+    <div class="card mb-3" id="evolucion-riesgo">
+      <div class="card-header"><i class="bi bi-graph-up"></i> Evolución de la calificación de riesgo
+        <i class="bi bi-info-circle small" title="Sale de cada corte de cartera que se carga: en qué calificación estuvo la operación, cuándo cambió y en qué calificación y con cuántos días de mora pagó (baja de saldo entre cargas, salida de cartera o pago registrado). La flecha compara con la calificación anterior."></i></div>
+      <div class="card-body">
+      {% for ev in evolucion %}{% set op = ev.operacion %}
+        <div class="{{ 'border-top pt-3 mt-3' if not loop.first }}">
+        <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+          <strong>Op. {{ op.numero }}</strong>
+          <span>Actual <span class="badge text-bg-{{ color_calif(ev.actual) }}">{{ ev.actual }}</span></span>
+          {% if ev.inicial %}<span class="small text-muted">Primera vez en el CRM: <span class="badge text-bg-{{ color_calif(ev.inicial) }}">{{ ev.inicial }}</span></span>{% endif %}
+          {% if ev.peor %}<span class="small text-muted" title="La calificación de más riesgo que tuvo en los cortes cargados">Peor: <span class="badge text-bg-{{ color_calif(ev.peor) }}">{{ ev.peor }}</span></span>{% endif %}
+          {% if ev.mejor %}<span class="small text-muted">Mejor: <span class="badge text-bg-{{ color_calif(ev.mejor) }}">{{ ev.mejor }}</span></span>{% endif %}
+          <span class="small text-muted">{{ ev.cortes }} corte{{ 's' if ev.cortes != 1 }} cargado{{ 's' if ev.cortes != 1 }}</span>
+        </div>
+        {% if ev.pago_en %}<div class="small mb-2"><strong>Pagó en:</strong>
+          {% for x in ev.pago_en %}<span class="badge text-bg-{{ color_calif(x.calificacion) }}">{{ x.calificacion }}</span> {{ x.monto|dinero }} ({{ x.veces }} vez{{ 'es' if x.veces != 1 }}){{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+        {% if ev.grafico.dias|length > 1 %}<div style="position: relative; height: 170px" class="mb-2"><canvas class="g-evol-mora" data-indice="{{ loop.index0 }}" role="img" aria-label="Días de mora de la operación {{ op.numero }} en cada corte"></canvas></div>{% endif %}
+        <div class="row g-3">
+          <div class="col-12"><div class="small fw-semibold mb-1">Calificaciones por las que pasó</div>
+            <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+              <thead><tr><th>Calificación</th><th>Desde</th><th>Hasta</th><th class="text-end">Días de mora</th><th class="text-end">Saldo</th></tr></thead>
+              <tbody>{% for t in ev.tramos %}<tr>
+                <td>{% if t.calificacion in NOMBRES_RIESGO %}<span class="badge text-bg-{{ color_calif(t.calificacion) }}">{{ t.calificacion }}</span>{% else %}<span class="badge text-bg-light border">{{ t.calificacion }}</span>{% endif %}
+                  {% if t.movimiento == 'mejoró' %}<i class="bi bi-arrow-down-short text-primary" title="Mejoró respecto de la anterior"></i>{% elif t.movimiento == 'empeoró' %}<i class="bi bi-arrow-up-short text-danger" title="Empeoró respecto de la anterior"></i>{% endif %}</td>
+                <td>{{ t.desde|fecha }}</td><td>{{ t.hasta|fecha if t.cortes > 1 else '' }}</td>
+                <td class="text-end">{% if t.calificacion in NOMBRES_RIESGO %}{{ t.mora_min }}{% if t.mora_max != t.mora_min %}–{{ t.mora_max }}{% endif %}{% endif %}</td>
+                <td class="text-end">{% if t.calificacion in NOMBRES_RIESGO %}{{ t.saldo_final|dinero }}{% endif %}</td></tr>{% endfor %}</tbody>
+            </table></div></div>
+          <div class="col-12"><div class="small fw-semibold mb-1">Pagos: en qué calificación y con cuántos días de mora</div>
+            {% if ev.eventos %}<div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+              <thead><tr><th>Fecha</th><th>Cómo</th><th class="text-end">Monto</th><th>Calif.</th><th class="text-end">Mora</th></tr></thead>
+              <tbody>{% for e in ev.eventos %}<tr><td>{{ e.fecha|fecha }}</td><td class="small">{{ e.tipo }}</td><td class="text-end">{{ e.monto|dinero }}</td>
+                <td>{% if e.calificacion %}<span class="badge text-bg-{{ color_calif(e.calificacion) }}">{{ e.calificacion }}</span>{% endif %}</td>
+                <td class="text-end">{{ e.dias_mora if e.dias_mora is not none else '' }}{% if e.dias_mora is not none %} d{% endif %}</td></tr>{% endfor %}</tbody>
+            </table></div>{% else %}<p class="small text-muted mb-0">Aún no registra pagos ni bajas de saldo.</p>{% endif %}</div>
+        </div>
+        </div>
+      {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    {# ---------- Teléfonos, correos y direcciones ---------- #}
+    {% set activos_c = contactos|selectattr('activo')|list %}
+    <div class="card mb-3" id="contactos">
+      <div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-person-lines-fill"></i> Teléfonos, correos y direcciones ({{ activos_c|length }})</span>
+        <button class="btn btn-sm btn-outline-primary no-imprimir" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-plus-circle"></i> Agregar</button></div>
+      <div class="table-responsive"><table class="table tabla-compacta mb-0">
+        <thead><tr><th>Dato</th><th>De quién</th><th>Causa por la que se agregó</th><th>Registrado</th><th class="no-imprimir"></th></tr></thead>
+        <tbody>{% for k in contactos %}<tr class="{{ 'text-muted' if not k.activo }}">
+          <td><div class="small text-muted">{{ contactos_mod.TIPOS.get(k.tipo, k.tipo) }}{% if k.etiqueta %} · {{ k.etiqueta }}{% endif %}</div>
+            {% if not k.activo %}<s>{{ k.valor }}</s>{% elif k.tipo in ('celular', 'telefono') %}<a href="tel:{{ k.valor }}">{{ k.valor }}</a>{% elif k.tipo == 'correo' %}<a href="mailto:{{ k.valor }}">{{ k.valor }}</a>{% else %}{{ k.valor }}{% endif %}
+            {% if k.principal and k.activo %}<span class="badge text-bg-primary">Principal</span>{% endif %}
+            {% if not k.activo %}<span class="badge text-bg-secondary">De baja</span>{% elif k.pertenece == 'titular' and not k.autorizado_avisos %}<span class="badge text-bg-light border" title="El socio no lo entregó para avisos: no se usa en avisos ni gestiones automáticas">Sin avisos</span>{% endif %}</td>
+          <td class="small">{{ contactos_mod.PERTENECE.get(k.pertenece, k.pertenece) }}</td>
+          <td class="small">{{ k.causa }}{% if not k.activo %}<div class="text-danger">Baja {{ k.fecha_baja|fecha }}: {{ k.causa_baja }}</div>{% endif %}</td>
+          <td class="small">{{ k.creado|fecha }}{% if k.usuario %}<div class="text-muted">{{ k.usuario.nombre }}</div>{% endif %}</td>
+          <td class="no-imprimir text-end text-nowrap">{% if k.activo %}
+            {% if k.id and not k.principal and k.pertenece == 'titular' %}<form method="post" class="d-inline" action="{{ url_for('contactos.hacer_principal', socio_id=socio.id, contacto_id=k.id) }}">{{ csrf() }}<button class="btn btn-sm btn-outline-secondary" title="Usar como principal"><i class="bi bi-star"></i></button></form>{% endif %}
+            <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="collapse" data-bs-target="#baja{{ loop.index }}" title="Dar de baja (no se borra)"><i class="bi bi-slash-circle"></i></button>
+          {% endif %}</td></tr>
+          {% if k.activo %}<tr class="collapse no-imprimir" id="baja{{ loop.index }}"><td colspan="5">
+            <form method="post" class="d-flex gap-2 flex-wrap" action="{{ url_for('contactos.baja', socio_id=socio.id) }}">{{ csrf() }}
+              <input type="hidden" name="contacto_id" value="{{ k.id or '' }}"><input type="hidden" name="tipo" value="{{ k.tipo }}">
+              <input name="causa" class="form-control form-control-sm" style="max-width:420px" list="causasBaja" required minlength="4" placeholder="¿Por qué ya no sirve? (obligatorio)">
+              <button class="btn btn-sm btn-danger">Dar de baja</button></form></td></tr>{% endif %}
+        {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Sin datos de contacto. Use «Agregar».</td></tr>{% endfor %}</tbody></table></div>
+      <datalist id="causasBaja">{% for x in contactos_mod.CAUSAS_BAJA %}<option value="{{ x }}">{% endfor %}</datalist>
     </div>
 
     {# ---------- Historial ---------- #}
@@ -556,8 +629,9 @@
       <div class="d-flex gap-3">
         <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="correo" id="avC" {{ 'checked' if socio.email }}><label class="form-check-label" for="avC">Correo</label></div>
         <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="whatsapp" id="avW"><label class="form-check-label" for="avW">WhatsApp</label></div>
-        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="sms" id="avS"><label class="form-check-label" for="avS">SMS</label></div></div></div>
-    <div class="form-text">El texto sale del modelo configurado por la administración. Respeta la norma de contacto y queda en el historial.</div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="sms" id="avS"><label class="form-check-label" for="avS">SMS</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="llamada" id="avL"><label class="form-check-label" for="avL">Llamada (bot)</label></div></div></div>
+    <div class="form-text">El texto y el guion de la llamada salen del modelo configurado por la administración. Respeta la norma de contacto y queda en el historial.</div>
   </div>
   <div class="modal-footer"><button class="btn btn-primary"><i class="bi bi-send"></i> Enviar aviso</button></div>
   </form></div></div></div>
@@ -587,22 +661,27 @@
 {% endif %}
 
 <div class="modal fade" id="modalDatos" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
-  <form method="post" action="{{ url_for('main.actualizar_datos', socio_id=socio.id) }}">{{ csrf() }}
-  <div class="modal-header"><h5 class="modal-title">Información nueva del socio</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <form method="post" action="{{ url_for('contactos.nuevo', socio_id=socio.id) }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Agregar teléfono, correo o dirección</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
-    <p class="small text-muted">Escriba solo lo que cambió. Queda registrado en el historial y las próximas cargas del core no lo sobrescriben.</p>
+    <p class="small text-muted">Puede registrar varios. Los anteriores no se borran: quedan en la lista y en el historial, y las cargas del core ya no sobrescriben lo que usted registre.</p>
     <div class="row g-2">
-      <div class="col-6"><label class="form-label">Celular</label><input name="celular" class="form-control" placeholder="{{ socio.celular or '' }}"></div>
-      <div class="col-6"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" placeholder="{{ socio.telefono or '' }}"></div>
-      <div class="col-12"><label class="form-label">Email</label><input name="email" type="email" class="form-control" placeholder="{{ socio.email or '' }}"></div>
-      <div class="col-12"><label class="form-label">Dirección domicilio</label><input name="direccion" class="form-control" placeholder="{{ socio.direccion or '' }}"></div>
-      <div class="col-12"><label class="form-label">Dirección trabajo</label><input name="direccion_trabajo" class="form-control" placeholder="{{ socio.direccion_trabajo or '' }}"></div>
-      <div class="col-12"><label class="form-label">¿Cómo se obtuvo?</label><input name="fuente" class="form-control" placeholder="Ej.: visita, garante, consulta en buró"></div>
+      <div class="col-6"><label class="form-label">¿Qué dato?</label><select name="tipo" class="form-select" required>{% for k, v in contactos_mod.TIPOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-6"><label class="form-label">De quién</label><select name="pertenece" class="form-select">{% for k, v in contactos_mod.PERTENECE.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-12"><label class="form-label">Número, correo o dirección</label><input name="valor" class="form-control" required></div>
+      <div class="col-12"><label class="form-label">Causa por la que lo agrega <span class="text-danger">*</span></label>
+        <textarea name="causa" class="form-control" rows="2" required minlength="4" placeholder="Ej.: el socio entregó un número nuevo en la visita; el anterior no contesta"></textarea>
+        <div class="form-text">Ideas: {% for x in contactos_mod.CAUSAS_SUGERIDAS[:4] %}<a href="#" class="causa-sugerida">{{ x }}</a>{{ ' · ' if not loop.last }}{% endfor %}</div></div>
+      <div class="col-12"><label class="form-label">Etiqueta (opcional)</label><input name="etiqueta" class="form-control" placeholder="Ej.: celular del trabajo, casa de la madre"></div>
+      <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="principal" value="1" id="cPrin" checked><label class="form-check-label" for="cPrin">Usar como principal (el que se ve arriba en la ficha)</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="autorizado_avisos" value="1" id="cAut" checked><label class="form-check-label" for="cAut">El socio lo entregó para recibir avisos (se usa en avisos y gestiones automáticas)</label></div>
+        <div class="form-text">Solo datos del socio, su codeudor o su garante: la norma prohíbe usar datos de familiares o terceros para cobrar.</div></div>
     </div>
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Guardar</button></div>
   </form>
 </div></div></div>
+<script>document.querySelectorAll('.causa-sugerida').forEach(a => a.addEventListener('click', e => { e.preventDefault(); a.closest('.col-12').querySelector('textarea').value = a.textContent; }));</script>
 
 <div class="modal fade" id="modalPago" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" action="{{ url_for('main.nuevo_pago') }}">{{ csrf() }}
@@ -711,6 +790,21 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
+{% if evolucion %}<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+(function () {
+  // Días de mora en cada corte; el punto lleva la calificación de ese día.
+  const datos = {{ evolucion|map(attribute='grafico')|list|tojson }};
+  document.querySelectorAll('.g-evol-mora').forEach(el => {
+    const g = datos[+el.dataset.indice];
+    new Chart(el, {type: 'line', data: {labels: g.fechas, datasets: [{data: g.dias, borderColor: '#2f5d8a', backgroundColor: '#2f5d8a',
+        borderWidth: 2, pointRadius: 3, pointHoverRadius: 6, stepped: false, tension: 0}]},
+      options: {maintainAspectRatio: false, plugins: {legend: {display: false},
+        tooltip: {callbacks: {label: c => `${c.raw} días de mora · ${g.calif[c.dataIndex]}`}}},
+        scales: {x: {grid: {display: false}, ticks: {maxTicksLimit: 8}}, y: {beginAtZero: true, title: {display: true, text: 'Días de mora'}, grid: {color: '#e9ecef'}, ticks: {precision: 0}}}}});
+  });
+})();
+</script>{% endif %}
 <script src="{{ url_for('static', filename='fotos.js') }}"></script>
 {% if puntos_mapa %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
 <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>

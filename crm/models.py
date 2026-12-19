@@ -266,6 +266,10 @@ class CargaDetalle(db.Model):
     saldo_anterior = db.Column(db.Numeric(14, 2))
     dias_mora = db.Column(db.Integer)
     dias_mora_anterior = db.Column(db.Integer)
+    # Calificación de riesgo en este corte y en el corte anterior (del core o calculada): son la base del
+    # evolutivo de cada socio y de la matriz de transición entre calificaciones.
+    calificacion = db.Column(db.String(3))
+    calificacion_anterior = db.Column(db.String(3))
 
     carga = db.relationship("Carga", back_populates="detalles")
     operacion = db.relationship("Operacion")
@@ -1000,6 +1004,62 @@ class EventoIntegracion(db.Model):
     ultimo_error = db.Column(db.String(300))
 
 
+class ContactoSocio(db.Model):
+    """Teléfonos, correos y direcciones del socio (puede tener varios de cada uno).
+
+    Cada dato nuevo se registra con la causa por la que se agrega. Nunca se borran: si un número deja de
+    servir se «da de baja» con su causa y queda en el historial.
+    """
+
+    __tablename__ = "contactos_socio"
+    id = db.Column(db.Integer, primary_key=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    tipo = db.Column(db.String(20), nullable=False)  # celular | telefono | correo | direccion | direccion_trabajo
+    valor = db.Column(db.String(300), nullable=False)
+    etiqueta = db.Column(db.String(80))  # p. ej. «Celular personal», «Casa de la madre»
+    pertenece = db.Column(db.String(15), default="titular")  # titular | codeudor | garante
+    causa = db.Column(db.String(500), nullable=False)
+    fuente = db.Column(db.String(20), default="usuario")  # usuario | anterior | movil | api
+    principal = db.Column(db.Boolean, default=False)
+    # El socio entregó este medio para recibir avisos (norma SPDP): solo estos se usan en avisos automáticos.
+    autorizado_avisos = db.Column(db.Boolean, default=True)
+    activo = db.Column(db.Boolean, default=True, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+    fecha_baja = db.Column(db.DateTime)
+    causa_baja = db.Column(db.String(500))
+    usuario_baja_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+
+    socio = db.relationship("Socio")
+    usuario = db.relationship("User", foreign_keys=[usuario_id])
+    usuario_baja = db.relationship("User", foreign_keys=[usuario_baja_id])
+
+
+class GestionProgramada(db.Model):
+    """Gestión automática del día (correo, llamada con bot, SMS o WhatsApp) para un socio que su
+    responsable no gestionó hasta la hora límite. Se planifica a una hora al azar dentro del horario legal
+    y se cancela sola si el asesor registra una gestión antes."""
+
+    __tablename__ = "gestiones_programadas"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.Date, nullable=False, index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False)
+    orden = db.Column(db.Integer, nullable=False)  # 1, 2, 3… del día
+    canal = db.Column(db.String(15), nullable=False)  # canal sorteado
+    programada = db.Column(db.DateTime, nullable=False, index=True)
+    estado = db.Column(db.String(15), default="pendiente", index=True)  # pendiente|en_curso|hecha|cancelada|omitida|error
+    canal_usado = db.Column(db.String(15))
+    destino = db.Column(db.String(200))
+    detalle = db.Column(db.String(500))
+    ejecutada = db.Column(db.DateTime)
+    notificacion_id = db.Column(db.Integer, db.ForeignKey("notificaciones.id"))
+
+    socio = db.relationship("Socio")
+    operacion = db.relationship("Operacion")
+    __table_args__ = (db.UniqueConstraint("socio_id", "fecha", "orden"),)
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Regla de José: ningún registro del historial se borra nunca (gestiones, documentos, acuerdos, pagos,
 # asignaciones, cargas, auditoría, reclamos, avisos…). Se corrigen con un registro nuevo, nunca eliminándolos.
@@ -1007,8 +1067,8 @@ class EventoIntegracion(db.Model):
 # (Las ubicaciones del seguimiento en línea de gestores sí se depuran a los 90 días por protección de datos, y las
 # cuotas pendientes de un plan reemplazado quedan escritas en la gestión «Modificación del plan de pagos».)
 HISTORIAL_PROTEGIDO = (Socio, Operacion, Carga, CargaDetalle, HistorialAsignacion, Gestion, Acuerdo, Pago, Documento,
-                       Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion,
-                       AlivioFinanciero)
+                       Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion, ContactoSocio,
+                       GestionProgramada, AlivioFinanciero)
 
 
 class HistorialProtegido(Exception):

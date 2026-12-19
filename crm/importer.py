@@ -27,6 +27,7 @@ from collections import defaultdict
 from openpyxl import load_workbook
 from sqlalchemy import func
 
+from . import riesgo
 from .models import tipo_proceso_de, Carga, CargaDetalle, HistorialAsignacion, Operacion, Socio, User, db
 from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, limpiar_cedula, limpiar_texto, normalizar
 
@@ -388,6 +389,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         anterior_tipo = op.tipo_cartera
         saldo_previo = op.saldo_total if resultado != "nuevo" else None
         mora_previa = op.dias_mora if resultado != "nuevo" else None
+        calif_previa = riesgo.de_operacion(op) if resultado != "nuevo" else None
         op.tipo_cartera = tipo_cartera
         op.estado = "activa"
         op.fecha_retiro = None
@@ -415,6 +417,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         det.operacion = op
         det.saldo_total, det.saldo_anterior = saldo_actual, saldo_previo
         det.dias_mora, det.dias_mora_anterior = op.dias_mora, mora_previa
+        det.calificacion, det.calificacion_anterior = riesgo.de_operacion(op), calif_previa
 
         # Asignación
         forzado = datos.get("asignar_a")
@@ -519,6 +522,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                     nombre=s.nombre if s else None, resultado="retirado", asignado_a_id=op.asignado_a_id,
                     mensaje="No vino en esta carga", saldo_total=0, saldo_anterior=op.saldo_total,
                     dias_mora=op.dias_mora, dias_mora_anterior=op.dias_mora,
+                    calificacion=riesgo.de_operacion(op), calificacion_anterior=riesgo.de_operacion(op),
                 ))
 
     db.session.add_all(detalles)
