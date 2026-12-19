@@ -43,7 +43,7 @@ def test_registrar_sin_documento_ficha_y_alertas(app):
     assert "hasta 90 días" in r.get_data(as_text=True)
     r = _registrar(c, [op1, ids["OP2"][0]], socio)
     html = r.get_data(as_text=True)
-    assert "Alivio financiero registrado en 2 operación(es)" in html and "SIN documento de sustento" in html
+    assert "registrado en 2 operación(es)" in html and "SIN documento de sustento" in html
     with app.app_context():
         a = AlivioFinanciero.query.filter_by(operacion_id=op1).one()
         assert a.fecha_fin == hoy() + timedelta(days=89) and a.estado == "vigente" and not a.tiene_sustento
@@ -201,3 +201,25 @@ def test_alivios_en_acuerdos_y_tablero(app):
     assert wb.active.max_row == 2
     html = c.get("/tablero").get_data(as_text=True)
     assert "Alivios financieros activos" in html and "Alivios sin documento de sustento" in html
+
+
+def test_registrar_desde_la_lista_con_documento(app):
+    c = app.test_client()
+    login(c, "admin")
+    _cartera(c)
+    html = c.get("/alivios").get_data(as_text=True)
+    for texto in ("Registrar alivio con documento", "Carga masiva desde Excel", "Plantilla", "Subir solicitudes"):
+        assert texto in html, texto
+    r = c.post("/alivios/nuevo", data={
+        "buscar": "0401234567", "tipo": "diferimiento_nino", "fecha_inicio": hoy().isoformat(), "dias": "60",
+        "archivo": (BytesIO(b"%PDF-1.4 solicitud"), "solicitud.pdf")}, content_type="multipart/form-data",
+        follow_redirects=True)
+    assert "registrado en 2 operación(es)" in r.get_data(as_text=True)
+    with app.app_context():
+        assert AlivioFinanciero.query.count() == 2 and all(a.tiene_sustento for a in AlivioFinanciero.query)
+    r = c.post("/alivios/nuevo", data={"buscar": "OP3", "fecha_inicio": hoy().isoformat(), "dias": "30"},
+               follow_redirects=True)
+    assert "LOPEZ ANA registrado en 1 operación(es)" in r.get_data(as_text=True)
+    r = c.post("/alivios/nuevo", data={"buscar": "9999999999", "fecha_inicio": hoy().isoformat(), "dias": "30"},
+               follow_redirects=True)
+    assert "No se encontró" in r.get_data(as_text=True)
