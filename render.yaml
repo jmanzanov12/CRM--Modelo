@@ -9,7 +9,7 @@ services:
     runtime: docker
     plan: free
     region: oregon
-    dockerCommand: sh -c "flask --app app preparar-nube && python app.py"
+    dockerCommand: sh iniciar-nube.sh
     healthCheckPath: /
     envVars:
       - key: DATABASE_URL
