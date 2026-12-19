@@ -34,21 +34,26 @@ from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, limpiar_cedula,
 # Para aceptar un encabezado nuevo, basta con agregarlo a la lista.
 COLUMNAS = {
     "cedula": ["cedula", "identificacion", "ci", "cedula_socio", "documento", "ruc", "nro_identificacion", "cedula_ruc"],
-    "nombre": ["nombre", "nombres", "socio", "nombre_socio", "cliente", "apellidos_y_nombres", "nombres_completos"],
+    "nombre": ["nombre", "nombres", "socio", "nombre_socio", "cliente", "apellidos_y_nombres", "nombres_completos", "nombre_completo"],
     "numero_operacion": ["numero_operacion", "operacion", "nro_operacion", "no_operacion", "num_operacion",
                          "credito", "numero_credito", "nro_credito", "prestamo", "numero_de_operacion"],
     "tipo_cartera": ["tipo_cartera", "cartera", "tipo"],
     "producto": ["producto", "tipo_credito", "linea_credito", "linea"],
     "agencia": ["agencia", "oficina", "sucursal"],
-    "monto_original": ["monto_original", "monto", "monto_concedido", "monto_credito", "valor_credito"],
+    "monto_original": ["monto_original", "monto", "monto_concedido", "monto_credito", "valor_credito", "monto_desembolsado"],
     "saldo_capital": ["saldo_capital", "capital", "saldo"],
-    "saldo_vencido": ["saldo_vencido", "vencido", "capital_vencido", "valor_vencido"],
-    "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total"],
-    "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso"],
-    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora", "cuotas_atrasadas", "dividendos_vencidos"],
+    # Primero lo que el socio debe pagar para ponerse al día (capital, interés, mora y otros atrasados):
+    # el "saldo vencido" contable del core vale 0 en los primeros días de mora.
+    "saldo_vencido": ["total_atrasado", "valor_atrasado", "total_vencido", "saldo_vencido", "vencido",
+                      "capital_vencido", "valor_vencido"],
+    "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total", "total_a_cancelar",
+                    "totala_cancelar", "saldo_a_cancelar"],
+    "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso", "dias_mora_capital"],
+    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora", "cuotas_atrasadas", "dividendos_vencidos", "cuotas_cap_atrasado",
+                        "cuotas_capital_atrasadas"],
     "calificacion": ["calificacion", "calificacion_riesgo", "calificacion_de_riesgo", "categoria_riesgo",
-                     "calif"],
-    "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento"],
+                     "calif", "calificacion_requerida"],
+    "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento", "fecha_liquidacion"],
     "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
     "fecha_proximo_pago": ["fecha_proximo_pago", "proximo_pago", "fecha_proxima_cuota", "proxima_cuota",
                            "fecha_proximo_vencimiento"],
@@ -75,6 +80,8 @@ CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "ju
                           "tipo_proceso")
 
 _ALIAS = {alias: canon for canon, alias_list in COLUMNAS.items() for alias in alias_list}
+# Si el archivo trae dos columnas para el mismo campo, gana la que está antes en la lista de COLUMNAS.
+_RANGO_ALIAS = {alias: i for alias_list in COLUMNAS.values() for i, alias in enumerate(alias_list)}
 
 RESULTADOS = {
     "nuevo": "Nuevo",

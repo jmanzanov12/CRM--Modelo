@@ -31,6 +31,13 @@ def normalizar(texto):
     return texto.strip("_")
 
 
+def normalizar_camel(texto):
+    """'nombreCompleto' -> 'nombre_completo'. Algunos cores exportan los encabezados en camelCase."""
+    if texto is None:
+        return ""
+    return normalizar(re.sub(r"(?<=[a-záéíóúñ0-9])(?=[A-ZÁÉÍÓÚÑ])", "_", str(texto)))
+
+
 def a_decimal(valor):
     if valor is None or valor == "":
         return None

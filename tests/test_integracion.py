@@ -346,3 +346,28 @@ def test_marca_manzcore_y_colores_del_cliente(app):
     c.post("/admin/institucion", data={"color_menu": "rojo</style><script>"})  # solo colores válidos
     assert "<script>alert" not in c.get("/").get_data(as_text=True)
     assert "--crm-primario: #1b2a41" in c.get("/").get_data(as_text=True)
+
+
+def test_corte_del_core_en_camelcase_con_totales(app):
+    """Export del core tal como sale: encabezados camelCase, dos columnas de vencido y fila de totales."""
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Oficial", "Identificación", "nombreCompleto", "Operación", "Agencia", "saldoCapital",
+               "diasMoraCapital", "#CuotasCapAtrasado", "saldoVencido", "TotalAtrasado", "TotalaCancelar",
+               "calificacionRequerida", "ciudadDomicilio"])
+    ws.append(["OF1", "1710034065", "PEREZ ANA", "OP-1", "Matriz", 900.5, 15, 1, 0, 120.75, 1021.25, "A2", "QUITO"])
+    ws.append([None, None, None, None, None, 900.5, 15, 1, 0, 120.75, 1021.25, None, None])  # totales
+    bio = BytesIO()
+    wb.save(bio)
+    c = app.test_client()
+    login(c, "admin")
+    r = _post_carga(c, bio.getvalue(), "Cartera 17 diciembre.xlsx")
+    assert r.status_code == 200
+    with app.app_context():
+        op = Operacion.query.filter_by(numero="OP-1").one()
+        assert float(op.saldo_vencido) == 120.75  # TotalAtrasado, no el saldo vencido contable
+        assert float(op.saldo_total) == 1021.25 and op.dias_mora == 15 and op.cuotas_vencidas == 1
+        assert op.calificacion == "A2" and op.socio.nombre == "PEREZ ANA"
+        from crm.models import Carga
+        assert Carga.query.order_by(Carga.id.desc()).first().errores == 0
