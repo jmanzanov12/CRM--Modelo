@@ -48,6 +48,8 @@ def lista_priorizada(usuario, responsable_id=None):
     alertas, _ = calcular_alertas(usuario)
     por_op = defaultdict(list)
     for a in alertas:
+        if a["tipo"] == "abandono" and a["nivel"] == "info":
+            continue  # menos de 3 meses sin avance útil: no sube la prioridad del día
         if a.get("operacion"):
             por_op[a["operacion"].id].append(a["tipo"])
     inicio = datetime.combine(h, time.min)
@@ -123,7 +125,19 @@ def siguiente():
 # ==========================================================================
 # Plazos y audiencias
 # ==========================================================================
-TIPOS_PLAZO = {"audiencia": "Audiencia", "termino": "Término / plazo", "diligencia": "Diligencia"}
+TIPOS_PLAZO = {"escrito": "Escrito por ingresar", "audiencia": "Audiencia", "termino": "Término / plazo",
+               "diligencia": "Diligencia"}
+ESTADOS_PLAZO = {"pendiente": "Pendiente", "vencido": "Vencido sin revisar", "cumplido": "Cumplido",
+                 "incumplido": "No se cumplió"}
+# Sugerencias para «qué escrito» y «de qué es la audiencia» (se puede escribir cualquier otro)
+ESCRITOS_SUGERIDOS = ["Escrito de impulso / insistencia", "Solicitud de citación", "Pago de copias para citar",
+                      "Citación por la prensa (declaración juramentada)", "Contestación a excepciones",
+                      "Anuncio de prueba", "Solicitud de medidas cautelares", "Solicitud de embargo",
+                      "Liquidación / designación de perito", "Objeción al informe pericial", "Solicitud de remate",
+                      "Recurso de apelación", "Fundamentación de apelación", "Desistimiento / acuerdo de pago"]
+AUDIENCIAS_SUGERIDAS = ["Audiencia única (ejecutivo/monitorio/sumario)", "Audiencia preliminar (ordinario)",
+                        "Audiencia de juicio (ordinario)", "Audiencia de ejecución", "Audiencia de calificación de posturas",
+                        "Audiencia de apelación", "Audiencia de conciliación / mediación"]
 
 
 def sumar_dias_habiles(inicio, dias):
@@ -148,10 +162,17 @@ def nuevo_plazo(op_id):
     f = request.form
     tipo = f.get("tipo") if f.get("tipo") in TIPOS_PLAZO else "termino"
     descripcion = (f.get("descripcion") or "").strip()[:200]
+    detalle = (f.get("detalle") or "").strip()[:4000] or None
+    try:
+        dias_aviso = min(max(int(f.get("dias_aviso") or 3), 0), 30)
+    except ValueError:
+        dias_aviso = 3
     try:
         if not descripcion:
-            raise ValueError("Escriba qué audiencia, término o diligencia es.")
-        if tipo == "termino" and f.get("dias"):
+            raise ValueError({"escrito": "Escriba qué escrito hay que ingresar.",
+                              "audiencia": "Escriba de qué es la audiencia."}.get(
+                tipo, "Escriba qué término o diligencia es."))
+        if tipo in ("termino", "escrito") and f.get("dias"):
             inicio = a_fecha(f.get("fecha_inicio")) or hoy()
             dias = int(f.get("dias"))
             habiles = f.get("habiles", "1") == "1"
@@ -159,16 +180,20 @@ def nuevo_plazo(op_id):
             vence = datetime.combine(fin, time(23, 59))
             plazo = Plazo(operacion_id=op.id, tipo=tipo, descripcion=descripcion, fecha_inicio=inicio, dias=dias,
                           habiles=habiles, vence=vence, usuario_id=current_user.id)
+            if f.get("vence"):  # hora exacta (p. ej. hasta las 23:59 o la hora límite del sistema judicial)
+                plazo.vence = a_fecha_hora(f.get("vence")) or plazo.vence
         else:
             vence = a_fecha_hora(f.get("vence"))
             if not vence:
                 raise ValueError("Indique la fecha y hora (o el término en días).")
             plazo = Plazo(operacion_id=op.id, tipo=tipo, descripcion=descripcion, vence=vence,
                           lugar=(f.get("lugar") or "").strip()[:200] or None, usuario_id=current_user.id)
+        plazo.detalle, plazo.dias_aviso = detalle, dias_aviso
         db.session.add(plazo)
-        auditar("Plazo judicial", f"{op.numero}: {descripcion} vence {plazo.vence:%d/%m/%Y %H:%M}")
+        auditar("Plazo judicial", f"{op.numero}: {TIPOS_PLAZO[tipo]} · {descripcion} · {plazo.vence:%d/%m/%Y %H:%M}")
         db.session.commit()
-        flash(f"{TIPOS_PLAZO[tipo]} registrada: vence el {plazo.vence:%d/%m/%Y a las %H:%M}.", "success")
+        flash(f"{TIPOS_PLAZO[tipo]} registrado: {descripcion}, el {plazo.vence:%d/%m/%Y a las %H:%M}. Se avisará "
+              f"desde {dias_aviso} día(s) antes, cada día, hasta que se marque si se cumplió o no.", "success")
     except (ValueError, TypeError) as exc:
         db.session.rollback()
         flash(str(exc), "danger")
@@ -178,11 +203,35 @@ def nuevo_plazo(op_id):
 @bp.route("/plazo/<int:plazo_id>/cumplido", methods=["POST"])
 @login_required
 def cumplir_plazo(plazo_id):
+    """Revisión del usuario o del administrador: se cumplió, no se cumplió o reabrir. Queda en la bitácora."""
+    from .servicios import registrar_gestion
+
     p = db.get_or_404(Plazo, plazo_id)
-    if not puede_ver_operacion(current_user, p.operacion):
+    op = p.operacion
+    if not puede_ver_operacion(current_user, op):
         abort(403)
-    p.cumplido = not p.cumplido
-    p.fecha_cumplido = ahora() if p.cumplido else None
+    f = request.form
+    accion = f.get("resultado") or ("reabrir" if p.cumplido else "cumplido")
+    obs = (f.get("observacion") or "").strip()[:400] or None
+    if accion == "reabrir":
+        p.cumplido, p.resultado, p.fecha_cumplido, p.cerrado_por_id = False, None, None, None
+        auditar("Plazo judicial reabierto", f"{op.numero}: {p.titulo}" + (f" · {obs}" if obs else ""))
+        flash("Se reabrió: vuelve a avisarse hasta que se revise.", "info")
+    elif accion in ("cumplido", "incumplido"):
+        if accion == "incumplido" and not obs:
+            flash("Indique por qué no se cumplió.", "danger")
+            return redirect(request.referrer or url_for("lideres.plazos"))
+        p.cumplido, p.resultado, p.fecha_cumplido = True, accion, ahora()
+        p.observacion_cierre, p.cerrado_por_id = obs, current_user.id
+        auditar("Plazo judicial revisado", f"{op.numero}: {p.titulo} · {ESTADOS_PLAZO[accion]}"
+                + (f" · {obs}" if obs else ""))
+        # Un escrito ingresado o una audiencia realizada impulsa el proceso: reinicia el conteo de abandono
+        if accion == "cumplido" and f.get("avance") == "1" and op.tipo_cartera == "judicial":
+            hecho = {"escrito": "Escrito ingresado", "audiencia": "Audiencia realizada"}.get(p.tipo, "Actuación cumplida")
+            registrar_gestion(op, current_user, categoria="judicial", tipo="Actuación procesal",
+                              estado_procesal=op.estado_procesal, impulso=True,
+                              observacion=f"{hecho}: {p.descripcion}" + (f". {obs}" if obs else ""))
+        flash(f"Marcado como «{ESTADOS_PLAZO[accion].lower()}».", "success")
     db.session.commit()
     return redirect(request.referrer or url_for("lideres.plazos"))
 
@@ -193,20 +242,60 @@ def plazos():
     visibles = operaciones_visibles(current_user, db.session.query(Operacion.id))
     q = Plazo.query.filter(Plazo.operacion_id.in_(visibles))
     ver = request.args.get("ver", "pendientes")
+    tipo = request.args.get("tipo") if request.args.get("tipo") in TIPOS_PLAZO else ""
+    if tipo:
+        q = q.filter(Plazo.tipo == tipo)
     if ver == "pendientes":
         q = q.filter(Plazo.cumplido.is_(False)).order_by(Plazo.vence)
+    elif ver == "vencidos":
+        q = q.filter(Plazo.cumplido.is_(False), Plazo.vence < ahora()).order_by(Plazo.vence)
+    elif ver in ("cumplido", "incumplido"):
+        q = q.filter(Plazo.cumplido.is_(True), func.coalesce(Plazo.resultado, "cumplido") == ver) \
+            .order_by(Plazo.vence.desc())
     else:
+        ver = "todos"
         q = q.order_by(Plazo.vence.desc())
     if request.args.get("exportar"):
         return exportar.excel("plazos_audiencias", "Plazos", [
-            "Vence", "Tipo", "Descripción", "Lugar", "Socio", "Cédula", "Operación", "Juicio", "Juzgado", "Responsable",
-            "Cumplido", "Fecha cumplido"], [
-            [p.vence, TIPOS_PLAZO.get(p.tipo, p.tipo), p.descripcion, p.lugar, p.operacion.socio.nombre,
+            "Fecha / vence", "Tipo", "Qué es", "Detalle", "Lugar", "Socio", "Cédula", "Operación", "Juicio", "Juzgado",
+            "Responsable", "Estado", "Revisado el", "Revisado por", "Observación"], [
+            [p.vence, TIPOS_PLAZO.get(p.tipo, p.tipo), p.descripcion, p.detalle, p.lugar, p.operacion.socio.nombre,
              p.operacion.socio.cedula, p.operacion.numero, p.operacion.numero_juicio, p.operacion.juzgado,
-             p.operacion.asignado_a.nombre if p.operacion.asignado_a else "", "Sí" if p.cumplido else "No",
-             p.fecha_cumplido] for p in q.limit(50000)])
+             p.operacion.asignado_a.nombre if p.operacion.asignado_a else "", ESTADOS_PLAZO[p.estado],
+             p.fecha_cumplido, p.cerrado_por.nombre if p.cerrado_por else "", p.observacion_cierre]
+            for p in q.limit(50000)])
+    base = Plazo.query.filter(Plazo.operacion_id.in_(visibles))
+    conteo = {"pendientes": base.filter(Plazo.cumplido.is_(False)).count(),
+              "vencidos": base.filter(Plazo.cumplido.is_(False), Plazo.vence < ahora()).count(),
+              "cumplido": base.filter(Plazo.cumplido.is_(True), func.coalesce(Plazo.resultado, "cumplido") == "cumplido").count(),
+              "incumplido": base.filter(Plazo.resultado == "incumplido").count()}
     filas = q.limit(500).all()
-    return render_template("lideres/plazos.html", filas=filas, ver=ver, ahora=ahora(), TIPOS_PLAZO=TIPOS_PLAZO)
+    return render_template("lideres/plazos.html", filas=filas, ver=ver, tipo=tipo, conteo=conteo, ahora=ahora(),
+                           TIPOS_PLAZO=TIPOS_PLAZO, ESTADOS_PLAZO=ESTADOS_PLAZO)
+
+
+@bp.route("/abandono")
+@login_required
+def abandono():
+    """Juicios sin sentencia y cuánto llevan sin avance procesal útil (COGEP arts. 245-247)."""
+    from .abandono import DIARIO_DESDE, MESES_ABANDONO, juicios_sin_impulso, texto_tiempo, tiempo_sin_gestion
+
+    h = hoy()
+    filas = []
+    for op, ultimo, meses, limite in juicios_sin_impulso(operaciones_visibles(current_user, Operacion.query), h,
+                                                         desde_meses=0):
+        m, d = tiempo_sin_gestion(ultimo, h)
+        filas.append({"op": op, "ultimo": ultimo, "meses": meses, "limite": limite, "tiempo": texto_tiempo(m, d),
+                      "restan": (limite - h).days})
+    if request.args.get("exportar"):
+        return exportar.excel("riesgo_abandono", "Abandono", [
+            "Socio", "Cédula", "Operación", "Juicio", "Juzgado", "Última etapa", "Último avance útil",
+            "Tiempo sin gestión útil", "Abandono posible desde", "Días que faltan", "Responsable"], [
+            [f["op"].socio.nombre, f["op"].socio.cedula, f["op"].numero, f["op"].numero_juicio, f["op"].juzgado,
+             f["op"].estado_procesal, f["ultimo"], f["tiempo"], f["limite"], f["restan"],
+             f["op"].asignado_a.nombre if f["op"].asignado_a else ""] for f in filas])
+    return render_template("lideres/abandono.html", filas=filas, DIARIO_DESDE=DIARIO_DESDE,
+                           MESES_ABANDONO=MESES_ABANDONO)
 
 
 # ==========================================================================

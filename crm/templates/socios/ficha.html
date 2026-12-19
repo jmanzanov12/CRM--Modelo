@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf, badge_estado_acuerdo, badge_tipo, mora, badge_reclamo, firma_fisica %}
+{% from "macros.html" import csrf, badge_plazo, revisar_plazo, badge_estado_acuerdo, badge_tipo, mora, badge_reclamo, firma_fisica %}
 {% block titulo %}{{ socio.nombre }}{% endblock %}
 {% block contenido %}
 {% set activas = operaciones|selectattr('estado', 'equalto', 'activa')|list %}
@@ -283,14 +283,16 @@
     {% set hay_juicio = operaciones|selectattr('tipo_cartera', 'equalto', 'judicial')|list %}
     {% if hay_juicio or plazos %}
     <div class="card mb-3" id="plazos">
-      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-calendar-event"></i> Plazos y audiencias ({{ plazos|rejectattr('cumplido')|list|length }} pendientes)</span>
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-calendar-event"></i> Escritos, audiencias y plazos ({{ plazos|rejectattr('cumplido')|list|length }} pendientes)</span>
         <button class="btn btn-sm btn-outline-danger no-imprimir" data-bs-toggle="modal" data-bs-target="#modalPlazo">Agregar</button></div>
       <ul class="list-group list-group-flush">
-        {% for p in plazos %}<li class="list-group-item d-flex justify-content-between align-items-center {{ 'text-muted' if p.cumplido }}">
-          <div><span class="badge {{ 'text-bg-secondary' if p.cumplido else ('text-bg-danger' if p.vence < ahora_dt else 'text-bg-warning') }}">{{ TIPOS_PLAZO[p.tipo] }}</span>
-            <strong class="{{ 'text-decoration-line-through' if p.cumplido }}">{{ p.descripcion }}</strong>
-            <div class="small">{{ 'Vence' if p.tipo == 'termino' else 'Fecha' }}: {{ p.vence.strftime('%d/%m/%Y %H:%M') }}{% if p.dias %} · {{ p.dias }} días {{ 'hábiles' if p.habiles else 'calendario' }} desde {{ p.fecha_inicio|fecha }}{% endif %}{% if p.lugar %} · {{ p.lugar }}{% endif %} · {{ p.operacion.numero }}</div></div>
-          <form method="post" action="{{ url_for('lideres.cumplir_plazo', plazo_id=p.id) }}" class="no-imprimir">{{ csrf() }}<button class="btn btn-sm {{ 'btn-outline-secondary' if p.cumplido else 'btn-outline-success' }}">{{ 'Reabrir' if p.cumplido else 'Cumplido' }}</button></form></li>
+        {% for p in plazos %}<li class="list-group-item d-flex justify-content-between align-items-center gap-2 {{ 'text-muted' if p.cumplido }}">
+          <div><span class="badge text-bg-light border">{{ TIPOS_PLAZO[p.tipo] }}</span> {{ badge_plazo(p, ESTADOS_PLAZO) }}
+            <strong class="{{ 'text-decoration-line-through' if p.resultado == 'cumplido' }}">{{ p.descripcion }}</strong>
+            {% if p.detalle %}<div class="small text-body-secondary">{{ p.detalle }}</div>{% endif %}
+            <div class="small">{{ 'Ingresar hasta' if p.tipo == 'escrito' else ('Vence' if p.tipo == 'termino' else 'Fecha') }}: {{ p.vence.strftime('%d/%m/%Y %H:%M') }}{% if p.dias %} · {{ p.dias }} días {{ 'hábiles' if p.habiles else 'calendario' }} desde {{ p.fecha_inicio|fecha }}{% endif %}{% if p.lugar %} · {{ p.lugar }}{% endif %} · {{ p.operacion.numero }}</div>
+            {% if p.cumplido %}<div class="small">Revisado el {{ p.fecha_cumplido.strftime('%d/%m/%Y %H:%M') if p.fecha_cumplido }}{% if p.cerrado_por %} por {{ p.cerrado_por.nombre }}{% endif %}{% if p.observacion_cierre %} · {{ p.observacion_cierre }}{% endif %}</div>{% endif %}</div>
+          {{ revisar_plazo(p) }}</li>
         {% else %}<li class="list-group-item text-muted small">Sin audiencias ni plazos registrados.</li>{% endfor %}
       </ul>
     </div>
@@ -622,13 +624,16 @@
 
 <div class="modal fade" id="modalPlazo" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" id="formPlazo">{{ csrf() }}
-  <div class="modal-header"><h5 class="modal-title">Plazo o audiencia</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-header"><h5 class="modal-title">Escrito, audiencia o plazo</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
     <div class="mb-2"><label class="form-label">Operación</label><select class="form-select" id="plazoOp" required>
       {% for op in operaciones if op.estado == 'activa' %}<option value="{{ url_for('lideres.nuevo_plazo', op_id=op.id) }}">{{ op.numero }}{% if op.numero_juicio %} · juicio {{ op.numero_juicio }}{% endif %}</option>{% endfor %}</select></div>
     <div class="mb-2"><label class="form-label">Tipo</label><select name="tipo" class="form-select" id="plazoTipo">
       {% for k, v in TIPOS_PLAZO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-    <div class="mb-2"><label class="form-label">Descripción</label><input name="descripcion" class="form-control" required placeholder="Ej.: Audiencia única · Término para contestar · Pago de copias para citar"></div>
+    <div class="mb-2"><label class="form-label" id="plazoEtiqueta">¿Qué escrito hay que ingresar?</label><input name="descripcion" id="plazoDesc" class="form-control" required maxlength="200" list="sugEscritos" placeholder="Ej.: Escrito de impulso · Solicitud de citación">
+      <datalist id="sugEscritos">{% for x in ESCRITOS_SUGERIDOS %}<option>{{ x }}</option>{% endfor %}</datalist>
+      <datalist id="sugAudiencias">{% for x in AUDIENCIAS_SUGERIDAS %}<option>{{ x }}</option>{% endfor %}</datalist></div>
+    <div class="mb-2"><label class="form-label" id="plazoEtiquetaDet">Contenido o puntos del escrito (opcional)</label><textarea name="detalle" class="form-control" rows="2" maxlength="4000" placeholder="Qué se pide, providencia que lo ordena, documentos que adjuntar…"></textarea></div>
     <div id="plazoTermino" class="row g-2 mb-2">
       <div class="col-5"><label class="form-label">Notificado el</label><input type="date" name="fecha_inicio" class="form-control" value="{{ ahora_dt.strftime('%Y-%m-%d') }}"></div>
       <div class="col-3"><label class="form-label">Días</label><input type="number" min="1" max="365" name="dias" class="form-control"></div>
@@ -637,6 +642,8 @@
     </div>
     <div class="row g-2"><div class="col-7"><label class="form-label">Fecha y hora</label><input type="datetime-local" name="vence" class="form-control"></div>
       <div class="col-5"><label class="form-label">Lugar</label><input name="lugar" class="form-control" placeholder="Sala, unidad judicial o enlace"></div></div>
+    <div class="mt-2"><label class="form-label">Avisar desde</label><div class="input-group"><input type="number" name="dias_aviso" min="0" max="30" value="3" class="form-control"><span class="input-group-text">días antes</span></div>
+      <div class="form-text">Le llega una alerta y un correo (a usted y al administrador) cada día desde entonces hasta que alguien marque si se cumplió o no.</div></div>
   </div>
   <div class="modal-footer"><button class="btn btn-danger">Guardar</button></div></form>
 </div></div></div>
@@ -774,9 +781,24 @@ document.querySelectorAll('.frase').forEach(b => b.addEventListener('click', () 
   const f = document.getElementById('form' + n), s = document.getElementById(n.toLowerCase() + 'Op');
   if (f && s) { const fijar = () => f.action = s.value; s.addEventListener('change', fijar); fijar(); }
 });
-document.getElementById('plazoTipo')?.addEventListener('change', e => {
-  document.getElementById('plazoTermino').style.display = e.target.value === 'termino' ? '' : 'none';
-});
+(() => {
+  const t = document.getElementById('plazoTipo'); if (!t) return;
+  const textos = {
+    escrito: ['¿Qué escrito hay que ingresar?', 'Contenido o puntos del escrito (opcional)', 'sugEscritos', 'Ej.: Escrito de impulso · Solicitud de citación'],
+    audiencia: ['¿De qué es la audiencia?', 'Puntos a tratar, pruebas o testigos (opcional)', 'sugAudiencias', 'Ej.: Audiencia única · Audiencia preliminar'],
+    termino: ['¿Qué término o plazo corre?', 'Detalle (opcional)', '', 'Ej.: Término para completar la demanda'],
+    diligencia: ['¿Qué diligencia es?', 'Detalle (opcional)', '', 'Ej.: Citación en el domicilio · Inspección'],
+  };
+  const fijar = () => {
+    const v = textos[t.value] || textos.termino, d = document.getElementById('plazoDesc');
+    document.getElementById('plazoEtiqueta').textContent = v[0];
+    document.getElementById('plazoEtiquetaDet').textContent = v[1];
+    v[2] ? d.setAttribute('list', v[2]) : d.removeAttribute('list');
+    d.placeholder = v[3];
+    document.getElementById('plazoTermino').style.display = ['termino', 'escrito'].includes(t.value) ? '' : 'none';
+  };
+  t.addEventListener('change', fijar); fijar();
+})();
 // Norma de contacto (LODC art. 49 y norma SPDP): avisos para el medio elegido
 const NORMA_HOY = {{ norma_hoy[0]|tojson }}, MODO_NORMA = {{ norma_hoy[1]|tojson }};
 function revisarNorma() {

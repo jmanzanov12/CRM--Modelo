@@ -1220,43 +1220,138 @@ def test_whatsapp_con_modelo_respeta_la_norma(app):
     assert "No se puede enviar ahora" in r.get_data(as_text=True)
 
 
-def test_alerta_de_abandono_a_los_4_y_5_meses(app):
+def test_alerta_de_abandono_mensual_y_diaria_desde_5_meses(app):
     from crm.abandono import enviar_alertas_judiciales, juicios_sin_impulso, sumar_meses
+    from crm.models import Configuracion
 
     c = app.test_client()
     login(c, "admin")
-    subir(c, [("0401234567", "PEREZ JUAN", "OPA", "Matriz", 5000, 400)], tipo="judicial")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPA", "Matriz", 5000, 400), ("0402222222", "LOPEZ ANA", "OPB", "Matriz", 900, 90),
+              ("0403333333", "RUIZ LUIS", "OPS", "Matriz", 900, 90)], tipo="judicial")
     with app.app_context():
-        op = Operacion.query.filter_by(numero="OPA").one()
-        op.numero_juicio = "17230-2026-00001"
         admin = User.query.filter_by(usuario="admin").one()
         admin.email = "admin@coop.test"
+        ops = {o.numero: o for o in Operacion.query.filter(Operacion.numero.in_(["OPA", "OPB", "OPS"]))}
+        op = ops["OPA"]
         op.asignado_a.email = "abogado@coop.test"
-        hace = hoy() - timedelta(days=125)  # algo más de 4 meses
-        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
-                               tipo="Actuación procesal", estado_procesal="Citado", impulso=True,
-                               fecha=datetime.combine(hace, datetime.min.time())))
-        # Una gestión que NO impulsa el proceso no reinicia el conteo
-        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
-                               tipo="Actuación procesal", estado_procesal="Copias para citar", impulso=False,
-                               fecha=datetime.combine(hoy() - timedelta(days=10), datetime.min.time())))
+        for o in ops.values():
+            o.numero_juicio = f"17230-2026-{o.id:05d}"
+            o.asignado_a_id = op.asignado_a_id
+
+        def judicial(o, dias, etapa, impulso=True):
+            db.session.add(Gestion(operacion_id=o.id, socio_id=o.socio_id, usuario_id=o.asignado_a_id, categoria="judicial",
+                                   tipo="Actuación procesal", estado_procesal=etapa, impulso=impulso,
+                                   fecha=datetime.combine(hoy() - timedelta(days=dias), datetime.min.time())))
+        judicial(op, 155, "Citado")  # algo más de 5 meses
+        judicial(op, 10, "Copias para citar", impulso=False)  # no impulsa: no reinicia el conteo
+        judicial(ops["OPB"], 40, "Demanda calificada / admitida")  # 1 mes
+        judicial(ops["OPS"], 200, "Sentencia")  # con sentencia: no corre el abandono
         db.session.commit()
-        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a.usuario
-        riesgo = juicios_sin_impulso()
-        assert len(riesgo) == 1 and riesgo[0][2] == 4 and riesgo[0][3] == sumar_meses(hace, 6)
+        op_id, abogado = op.id, op.asignado_a.usuario
+        riesgo = {r[0].numero: r for r in juicios_sin_impulso()}
+        assert set(riesgo) == {"OPA", "OPB"}
+        assert riesgo["OPA"][2] == 5 and riesgo["OPA"][3] == sumar_meses(hoy() - timedelta(days=155), 6)
+
+        # Primer envío: todos los juicios; un correo al abogado y uno consolidado al administrador
         app.extensions["correos_enviados"] = []
         enviar_alertas_judiciales()
-        enviar_alertas_judiciales()  # no se repite
+        enviar_alertas_judiciales()  # el mismo día no se repite
         avisos = [m for m in app.extensions["correos_enviados"] if "abandono" in m["asunto"]]
-        assert len(avisos) == 1 and set(avisos[0]["para"]) == {"abogado@coop.test", "admin@coop.test"}
-        assert "COGEP arts. 245 y 246" in avisos[0]["html"]
-    assert "Riesgo de abandono: 4 meses" in c.get("/alertas").get_data(as_text=True)
+        assert len(avisos) == 2 and {tuple(m["para"]) for m in avisos} == {("abogado@coop.test",), ("admin@coop.test",)}
+        assert all("URGENTE" in m["asunto"] and "PEREZ JUAN" in m["html"] and "LOPEZ ANA" in m["html"] for m in avisos)
+        assert "RUIZ LUIS" not in avisos[0]["html"] and "COGEP arts. 245 y 246" in avisos[0]["html"]
+        assert "5 meses" in avisos[0]["html"] and "Falta para el abandono" in avisos[0]["html"]
+
+        # Al día siguiente: solo el de 5 meses (diario); el de 1 mes espera a cumplir 2 meses
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales(hoy() + timedelta(days=1))
+        avisos = [m for m in app.extensions["correos_enviados"] if "abandono" in m["asunto"]]
+        assert len(avisos) == 2 and all("PEREZ JUAN" in m["html"] and "LOPEZ ANA" not in m["html"] for m in avisos)
+        # Al cumplir 2 meses, LOPEZ ANA vuelve a avisarse (mensual)
+        dos_meses = sumar_meses(hoy() - timedelta(days=40), 2)
+        db.session.merge(Configuracion(clave="abandono_ultimo_envio", valor=(dos_meses - timedelta(days=1)).isoformat()))
+        db.session.commit()
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales(dos_meses)
+        assert any("LOPEZ ANA" in m["html"] for m in app.extensions["correos_enviados"] if "abandono" in m["asunto"])
+    html = c.get("/alertas").get_data(as_text=True)
+    assert "Riesgo de abandono: 5 meses" in html and "faltan" in html
+    html = c.get("/abandono").get_data(as_text=True)
+    assert "PEREZ JUAN" in html and "LOPEZ ANA" in html and "RUIZ LUIS" not in html
+    assert c.get("/abandono?exportar=1").status_code == 200
     # Un avance útil reinicia el conteo
     login(c, abogado)
     c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "estado_procesal": "Citado",
                                    "impulso": ["0", "1"], "observacion_procesal": "Escrito de impulso"})
     with app.app_context():
+        assert "OPA" not in {r[0].numero for r in juicios_sin_impulso()}
+
+
+def test_escritos_y_audiencias_avisan_hasta_revisarlos(app):
+    from crm.abandono import enviar_alertas_judiciales, juicios_sin_impulso
+    from crm.models import Plazo
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPE", "Matriz", 5000, 400)], tipo="judicial")
+    with app.app_context():
+        User.query.filter_by(usuario="admin").one().email = "admin@coop.test"
+        op = Operacion.query.filter_by(numero="OPE").one()
+        op.numero_juicio, op.asignado_a.email = "17230-2026-00009", "abogado@coop.test"
+        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
+                               tipo="Actuación procesal", estado_procesal="Citado", impulso=True,
+                               fecha=datetime.combine(hoy() - timedelta(days=100), datetime.min.time())))
+        db.session.commit()
+        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a.usuario
+    login(c, abogado)
+    r = c.post(f"/operacion/{op_id}/plazo", data={"tipo": "escrito", "descripcion": "", "vence": "2030-01-01T10:00"},
+               follow_redirects=True)
+    assert "Escriba qué escrito hay que ingresar" in r.get_data(as_text=True)
+    c.post(f"/operacion/{op_id}/plazo", data={"tipo": "escrito", "descripcion": "Contestación a excepciones",
+                                             "detalle": "Adjuntar certificado de saldos",
+                                             "vence": (hoy() + timedelta(days=2)).isoformat() + "T23:59", "dias_aviso": "3"})
+    c.post(f"/operacion/{op_id}/plazo", data={"tipo": "audiencia", "descripcion": "Audiencia única (ejecutivo/monitorio/sumario)",
+                                             "vence": (hoy() + timedelta(days=10)).isoformat() + "T09:30", "lugar": "Sala 3",
+                                             "dias_aviso": "3"})
+    c.get("/")  # consume el mensaje flash
+    html = c.get("/alertas").get_data(as_text=True)
+    assert "Ingresar escrito: Contestación a excepciones" in html and "Audiencia única" not in html  # aún no toca avisar
+    with app.app_context():
+        escrito, audiencia = Plazo.query.order_by(Plazo.id).all()
+        e_id, a_id = escrito.id, audiencia.id
+        assert escrito.detalle == "Adjuntar certificado de saldos" and escrito.estado == "pendiente"
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales()
+        enviar_alertas_judiciales()
+        jud = [m for m in app.extensions["correos_enviados"] if m["asunto"].startswith(("Ingresar escrito", "Agenda judicial"))]
+        assert len(jud) == 2 and {tuple(m["para"]) for m in jud} == {("abogado@coop.test",), ("admin@coop.test",)}
+        assert "Contestación a excepciones" in jud[0]["html"] and "Adjuntar certificado" in jud[0]["html"]
+        # La audiencia entra en aviso 3 días antes y se repite cada día
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales(hoy() + timedelta(days=7))
+        assert any("Audiencia única" in m["html"] and "Sala 3" in m["html"] for m in app.extensions["correos_enviados"])
+    # No cumplido exige observación; luego el admin lo revisa y puede reabrirlo
+    c.post(f"/plazo/{a_id}/cumplido", data={"resultado": "incumplido"})
+    with app.app_context():
+        assert not db.session.get(Plazo, a_id).cumplido
+    c.post(f"/plazo/{a_id}/cumplido", data={"resultado": "incumplido", "observacion": "Se difirió por el juez"})
+    # El escrito cumplido se registra como avance útil y reinicia el conteo de abandono
+    c.post(f"/plazo/{e_id}/cumplido", data={"resultado": "cumplido", "avance": "1"})
+    with app.app_context():
+        a, e = db.session.get(Plazo, a_id), db.session.get(Plazo, e_id)
+        assert (a.estado, a.observacion_cierre) == ("incumplido", "Se difirió por el juez")
+        assert e.estado == "cumplido" and e.cerrado_por.usuario == abogado
         assert juicios_sin_impulso() == []
+        assert Gestion.query.filter(Gestion.observacion.like("Escrito ingresado: Contestación%")).count() == 1
+    login(c, "admin")
+    html = c.get("/plazos?ver=incumplido").get_data(as_text=True)
+    assert "Audiencia única" in html and "Se difirió por el juez" in html and "Contestación a excepciones" not in html
+    assert "Contestación a excepciones" in c.get("/plazos?ver=cumplido").get_data(as_text=True)
+    c.post(f"/plazo/{a_id}/cumplido", data={"resultado": "reabrir"})
+    with app.app_context():
+        assert db.session.get(Plazo, a_id).estado == "pendiente"
+    assert c.get("/plazos?ver=todos&exportar=1").status_code == 200
+    assert "Escritos, audiencias y plazos" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
 
 
 def test_doble_asignacion_pide_autorizacion(app):
