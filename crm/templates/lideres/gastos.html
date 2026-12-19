@@ -1,27 +1,141 @@
 {% extends "base.html" %}
 {% block titulo %}Gastos judiciales{% endblock %}
 {% block contenido %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+{% set a = request.args %}
+<style>
+  .viz-root { --serie-1: #257de0; --texto-2: #666666; --rejilla: #e9ecef; }
+  .grafico { position: relative; height: 300px; }
+  .kpi .etq { font-size: .8rem; color: #6c757d; }
+  .kpi .cifra { font-size: 1.6rem; font-weight: 600; }
+  .ayuda { cursor: help; color: #6c757d; }
+  @media print { .no-imprimir { display: none !important; } .grafico { height: 220px; } }
+</style>
+<div class="viz-root">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
   <h1 class="h4 mb-0"><i class="bi bi-receipt"></i> Gastos judiciales</h1>
-  <form class="d-flex gap-2"><input type="month" name="mes" value="{{ mes }}" class="form-control form-control-sm"><button class="btn btn-sm btn-primary">Ver</button>
-    <button class="btn btn-sm btn-success" name="exportar" value="1"><i class="bi bi-file-earmark-excel"></i></button></form>
+  <div class="d-flex flex-wrap gap-2 no-imprimir">
+    <a class="btn btn-success" href="{{ url_for('lideres.gastos', exportar=1, **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
+    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir / PDF</button>
+  </div>
 </div>
-<p class="text-muted small">Peritajes, publicaciones, citaciones, certificados y demás gastos de los juicios. Se registran en la ficha del socio (sección <em>Gastos judiciales</em>). Los pendientes de pago avisan en Alertas y por correo al responsable y a la administración 3 días antes de su fecha límite.</p>
-<h2 class="h6"><i class="bi bi-hourglass-split"></i> Pendientes de pago ({{ pendientes|length }})</h2>
+<div class="alert alert-secondary small py-2"><i class="bi bi-shield-lock"></i> <strong>Indicador interno.</strong> Los gastos judiciales sirven para saber cuánto cuesta cada proceso. <strong>No se cargan al socio o deudor</strong> (está prohibido): no se suman a su deuda ni aparecen en actas, acuerdos o liquidaciones. Se registran en la ficha del socio, sección <em>Gastos judiciales</em>.</div>
+
+<form class="card card-body mb-3 py-2 no-imprimir"><div class="row g-2 align-items-end">
+  <div class="col-md-3"><label class="form-label small">Socio o juicio</label><input name="q" class="form-control form-control-sm" placeholder="Cédula, nombre, operación o n.º de juicio" value="{{ a.get('q', '') }}"></div>
+  <div class="col-md-2"><label class="form-label small">Tipo de gasto</label><select name="tipo" class="form-select form-select-sm"><option value="">Todos</option>{% for k, v in TIPOS_GASTO.items() %}<option value="{{ k }}" {{ 'selected' if a.get('tipo') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  {% if usuarios %}<div class="col-md-2"><label class="form-label small">Responsable</label><select name="responsable" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('responsable')|int == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></div>{% endif %}
+  <div class="col-md-2"><label class="form-label small">Desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ a.get('desde', '') }}"></div>
+  <div class="col-md-2"><label class="form-label small">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ a.get('hasta', '') }}"></div>
+  <div class="col-md-auto"><button class="btn btn-primary btn-sm">Ver</button>{% if filtrado %} <a class="btn btn-link btn-sm" href="{{ url_for('lideres.gastos') }}">Quitar filtros</a>{% endif %}</div>
+</div></form>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg"><div class="card h-100 kpi border-primary"><div class="card-body">
+    <div class="etq">Toda la cartera (histórico) <i class="bi bi-info-circle ayuda" title="Todo lo gastado en juicios de la cartera que usted puede ver, desde el primer registro, sin ningún filtro."></i></div>
+    <div class="cifra">{{ cartera.valor|dinero }}</div><div class="etq">{{ cartera.juicios }} juicio(s) · {{ cartera.cantidad }} gasto(s)</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi"><div class="card-body">
+    <div class="etq">{{ 'Total con los filtros' if filtrado else 'Total gastado' }} <i class="bi bi-info-circle ayuda" title="Suma de los gastos que cumplen la búsqueda, el tipo, el responsable y las fechas elegidas."></i></div>
+    <div class="cifra">{{ R.total|dinero }}</div><div class="etq">{{ R.cantidad }} gasto(s)</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi"><div class="card-body">
+    <div class="etq">Juicios con gastos <i class="bi bi-info-circle ayuda" title="Procesos (operaciones) que tienen al menos un gasto registrado, y de cuántos socios."></i></div>
+    <div class="cifra">{{ R.n_juicios }}</div><div class="etq">{{ R.n_socios }} socio(s)</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi"><div class="card-body">
+    <div class="etq">Promedio por juicio <i class="bi bi-info-circle ayuda" title="Total gastado ÷ juicios con gastos: cuánto cuesta en promedio llevar un proceso."></i></div>
+    <div class="cifra">{{ R.promedio_juicio|dinero }}</div>
+    <div class="etq">{% if R.mayor %}Mayor: {{ R.mayor.valor|dinero }} ({{ R.mayor.operacion.numero_juicio or R.mayor.operacion.numero }}){% else %}&nbsp;{% endif %}</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi {{ 'border-warning' if R.pendiente }}"><div class="card-body">
+    <div class="etq">Pendiente de pago <i class="bi bi-info-circle ayuda" title="Gastos registrados que la institución aún debe pagar (p. ej. honorarios del perito o del depositario). Avisan 3 días antes de su fecha límite."></i></div>
+    <div class="cifra">{{ R.pendiente|dinero }}</div><div class="etq">Pagado {{ R.pagado|dinero }}</div></div></div></div>
+</div>
+
+{% if a.get('q') and R.juicios|length >= 1 and R.juicios|length <= 3 %}
+<div class="card mb-3 border-primary"><div class="card-header bg-primary-subtle"><i class="bi bi-search"></i> Lo gastado en {{ 'este proceso' if R.juicios|length == 1 else 'estos procesos' }}</div>
+  <div class="card-body py-2">{% for j in R.juicios %}{% set op = j.operacion %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 {{ 'border-top pt-2 mt-2' if not loop.first }}">
+      <div><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=op.socio_id) }}#gastos">{{ op.socio.nombre }}</a> <span class="text-muted small">{{ op.socio.cedula }} · op. {{ op.numero }}{% if op.numero_juicio %} · juicio {{ op.numero_juicio }}{% endif %}{% if op.juzgado %} · {{ op.juzgado }}{% endif %}</span></div>
+      <div class="fs-5 fw-semibold">{{ j.valor|dinero }}</div></div>
+    <div class="small">{% for k, v in j.tipos.items() %}<span class="badge text-bg-light border fw-normal me-1">{{ TIPOS_GASTO[k] }}: {{ v|dinero }}</span>{% endfor %}</div>
+  {% endfor %}</div></div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Gasto por tipo <i class="bi bi-info-circle ayuda" title="Peritajes, descerrajamientos, copias, depositarios judiciales, citaciones, publicaciones y demás, de mayor a menor."></i></div>
+    <div class="card-body">{% if R.total %}<div class="grafico"><canvas id="gTipo"></canvas></div>{% else %}<p class="text-muted small mb-0">Sin gastos con estos filtros.</p>{% endif %}</div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header">Gasto por mes <i class="bi bi-info-circle ayuda" title="Total registrado cada mes (últimos 12 meses con datos)."></i></div>
+    <div class="card-body">{% if meses %}<div class="grafico"><canvas id="gMes"></canvas></div>{% else %}<p class="text-muted small mb-0">Sin gastos con estos filtros.</p>{% endif %}</div></div></div>
+</div>
+
+<div class="card mb-3"><div class="card-header">Resumen por tipo de gasto</div><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Tipo</th><th class="text-end">Total</th><th class="text-end" title="Parte del total gastado">% del total <i class="bi bi-info-circle"></i></th><th class="text-end">Gastos</th><th class="text-end">Juicios</th><th class="text-end" title="Total del tipo ÷ juicios que tuvieron ese gasto">Promedio por juicio <i class="bi bi-info-circle"></i></th></tr></thead>
+  <tbody>{% for t in R.tipos if t.cantidad %}<tr><td><a href="{{ url_for('lideres.gastos', **dict(a.to_dict(), tipo=t.clave)) }}">{{ t.nombre }}</a></td><td class="text-end fw-semibold">{{ t.valor|dinero }}</td><td class="text-end">{{ '%.1f'|format(t.porcentaje) }} %</td><td class="text-end">{{ t.cantidad }}</td><td class="text-end">{{ t.n_juicios }}</td><td class="text-end">{{ t.promedio_juicio|dinero }}</td></tr>
+  {% else %}<tr><td colspan="6" class="text-center text-muted py-3">Sin gastos con estos filtros.</td></tr>{% endfor %}
+  {% if R.cantidad %}<tr class="table-light fw-semibold"><td>Total</td><td class="text-end">{{ R.total|dinero }}</td><td class="text-end">100 %</td><td class="text-end">{{ R.cantidad }}</td><td class="text-end">{{ R.n_juicios }}</td><td class="text-end">{{ R.promedio_juicio|dinero }}</td></tr>{% endif %}</tbody>
+</table></div></div>
+
+<div class="card mb-3"><div class="card-header">Cuánto se ha gastado en cada juicio <span class="text-muted small">(de mayor a menor{% if R.juicios|length > 100 %}; se muestran 100, el Excel trae todos{% endif %})</span></div>
+  <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Socio</th><th>Juicio / operación</th><th>Responsable</th>{% for t in R.tipos if t.cantidad %}<th class="text-end small">{{ t.nombre }}</th>{% endfor %}<th class="text-end">Total</th><th>Último gasto</th></tr></thead>
+  <tbody>{% for j in R.juicios[:100] %}{% set op = j.operacion %}<tr>
+    <td class="small"><a href="{{ url_for('main.ficha', socio_id=op.socio_id) }}#gastos">{{ op.socio.nombre }}</a><div class="text-muted">{{ op.socio.cedula }}</div></td>
+    <td class="small text-nowrap"><a href="{{ url_for('lideres.gastos', q=op.numero_juicio or op.numero) }}" title="Ver solo este proceso">{{ op.numero_juicio or 'Sin n.º de juicio' }}</a><div class="text-muted">op. {{ op.numero }}</div></td>
+    <td class="small">{{ op.asignado_a.nombre if op.asignado_a else '' }}</td>
+    {% for t in R.tipos if t.cantidad %}<td class="small text-end">{{ j.tipos[t.clave]|dinero if j.tipos.get(t.clave) else '' }}</td>{% endfor %}
+    <td class="text-end fw-semibold">{{ j.valor|dinero }}</td><td class="small">{{ j.ultimo|fecha if j.ultimo }}</td></tr>
+  {% else %}<tr><td colspan="6" class="text-center text-muted py-3">Sin gastos con estos filtros.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+
+{% if R.responsables|length > 1 or usuarios %}
+<div class="card mb-3"><div class="card-header">Por abogado o responsable del juicio</div><div class="table-responsive"><table class="table tabla-compacta mb-0">
+  <thead><tr><th>Responsable</th><th class="text-end">Total gastado</th><th class="text-end">Gastos</th><th class="text-end">Juicios</th><th class="text-end">Promedio por juicio</th></tr></thead>
+  <tbody>{% for r in R.responsables %}<tr><td>{% if r.usuario %}<a href="{{ url_for('lideres.gastos', **dict(a.to_dict(), responsable=r.usuario.id)) }}">{{ r.usuario.nombre }}</a>{% else %}Sin responsable{% endif %}</td><td class="text-end fw-semibold">{{ r.valor|dinero }}</td><td class="text-end">{{ r.cantidad }}</td><td class="text-end">{{ r.n_juicios }}</td><td class="text-end">{{ r.promedio_juicio|dinero }}</td></tr>
+  {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Sin gastos con estos filtros.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+
+<h2 class="h6 mt-4"><i class="bi bi-hourglass-split"></i> Pendientes de pago ({{ pendientes|length }}) <i class="bi bi-info-circle ayuda" title="Lo que la institución debe pagar (perito, depositario…). Avisa en Alertas y por correo al responsable y a la administración 3 días antes de la fecha límite."></i></h2>
 <div class="card mb-4"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
-  <thead><tr><th>Pagar hasta</th><th>Socio</th><th>Juicio</th><th>Concepto</th><th class="text-end">Valor</th><th>Responsable</th><th></th></tr></thead>
+  <thead><tr><th>Pagar hasta</th><th>Socio</th><th>Juicio</th><th>Tipo</th><th>Concepto</th><th class="text-end">Valor</th><th>Responsable</th><th class="no-imprimir"></th></tr></thead>
   <tbody>{% for g in pendientes %}<tr class="{{ 'table-danger' if g.fecha_limite and g.fecha_limite < h else ('table-warning' if g.fecha_limite and (g.fecha_limite - h).days <= 3) }}">
     <td class="small">{{ g.fecha_limite|fecha if g.fecha_limite else 'Sin fecha' }}</td>
     <td class="small"><a href="{{ url_for('main.ficha', socio_id=g.operacion.socio_id) }}#gastos">{{ g.operacion.socio.nombre }}</a></td>
-    <td class="small">{{ g.operacion.numero_juicio or g.operacion.numero }}</td><td class="small">{{ g.concepto }}</td>
+    <td class="small">{{ g.operacion.numero_juicio or g.operacion.numero }}</td><td class="small">{{ g.tipo_nombre }}</td><td class="small">{{ g.concepto }}</td>
     <td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ g.operacion.asignado_a.nombre if g.operacion.asignado_a else '' }}</td>
-    <td><form method="post" action="{{ url_for('lideres.gasto_pagado', gasto_id=g.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success">Pagado</button></form></td>
-  </tr>{% else %}<tr><td colspan="7" class="text-center text-muted py-3">No hay gastos pendientes.</td></tr>{% endfor %}</tbody>
+    <td class="no-imprimir"><form method="post" action="{{ url_for('lideres.gasto_pagado', gasto_id=g.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success">Pagado</button></form></td>
+  </tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-3">No hay gastos pendientes.</td></tr>{% endfor %}</tbody>
 </table></div></div>
-<h2 class="h6">Gastos registrados en {{ mes }} · Total {{ total|dinero }}</h2>
+
+<h2 class="h6">Detalle de gastos {% if gastos|length < R.cantidad %}<span class="text-muted small">(últimos {{ gastos|length }} de {{ R.cantidad }}; el Excel trae todos)</span>{% endif %}</h2>
 <div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0">
-  <thead><tr><th>Fecha</th><th>Socio</th><th>Operación</th><th>Concepto</th><th class="text-end">Valor</th><th>Estado</th><th>Se cobra al socio</th><th>Registró</th></tr></thead>
-  <tbody>{% for g in del_mes %}<tr><td class="small">{{ g.fecha|fecha }}</td><td class="small"><a href="{{ url_for('main.ficha', socio_id=g.operacion.socio_id) }}#gastos">{{ g.operacion.socio.nombre }}</a></td><td class="small">{{ g.operacion.numero }}</td><td class="small">{{ g.concepto }}</td><td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ 'Pagado' if g.pagado else 'Pendiente' }}</td><td class="small">{{ 'Sí' if g.reembolsable else 'No' }}</td><td class="small">{{ g.usuario.nombre if g.usuario else '' }}</td></tr>
-  {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin gastos en el mes.</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Socio</th><th>Juicio / operación</th><th class="text-end">Valor</th><th>Estado</th><th>Registró</th></tr></thead>
+  <tbody>{% for g in gastos %}<tr><td class="small">{{ g.fecha|fecha }}</td><td class="small">{{ g.tipo_nombre }}</td><td class="small">{{ g.concepto }}</td><td class="small"><a href="{{ url_for('main.ficha', socio_id=g.operacion.socio_id) }}#gastos">{{ g.operacion.socio.nombre }}</a></td><td class="small">{{ g.operacion.numero_juicio or g.operacion.numero }}</td><td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ 'Pagado' if g.pagado else 'Pendiente' }}</td><td class="small">{{ g.usuario.nombre if g.usuario else '' }}</td></tr>
+  {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin gastos con estos filtros.</td></tr>{% endfor %}</tbody>
 </table></div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+(function () {
+  const css = getComputedStyle(document.querySelector('.viz-root'));
+  const C1 = css.getPropertyValue('--serie-1').trim(), TXT = css.getPropertyValue('--texto-2').trim(), GRID = css.getPropertyValue('--rejilla').trim();
+  Chart.defaults.color = TXT;
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  const dinero = v => '$ ' + Number(v).toLocaleString('es-EC', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  function barras(id, etiquetas, valores, horizontal) {
+    const el = document.getElementById(id); if (!el) return;
+    const valor = {beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {callback: v => dinero(v).replace(',00', '')}};
+    const cat = {grid: {display: false}, border: {color: GRID}};
+    new Chart(el, {type: 'bar', data: {labels: etiquetas, datasets: [{data: valores, backgroundColor: C1, borderRadius: 4,
+        borderSkipped: 'start', maxBarThickness: 28}]},
+      options: {indexAxis: horizontal ? 'y' : 'x', maintainAspectRatio: false, plugins: {legend: {display: false},
+        tooltip: {callbacks: {label: c => dinero(horizontal ? c.parsed.x : c.parsed.y)}}},
+        scales: horizontal ? {x: valor, y: cat} : {x: cat, y: valor}}});
+  }
+  const tipos = {{ R.tipos|selectattr('cantidad')|map(attribute='nombre')|list|tojson }};
+  const valoresTipo = {{ R.tipos|selectattr('cantidad')|map(attribute='valor')|map('float')|list|tojson }};
+  barras('gTipo', tipos, valoresTipo, true);
+  barras('gMes', {{ meses|map('first')|list|tojson }}, {{ meses|map('last')|map('float')|list|tojson }}, false);
+})();
+</script>
 {% endblock %}

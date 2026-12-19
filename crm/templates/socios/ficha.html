@@ -324,11 +324,13 @@
       </ul>
     </div>
     <div class="card mb-3" id="gastos">
-      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-receipt"></i> Gastos judiciales ({{ gastos|sum(attribute='valor')|dinero }})</span>
-        <button class="btn btn-sm btn-outline-secondary no-imprimir" data-bs-toggle="modal" data-bs-target="#modalGasto">Agregar</button></div>
-      {% if gastos %}<div class="table-responsive"><table class="table tabla-compacta mb-0"><thead><tr><th>Fecha</th><th>Concepto</th><th>Operación</th><th class="text-end">Valor</th><th>Comprobante</th></tr></thead><tbody>
-        {% for g in gastos %}<tr><td class="small">{{ g.fecha|fecha }}</td><td class="small">{{ g.concepto }}{% if not g.reembolsable %} <span class="badge text-bg-light border">No reembolsable</span>{% endif %}{% if not g.pagado %} <span class="badge text-bg-warning">Por pagar{% if g.fecha_limite %} hasta {{ g.fecha_limite|fecha }}{% endif %}</span>
-          <form method="post" action="{{ url_for('lideres.gasto_pagado', gasto_id=g.id) }}" class="d-inline no-imprimir">{{ csrf() }}<button class="btn btn-sm btn-link p-0">Marcar pagado</button></form>{% endif %}</td><td class="small">{{ g.operacion.numero }}</td><td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ g.comprobante or '' }}</td></tr>{% endfor %}
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-receipt"></i> Gastos judiciales ({{ gastos|sum(attribute='valor')|dinero }}) <i class="bi bi-info-circle text-muted" title="Indicador interno de cuánto cuesta el proceso. No se carga al socio ni a su deuda (prohibido)."></i></span>
+        <span class="no-imprimir">{% if gastos %}<a class="btn btn-sm btn-link" href="{{ url_for('lideres.gastos', q=socio.cedula) }}">Ver tablero</a>{% endif %}<button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalGasto">Agregar</button></span></div>
+      {% if gastos %}{% set por_tipo = {} %}{% for g in gastos %}{% set _ = por_tipo.update({g.tipo_nombre: (por_tipo.get(g.tipo_nombre, 0) + g.valor)}) %}{% endfor %}
+      <div class="px-3 pt-2 small">{% for k, v in por_tipo|dictsort(by='value', reverse=true) %}<span class="badge text-bg-light border fw-normal me-1 mb-1">{{ k }}: {{ v|dinero }}</span>{% endfor %}</div>
+      <div class="table-responsive"><table class="table tabla-compacta mb-0"><thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Operación / juicio</th><th class="text-end">Valor</th><th>Comprobante</th></tr></thead><tbody>
+        {% for g in gastos %}<tr><td class="small">{{ g.fecha|fecha }}</td><td class="small">{{ g.tipo_nombre }}</td><td class="small">{{ g.concepto }}{% if not g.pagado %} <span class="badge text-bg-warning">Por pagar{% if g.fecha_limite %} hasta {{ g.fecha_limite|fecha }}{% endif %}</span>
+          <form method="post" action="{{ url_for('lideres.gasto_pagado', gasto_id=g.id) }}" class="d-inline no-imprimir">{{ csrf() }}<button class="btn btn-sm btn-link p-0">Marcar pagado</button></form>{% endif %}</td><td class="small">{{ g.operacion.numero }}{% if g.operacion.numero_juicio %}<div class="text-muted">{{ g.operacion.numero_juicio }}</div>{% endif %}</td><td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ g.comprobante or '' }}</td></tr>{% endfor %}
       </tbody></table></div>{% else %}<div class="card-body small text-muted">Sin gastos registrados.</div>{% endif %}
     </div>
     {% endif %}
@@ -681,12 +683,13 @@
   <div class="modal-body">
     <div class="mb-2"><label class="form-label">Operación</label><select class="form-select" id="gastoOp" required>
       {% for op in operaciones if op.estado == 'activa' %}<option value="{{ url_for('lideres.nuevo_gasto', op_id=op.id) }}">{{ op.numero }}</option>{% endfor %}</select></div>
-    <div class="mb-2"><label class="form-label">Concepto</label><input name="concepto" class="form-control" required list="conceptosGasto" placeholder="Ej.: Citación, perito, publicación por la prensa">
-      <datalist id="conceptosGasto"><option>Peritaje (avalúo)</option><option>Peritaje (liquidación)</option><option>Copias para citar</option><option>Citación</option><option>Publicación por la prensa</option><option>Certificados del Registro de la Propiedad</option><option>Depositario judicial</option></datalist></div>
+    <div class="alert alert-secondary small py-1 px-2"><i class="bi bi-shield-lock"></i> Indicador interno de cuánto cuesta el juicio: <strong>no se carga al socio</strong> ni a su deuda.</div>
+    <div class="mb-2"><label class="form-label">Tipo de gasto</label><select name="tipo" class="form-select" required>
+      {% for k, v in TIPOS_GASTO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="mb-2"><label class="form-label">Detalle <span class="text-muted small">(opcional)</span></label><input name="concepto" class="form-control" maxlength="150" placeholder="Ej.: avalúo del inmueble, perito Juan Pérez"></div>
     <div class="row g-2"><div class="col-6"><label class="form-label">Valor</label><input type="number" step="0.01" min="0.01" name="valor" class="form-control" required></div>
       <div class="col-6"><label class="form-label">Fecha</label><input type="date" name="fecha" class="form-control" value="{{ ahora_dt.strftime('%Y-%m-%d') }}"></div>
       <div class="col-6"><label class="form-label">Comprobante</label><input name="comprobante" class="form-control"></div>
-      <div class="col-6 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" name="reembolsable" value="1" id="reemb" checked><label class="form-check-label" for="reemb">Se cobra al socio</label></div></div>
       <div class="col-6 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" name="pendiente" value="1" id="gPend" onchange="document.getElementById('gLim').disabled = !this.checked"><label class="form-check-label" for="gPend">Pendiente de pago</label></div></div>
       <div class="col-6"><label class="form-label small">Pagar hasta (alerta)</label><input type="date" name="fecha_limite" id="gLim" class="form-control" disabled></div></div>
   </div>

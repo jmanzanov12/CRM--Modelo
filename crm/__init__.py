@@ -348,6 +348,12 @@ def registrar_comandos(app):
                 for u in User.query.filter(User.usuario != "admin").all():
                     u.set_password(clave_demo)
                 db.session.commit()
+        if User.query.filter_by(usuario="lider1").first():  # datos ficticios: gastos judiciales de ejemplo
+            from .seed import cargar_gastos_demo
+
+            n = cargar_gastos_demo()
+            if n:
+                click.echo(f"Gastos judiciales de ejemplo: {n}")
         from .models import Configuracion
 
         if not db.session.get(Configuracion, "notif_simulacion"):
@@ -414,5 +420,10 @@ def registrar_comandos(app):
         with db.engine.begin() as con:  # valores por defecto para registros antiguos
             con.execute(text("UPDATE cargas SET modo = 'completa' WHERE modo IS NULL"))
             con.execute(text("UPDATE usuarios SET rol = 'lider' WHERE rol = 'supervisor'"))  # rol renombrado
+        from .models import GastoJudicial, clasificar_gasto
+
+        for g in GastoJudicial.query.filter(GastoJudicial.tipo.is_(None)):  # tipo de los gastos antiguos
+            g.tipo = clasificar_gasto(g.concepto)
+        db.session.commit()
         cargar_catalogos()
         click.echo("Columnas agregadas: " + (", ".join(agregadas) if agregadas else "ninguna"))

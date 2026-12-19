@@ -927,8 +927,41 @@ class Plazo(db.Model):
     usuario = db.relationship("User")
 
 
+# Tipos de gasto judicial para los indicadores y tableros (clave → nombre que se muestra).
+TIPOS_GASTO = {
+    "peritaje": "Peritajes",
+    "descerrajamiento": "Descerrajamientos",
+    "copias": "Copias y certificaciones",
+    "depositario": "Depositarios judiciales",
+    "citacion": "Citaciones",
+    "publicacion": "Publicaciones por la prensa",
+    "certificados": "Certificados de registros",
+    "diligencias": "Diligencias y movilización",
+    "otros": "Otros gastos",
+}
+# Palabras con que se reconoce el tipo de los gastos registrados antes de que existiera el campo «tipo».
+_PALABRAS_TIPO_GASTO = [
+    ("descerraj", "descerrajamiento"), ("perit", "peritaje"), ("avalu", "peritaje"), ("depositari", "depositario"),
+    ("copia", "copias"), ("compulsa", "copias"), ("certificaci", "copias"), ("citaci", "citacion"),
+    ("public", "publicacion"), ("prensa", "publicacion"), ("certificado", "certificados"), ("registro", "certificados"),
+    ("moviliz", "diligencias"), ("diligencia", "diligencias"), ("transporte", "diligencias"), ("embargo", "diligencias"),
+]
+
+
+def clasificar_gasto(concepto):
+    """Tipo de gasto a partir del texto del concepto (para registros antiguos o cargas)."""
+    texto = (concepto or "").lower()
+    for palabra, tipo in _PALABRAS_TIPO_GASTO:
+        if palabra in texto:
+            return tipo
+    return "otros"
+
+
 class GastoJudicial(db.Model):
-    """Gastos de un juicio (citación, peritos, publicaciones, copias…)."""
+    """Gastos de un juicio (peritajes, descerrajamientos, copias, depositarios, citaciones…).
+
+    Es un INDICADOR INTERNO de cuánto cuesta cada proceso: está prohibido cargar estos valores al socio
+    o deudor, por eso nunca se suman a su deuda ni aparecen en actas, acuerdos o liquidaciones."""
 
     __tablename__ = "gastos_judiciales"
     id = db.Column(db.Integer, primary_key=True)
@@ -937,7 +970,8 @@ class GastoJudicial(db.Model):
     concepto = db.Column(db.String(150), nullable=False)
     valor = db.Column(db.Numeric(14, 2), nullable=False)
     comprobante = db.Column(db.String(100))
-    reembolsable = db.Column(db.Boolean, default=True)  # se cobra al socio
+    tipo = db.Column(db.String(30), index=True)  # clave de TIPOS_GASTO
+    reembolsable = db.Column(db.Boolean, default=False)  # en desuso: el gasto NUNCA se cobra al socio (prohibido)
     fecha_limite = db.Column(db.Date, index=True)  # hasta cuándo hay que pagarlo (p. ej. honorarios del perito)
     pagado = db.Column(db.Boolean, default=True, index=True)
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
@@ -945,6 +979,14 @@ class GastoJudicial(db.Model):
 
     operacion = db.relationship("Operacion")
     usuario = db.relationship("User")
+
+    @property
+    def tipo_clave(self):
+        return self.tipo if self.tipo in TIPOS_GASTO else clasificar_gasto(self.concepto)
+
+    @property
+    def tipo_nombre(self):
+        return TIPOS_GASTO[self.tipo_clave]
 
 
 class Meta(db.Model):

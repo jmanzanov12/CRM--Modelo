@@ -26,7 +26,7 @@ from .lideres import TIPOS_PLAZO
 from .cumplimiento import (INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados,
                            problemas_de_horario, revisar_gestion)
 from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
-                     GastoJudicial, HistorialAsignacion, Operacion, Pago, Plazo, Socio, User, db)
+                     GastoJudicial, HistorialAsignacion, TIPOS_GASTO, Operacion, Pago, Plazo, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
 from .reclamos import caso_reservado, exigir_no_reservado
 from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, modificar_plan, registrar_gestion
@@ -210,6 +210,7 @@ def ficha(socio_id):
         puede_reasignar=puede_reasignar(current_user),
         ultima_gestion=gestiones_lista[0] if gestiones_lista else None,
         plazos=Plazo.query.filter(Plazo.operacion_id.in_(ids or [0])).order_by(Plazo.cumplido, Plazo.vence).all(),
+        TIPOS_GASTO=TIPOS_GASTO,
         gastos=GastoJudicial.query.filter(GastoJudicial.operacion_id.in_(ids or [0])).order_by(GastoJudicial.fecha.desc()).all(),
         TIPOS_PLAZO=TIPOS_PLAZO, en_lista=request.args.get("lista") == "1", ahora_dt=ahora(),
     )

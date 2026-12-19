@@ -241,3 +241,30 @@ def _actividad_demo(filas_ext, filas_jud):
     from .models import User
     procesar_carga(nuevas, "extrajudicial", User.query.filter_by(rol="admin").first(), origen="demo",
                    archivo="demo segunda carga")
+    cargar_gastos_demo()
+
+
+def cargar_gastos_demo():
+    """Gastos judiciales ficticios en los juicios de la demostración (solo si aún no hay ninguno)."""
+    from .models import GastoJudicial, Operacion
+
+    if GastoJudicial.query.first():
+        return 0
+    rnd = random.Random(11)
+    ejemplos = [("peritaje", "Peritaje (avalúo del bien)", 180, 450), ("peritaje", "Peritaje (liquidación)", 120, 250),
+                ("descerrajamiento", "Descerrajamiento para embargo", 80, 200), ("copias", "Copias certificadas del proceso", 5, 30),
+                ("depositario", "Depositario judicial (custodia de bienes)", 100, 400), ("citacion", "Citación al demandado", 10, 40),
+                ("publicacion", "Publicación por la prensa", 60, 180), ("certificados", "Certificado del Registro de la Propiedad", 10, 25),
+                ("diligencias", "Movilización a diligencia de embargo", 15, 60)]
+    n = 0
+    for op in Operacion.query.filter(Operacion.tipo_cartera == "judicial").order_by(Operacion.id):
+        for tipo, concepto, minimo, maximo in rnd.sample(ejemplos, rnd.randint(2, 5)):
+            pendiente = rnd.random() < 0.15
+            db.session.add(GastoJudicial(operacion_id=op.id, tipo=tipo, concepto=concepto, reembolsable=False,
+                                         valor=rnd.randint(minimo * 100, maximo * 100) / 100,
+                                         fecha=hoy() - timedelta(days=rnd.randint(0, 330)), pagado=not pendiente,
+                                         fecha_limite=hoy() + timedelta(days=rnd.randint(-2, 20)) if pendiente else None,
+                                         usuario_id=op.asignado_a_id))
+            n += 1
+    db.session.commit()
+    return n

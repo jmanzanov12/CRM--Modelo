@@ -2,7 +2,8 @@
 
 - Mi lista de hoy: cola de trabajo priorizada con un puntaje explicado y el botón «Siguiente socio».
 - Plazos y audiencias judiciales con cálculo de días hábiles y alertas.
-- Gastos judiciales (peritajes, publicaciones, citaciones) con alertas de pago.
+- Gastos judiciales (peritajes, descerrajamientos, copias, depositarios…) con tablero de cuánto cuesta cada juicio
+  y toda la cartera, y alertas de pago. Son un indicador interno: nunca se cargan al socio.
 - Metas mensuales y comparativo de abogados, empresas y gestores.
 - WhatsApp con modelos, respetando la norma de contacto y registrando la gestión.
 """
@@ -19,7 +20,7 @@ from . import exportar
 from .alertas import calcular_alertas
 from .auth import operaciones_visibles, puede_ver_operacion, rol_requerido
 from .cumplimiento import es_dia_habil, reglas, verificar_contacto
-from .models import (CARTERA_POR_DEFECTO, ROLES, Acuerdo, Carga, CargaDetalle, Gestion, GastoJudicial, Meta,
+from .models import (CARTERA_POR_DEFECTO, ROLES, TIPOS_GASTO, Acuerdo, clasificar_gasto, Carga, CargaDetalle, Gestion, GastoJudicial, Meta,
                      Operacion, Pago, Plantilla, Plazo, Reclamo, User, db)
 from .reclamos import caso_reservado
 from .utils import a_decimal, a_fecha, a_fecha_hora, ahora, auditar, dinero, hoy
@@ -220,16 +221,21 @@ def nuevo_gasto(op_id):
         abort(403)
     valor = a_decimal(request.form.get("valor"))
     concepto = (request.form.get("concepto") or "").strip()[:150]
-    if not concepto or not valor or valor <= 0:
-        flash("Indique el concepto y un valor mayor que cero.", "danger")
+    tipo = request.form.get("tipo")
+    if tipo not in TIPOS_GASTO:
+        tipo = clasificar_gasto(concepto) if concepto else None
+    if not tipo or not valor or valor <= 0:
+        flash("Indique el tipo de gasto y un valor mayor que cero.", "danger")
     else:
+        concepto = concepto or TIPOS_GASTO[tipo]
         limite = a_fecha(request.form.get("fecha_limite")) if request.form.get("pendiente") == "1" else None
-        db.session.add(GastoJudicial(operacion_id=op.id, concepto=concepto, valor=valor,
+        # Indicador interno: el gasto NUNCA se carga al socio o deudor (reembolsable siempre en No).
+        db.session.add(GastoJudicial(operacion_id=op.id, concepto=concepto, valor=valor, tipo=tipo,
                                      fecha=a_fecha(request.form.get("fecha")) or hoy(),
                                      comprobante=(request.form.get("comprobante") or "").strip()[:100] or None,
-                                     reembolsable=request.form.get("reembolsable") == "1", usuario_id=current_user.id,
+                                     reembolsable=False, usuario_id=current_user.id,
                                      pagado=request.form.get("pendiente") != "1", fecha_limite=limite))
-        auditar("Gasto judicial", f"{op.numero}: {concepto} {valor}")
+        auditar("Gasto judicial", f"{op.numero}: {TIPOS_GASTO[tipo]} · {concepto} {valor}")
         db.session.commit()
         flash("Gasto registrado.", "success")
     return redirect(url_for("main.ficha", socio_id=op.socio_id) + "#gastos")
@@ -284,23 +290,24 @@ def gasto_pagado(gasto_id):
 @bp.route("/gastos")
 @login_required
 def gastos():
-    """Gastos judiciales (peritajes, publicaciones, citaciones…): pendientes de pago y los del mes."""
-    inicio = _mes(request.args.get("mes"))
-    fin = _fin_de_mes(inicio)
-    visibles = operaciones_visibles(current_user, db.session.query(Operacion.id))
-    base = GastoJudicial.query.filter(GastoJudicial.operacion_id.in_(visibles))
-    pendientes = base.filter(GastoJudicial.pagado.is_(False)).order_by(GastoJudicial.fecha_limite).all()
-    del_mes = base.filter(GastoJudicial.fecha >= inicio, GastoJudicial.fecha < fin).order_by(GastoJudicial.fecha).all()
+    """Tablero de gastos judiciales: cuánto se ha gastado por socio, por juicio y en toda la cartera,
+    separado por tipo (peritajes, descerrajamientos, copias, depositarios…), y los pendientes de pago."""
+    from . import gastos_judiciales as gj
+
+    filtrados = gj.filtrar(current_user, request.args)
+    R = gj.resumir(filtrados)
     if request.args.get("exportar"):
-        return exportar.excel(f"gastos_judiciales_{inicio:%Y-%m}", "Gastos", [
-            "Fecha", "Socio", "Cédula", "Operación", "Juicio", "Concepto", "Valor", "Pagar hasta", "Pagado",
-            "Se cobra al socio", "Comprobante", "Responsable", "Registró"],
-            [[g.fecha, g.operacion.socio.nombre, g.operacion.socio.cedula, g.operacion.numero, g.operacion.numero_juicio,
-              g.concepto, g.valor, g.fecha_limite, "Sí" if g.pagado else "No", "Sí" if g.reembolsable else "No",
-              g.comprobante, g.operacion.asignado_a.nombre if g.operacion.asignado_a else "",
-              g.usuario.nombre if g.usuario else ""] for g in del_mes])
-    return render_template("lideres/gastos.html", pendientes=pendientes, del_mes=del_mes, mes=f"{inicio:%Y-%m}",
-                           total=sum((g.valor for g in del_mes), CERO), h=hoy())
+        return exportar.libro("gastos_judiciales", gj.hojas_excel(R, filtrados))
+    visibles = operaciones_visibles(current_user, db.session.query(Operacion.id))
+    pendientes = GastoJudicial.query.filter(GastoJudicial.operacion_id.in_(visibles), GastoJudicial.pagado.is_(False)) \
+        .order_by(GastoJudicial.fecha_limite).all()
+    usuarios = []
+    if current_user.ve_todo or current_user.rol == "jefe_agencia":
+        usuarios = User.query.filter(User.activo.is_(True), User.rol != "admin").order_by(User.nombre).all()
+    filtrado = any(request.args.get(k) for k in ("q", "tipo", "responsable", "desde", "hasta"))
+    return render_template("lideres/gastos.html", R=R, gastos=filtrados[:300], pendientes=pendientes, h=hoy(),
+                           cartera=gj.total_cartera(current_user), filtrado=filtrado, usuarios=usuarios,
+                           TIPOS_GASTO=TIPOS_GASTO, meses=gj.meses_grafico(R["meses"]))
 
 
 # ==========================================================================

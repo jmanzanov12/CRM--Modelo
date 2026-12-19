@@ -1,5 +1,6 @@
 """Pruebas automáticas de punta a punta. Ejecutar con:  pytest -q"""
 from datetime import datetime, timedelta
+from decimal import Decimal
 from io import BytesIO
 
 import pytest
@@ -1176,11 +1177,41 @@ def test_funciones_de_lideres(app):
     assert "Peritaje (avalúo)" in c.get("/gastos").get_data(as_text=True)
     with app.app_context():
         gasto = GastoJudicial.query.one()
-        assert not gasto.pagado
+        assert not gasto.pagado and gasto.tipo == "peritaje"
+        assert gasto.reembolsable is False  # nunca se carga al socio, aunque llegue el campo
         gid = gasto.id
     c.post(f"/gasto/{gid}/pagado")
     with app.app_context():
         assert db.session.get(GastoJudicial, gid).pagado
+
+    # Indicadores de gastos por juicio y de toda la cartera, separados por tipo
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "descerrajamiento", "valor": "120"})
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "depositario", "concepto": "Custodia del vehículo", "valor": "300"})
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "copias", "valor": "15.50"})
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "copias", "valor": "-3"})  # rechazado
+    with app.app_context():
+        from crm.gastos_judiciales import resumir
+
+        gastos = GastoJudicial.query.all()
+        assert len(gastos) == 4
+        R = resumir(gastos)
+        assert R["total"] == Decimal("685.50") and R["n_juicios"] == 1 and R["promedio_juicio"] == Decimal("685.50")
+        por_tipo = {t["clave"]: t["valor"] for t in R["tipos"]}
+        assert por_tipo["peritaje"] == 250 and por_tipo["descerrajamiento"] == 120 and por_tipo["copias"] == Decimal("15.50")
+        assert R["juicios"][0]["tipos"]["depositario"] == 300
+    html = c.get("/gastos").get_data(as_text=True)
+    assert "Toda la cartera" in html and "Descerrajamientos" in html and "Depositarios judiciales" in html
+    assert "No se cargan al socio" in html and "685.50" in html
+    html = c.get("/gastos?q=0401234567").get_data(as_text=True)
+    assert "Lo gastado en este proceso" in html
+    html = c.get("/gastos?tipo=copias").get_data(as_text=True)
+    assert "Total con los filtros" in html
+    r = c.get("/gastos?exportar=1")
+    assert r.status_code == 200 and r.mimetype.endswith("sheet")
+    wb = load_workbook(BytesIO(r.data))
+    assert {"Resumen", "Por tipo de gasto", "Por juicio", "Por responsable", "Por mes", "Detalle"} <= set(wb.sheetnames)
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Se cobra al socio" not in html and "no se carga al socio" in html and "Descerrajamientos: " in html
     login(c, "admin")
     subir(c, [("0401234567", "PEREZ JUAN", "OPL1", "Matriz", 8000, 400), ("0402222222", "LOPEZ ANA", "OPL2", "Matriz", 100, 5)],
           tipo="judicial")
