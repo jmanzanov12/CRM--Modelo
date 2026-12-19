@@ -247,12 +247,31 @@
     <div class="card mb-3" id="contactos">
       <div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-person-lines-fill"></i> Teléfonos, correos y direcciones ({{ activos_c|length }})</span>
         <button class="btn btn-sm btn-outline-primary no-imprimir" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-plus-circle"></i> Agregar</button></div>
+      <div class="p-3 border-bottom bg-light" id="destinosAvisos">
+        <div class="fw-semibold mb-2"><i class="bi bi-bell"></i> Las notificaciones automáticas al socio se envían a:</div>
+        <div class="row g-2">{% for medio, d in destinos_avisos.items() %}
+          <div class="col-md-4"><div class="border rounded bg-white p-2 h-100">
+            <div class="small text-muted">{{ d.nombre }}</div>
+            {% if medio in bloqueados %}<div class="text-danger fw-semibold"><i class="bi bi-slash-circle"></i> El socio pidió no ser contactado por este medio</div>
+            {% elif d.valor %}<div class="fw-semibold fs-6">{{ d.valor }}</div><div class="small {{ 'text-primary' if d.elegido else 'text-muted' }}">{{ 'Elegido en la ficha' if d.elegido else 'Automático: el principal' }}</div>
+            {% else %}<div class="text-danger fw-semibold"><i class="bi bi-exclamation-triangle"></i> Sin dato: no se notificará</div>{% endif %}
+          </div></div>{% endfor %}</div>
+        <a href="#" class="small no-imprimir" data-bs-toggle="collapse" data-bs-target="#formDestinos"><i class="bi bi-pencil"></i> Elegir a qué correo y teléfonos notificar</a>
+        <form method="post" action="{{ url_for('contactos.elegir_destinos', socio_id=socio.id) }}" class="collapse mt-2 no-imprimir" id="formDestinos">{{ csrf() }}
+          <div class="row g-2">{% for medio, d in destinos_avisos.items() %}
+            <div class="col-md-4"><label class="form-label small mb-1">{{ d.nombre }}</label>
+              <select name="{{ d.campo }}" class="form-select form-select-sm"><option value="">Automático (el principal)</option>
+                {% for o in d.opciones %}<option value="{{ o.valor }}" {{ 'selected' if d.elegido and o.valor == d.valor }}>{{ o.valor }}{% if o.etiqueta %} · {{ o.etiqueta }}{% endif %}</option>{% endfor %}</select></div>{% endfor %}</div>
+          <div class="form-text">Solo datos del socio (titular). Para un dato nuevo, primero use «Agregar».</div>
+          <button class="btn btn-sm btn-primary mt-2">Guardar</button></form>
+      </div>
       <div class="table-responsive"><table class="table tabla-compacta mb-0">
         <thead><tr><th>Dato</th><th>De quién</th><th>Causa por la que se agregó</th><th>Registrado</th><th class="no-imprimir"></th></tr></thead>
         <tbody>{% for k in contactos %}<tr class="{{ 'text-muted' if not k.activo }}">
           <td><div class="small text-muted">{{ contactos_mod.TIPOS.get(k.tipo, k.tipo) }}{% if k.etiqueta %} · {{ k.etiqueta }}{% endif %}</div>
             {% if not k.activo %}<s>{{ k.valor }}</s>{% elif k.tipo in ('celular', 'telefono') %}<a href="tel:{{ k.valor }}">{{ k.valor }}</a>{% elif k.tipo == 'correo' %}<a href="mailto:{{ k.valor }}">{{ k.valor }}</a>{% else %}{{ k.valor }}{% endif %}
             {% if k.principal and k.activo %}<span class="badge text-bg-primary">Principal</span>{% endif %}
+            {% if k.activo %}{% for medio, d in destinos_avisos.items() if d.valor == k.valor %}<span class="badge text-bg-info" title="Aquí llegan las notificaciones automáticas">{{ d.nombre }}</span> {% endfor %}{% endif %}
             {% if not k.activo %}<span class="badge text-bg-secondary">De baja</span>{% elif k.pertenece == 'titular' and not k.autorizado_avisos %}<span class="badge text-bg-light border" title="El socio no lo entregó para avisos: no se usa en avisos ni gestiones automáticas">Sin avisos</span>{% endif %}</td>
           <td class="small">{{ contactos_mod.PERTENECE.get(k.pertenece, k.pertenece) }}</td>
           <td class="small">{{ k.causa }}{% if not k.activo %}<div class="text-danger">Baja {{ k.fecha_baja|fecha }}: {{ k.causa_baja }}</div>{% endif %}</td>

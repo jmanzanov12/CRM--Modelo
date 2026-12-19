@@ -16,7 +16,7 @@
     <label class="form-check-label fw-semibold" for="simul">Modo simulación</label></div>
   <span class="small">Para probar sin proveedor: no se envía ningún correo, mensaje ni llamada real, pero todo queda registrado como «simulado» en el historial. Apáguelo cuando contrate los proveedores.</span>
 </div>
-<p class="small mb-3"><i class="bi bi-robot"></i> Las 3 gestiones diarias automáticas (cuando el asesor no gestiona) se configuran en <a href="{{ url_for('gestion_automatica.pantalla') }}">Gestión automática</a>.</p>
+<p class="small mb-3"><i class="bi bi-robot"></i> Las 3 gestiones diarias automáticas (cuando el asesor no gestiona) se configuran en <a href="{{ url_for('gestion_automatica.pantalla') }}">Gestión automática</a>, y los avisos de acuerdos (registrado, recordatorio, día del pago e incumplido) en <a href="{{ url_for('avisos_acuerdo.configurar') }}">Avisos de acuerdos</a>.</p>
 <div class="row g-3">
   {% for tipo, nombre in TIPOS.items() %}
   <div class="col-lg-6"><div class="card h-100"><div class="card-header d-flex justify-content-between align-items-center">

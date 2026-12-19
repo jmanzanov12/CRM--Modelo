@@ -201,6 +201,7 @@ def ficha(socio_id):
         puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
         reclamos=Reclamo.query.filter_by(socio_id=socio.id).order_by(Reclamo.cerrado, Reclamo.fecha.desc()).all(),
         contactos=contactos_mod.lista(socio), contactos_mod=contactos_mod,
+        destinos_avisos=contactos_mod.destinos_de_avisos(socio),
         reservado=any(caso_reservado(current_user, o) for o in operaciones if o.estado == "activa"),
         modelos_doc=[m for m in Plantilla.query.filter(Plantilla.activo.is_(True), Plantilla.tipo.notin_(("correo", "whatsapp")))
                      .order_by(Plantilla.tipo, Plantilla.nombre) if any(m.aplica_a(o.tipo_cartera) for o in operaciones)],
@@ -450,6 +451,13 @@ def nuevo_acuerdo():
             else:
                 doc = generar_documento(modelo, op, current_user, acuerdo=acuerdo)
         notificar_acuerdo(acuerdo, current_user)
+        db.session.flush()
+        try:  # aviso al socio de que tiene un acuerdo o compromiso de pago (si es fuera de horario, sale mañana)
+            from .avisos_acuerdo import avisar_registro
+
+            avisar_registro(acuerdo)
+        except Exception as exc:  # nunca impedir el registro del acuerdo por un aviso
+            current_app.logger.error(f"Aviso del acuerdo al socio: {exc}")
         db.session.commit()
         flash(f"{acuerdo.tipo_nombre} registrado con {len(acuerdo.cuotas)} pago(s) programado(s). "
               "El responsable recibirá alertas por correo en cada fecha de pago."

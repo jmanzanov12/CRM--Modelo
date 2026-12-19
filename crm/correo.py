@@ -255,6 +255,13 @@ def enviar_agenda_diaria(fecha=None, forzar=False):
     except Exception as exc:  # nunca detener la agenda por esto
         db.session.rollback()
         current_app.logger.error(f"Error en los avisos de alivios financieros: {exc}")
+    try:  # acuerdos: registrado, recordatorio, día del pago e incumplido
+        from .avisos_acuerdo import enviar_automaticas as avisos_de_acuerdos
+
+        avisos_de_acuerdos(fecha)
+    except Exception as exc:  # nunca detener la agenda por esto
+        db.session.rollback()
+        current_app.logger.error(f"Error en los avisos de acuerdos al socio: {exc}")
     try:  # recordatorios de pago (preventiva) y avisos de mora temprana al socio
         from .notificaciones import enviar_automaticas
 

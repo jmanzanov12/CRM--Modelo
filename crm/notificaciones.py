@@ -42,7 +42,9 @@ CANALES = {"correo": "Correo", "whatsapp": "WhatsApp", "sms": "SMS", "llamada": 
 MEDIO_DEL_CANAL = {"correo": "correo", "whatsapp": "mensaje", "sms": "mensaje", "llamada": "llamada"}
 TIPOS = {"preventiva": "Recordatorio de pago (cartera preventiva)", "temprana": "Aviso de mora (cartera temprana)"}
 NOMBRE_GESTION = {"preventiva": "Recordatorio de pago", "temprana": "Aviso de mora", "alivio": "Aviso de alivio financiero",
-                  "gestion": "Gestión automática"}
+                  "gestion": "Gestión automática", "acuerdo_registro": "Aviso de acuerdo registrado",
+                  "acuerdo_preventiva": "Recordatorio de pago del acuerdo", "acuerdo_dia": "Aviso de pago del acuerdo hoy",
+                  "acuerdo_incumplido": "Aviso de acuerdo incumplido"}
 PROVEEDORES = {
     "ninguno": "Sin proveedor (desactivado)",
     "twilio": "Twilio",
@@ -50,7 +52,9 @@ PROVEEDORES = {
     "webhook": "Otro proveedor (dirección web / webhook)",
     "simulacion": "Simulación (prueba: no envía nada)",
 }
-TIPOS_GESTION = {**TIPOS, "alivio": "Aviso de alivio financiero", "gestion": "Gestión automática diaria"}
+TIPOS_GESTION = {**TIPOS, "alivio": "Aviso de alivio financiero", "gestion": "Gestión automática diaria",
+                 "acuerdo_registro": "Acuerdo registrado", "acuerdo_preventiva": "Recordatorio de pago del acuerdo",
+                 "acuerdo_dia": "Hoy vence el pago del acuerdo", "acuerdo_incumplido": "Acuerdo incumplido"}
 VERSION_META = "v26.0"
 SECRETOS = {"notif_twilio_token", "notif_meta_token", "notif_webhook_sms_auth", "notif_webhook_whatsapp_auth",
             "notif_webhook_llamada_auth"}
@@ -308,18 +312,14 @@ def enviar_mensaje(canal, telefono, mensaje, tipo="preventiva", datos=None, c=No
 # Notificar a un socio
 # --------------------------------------------------------------------------
 def destino_para(socio, canal):
-    """Correo o teléfono (+593…) del titular para el canal: el principal de la ficha y, si no sirve, otro de
-    los registrados y entregados para avisos. None si no hay ninguno válido."""
-    from .contactos import para_avisos
+    """Correo o teléfono (+593…) del titular para el canal: el elegido en la ficha para notificaciones o, si no
+    hay, el principal y luego otro de los entregados para avisos. None si no hay ninguno válido."""
+    from .contactos import destino_aviso
 
-    if canal == "correo":
-        return next((v for _, v in para_avisos(socio, ["correo"])), None)
-    tipos = ["celular", "telefono"] if canal == "llamada" else ["celular"]
-    for _, valor in para_avisos(socio, tipos):
-        numero = telefono_e164(valor)
-        if numero and (canal == "llamada" or numero.startswith("+5939") or not numero.startswith("+593")):
-            return numero
-    return None
+    valor, _ = destino_aviso(socio, canal)
+    if not valor or canal == "correo":
+        return valor
+    return telefono_e164(valor)
 
 
 def intentar(op, tipo, canal, c, momento, usuario=None, clave=None, compuesto=None, observacion_extra=""):

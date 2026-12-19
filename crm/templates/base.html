@@ -63,6 +63,7 @@
     {% endif %}
     {% if current_user.rol in ('admin', 'lider') %}
     <li><a class="nav-link {% if ep.startswith('notificaciones.') %}active{% endif %}" href="{{ url_for('notificaciones.configurar' if current_user.rol == 'admin' else 'notificaciones.historial') }}"><i class="bi bi-chat-dots"></i> Avisos al socio</a></li>
+    {% if current_user.rol == 'admin' %}<li><a class="nav-link {% if ep.startswith('avisos_acuerdo.') %}active{% endif %}" href="{{ url_for('avisos_acuerdo.configurar') }}"><i class="bi bi-file-earmark-check"></i> Avisos de acuerdos</a></li>{% endif %}
     <li><a class="nav-link {% if ep.startswith('gestion_automatica.') %}active{% endif %}" href="{{ url_for('gestion_automatica.pantalla') }}"><i class="bi bi-robot"></i> Gestión automática</a></li>
     <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
     {% endif %}

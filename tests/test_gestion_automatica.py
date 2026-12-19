@@ -161,3 +161,85 @@ def test_gestion_automatica_respeta_dia_habil(app):
         db.session.commit()
         sabado = datetime(2026, 12, 19, 9, 0)
         assert ga.planificar(sabado.date(), sabado) == 0
+
+
+def test_elegir_destinos_de_notificaciones(app):
+    from crm import contactos
+    c = app.test_client()
+    login(c, "admin")
+    _cargar(c)
+    with app.app_context():
+        socio_id = Socio.query.filter_by(cedula="0401234567").one().id
+    c.post(f"/socio/{socio_id}/contacto", data={"tipo": "celular", "valor": "0998887777", "autorizado_avisos": "1",
+                                               "causa": "Celular del trabajo"})
+    c.post(f"/socio/{socio_id}/contacto", data={"tipo": "correo", "valor": "juan.trabajo@correo.com",
+                                               "autorizado_avisos": "1", "causa": "Correo del trabajo"})
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Las notificaciones automáticas al socio se envían a" in html and "Automático: el principal" in html
+    with app.app_context():
+        s = db.session.get(Socio, socio_id)
+        assert contactos.destino_aviso(s, "whatsapp") == ("0991234567", False)
+    # Elige el celular del trabajo para WhatsApp/SMS y el correo del trabajo
+    r = c.post(f"/socio/{socio_id}/notificaciones", data={"aviso_celular": "0998887777",
+                                                          "aviso_correo": "juan.trabajo@correo.com", "aviso_llamada": ""},
+               follow_redirects=True)
+    assert "actualizados" in r.get_data(as_text=True)
+    # Un dato que no es del socio no se acepta
+    r = c.post(f"/socio/{socio_id}/notificaciones", data={"aviso_celular": "0990000000"}, follow_redirects=True)
+    assert "elija uno de los datos" in r.get_data(as_text=True)
+    from crm.notificaciones import destino_para
+    with app.app_context():
+        s = db.session.get(Socio, socio_id)
+        assert destino_para(s, "sms") == "+593998887777" and destino_para(s, "correo") == "juan.trabajo@correo.com"
+        assert destino_para(s, "llamada") == "+593991234567"  # automático: el principal
+        cid = ContactoSocio.query.filter_by(valor="0998887777").one().id
+    # Si el elegido se da de baja, vuelve a automático
+    c.post(f"/socio/{socio_id}/contacto/baja", data={"contacto_id": cid, "causa": "Ya no es su número"})
+    with app.app_context():
+        s = db.session.get(Socio, socio_id)
+        assert s.aviso_celular is None and destino_para(s, "whatsapp") == "+593991234567"
+
+
+def test_avisos_de_acuerdo_al_socio(app):
+    from datetime import timedelta
+    from crm import avisos_acuerdo
+    from crm.models import Acuerdo
+    c = app.test_client()
+    login(c, "admin")
+    _cargar(c)
+    c.post("/admin/notificaciones", data={"accion": "guardar", "notif_simulacion": "1"})
+    with app.app_context():
+        op_id = Operacion.query.filter_by(numero="A1").one().id
+    primera = hoy() + timedelta(days=3)
+    r = c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "monto_total": "300",
+                                       "cuota_inicial": "0", "numero_cuotas": "3", "frecuencia_dias": "30",
+                                       "fecha_primera_cuota": primera.isoformat(), "formalidad": "verbal"},
+               follow_redirects=True)
+    assert r.status_code == 200
+    with app.app_context():
+        reg = Notificacion.query.filter_by(tipo="acuerdo_registro", estado="simulado").all()
+        assert {n.canal for n in reg} == {"correo", "whatsapp"}  # el SMS no sale: ya salió WhatsApp
+        assert "compromiso de pago" in reg[0].mensaje and "100.00" in reg[0].mensaje
+        assert Gestion.query.filter(Gestion.tipo.like("Aviso de acuerdo registrado%")).count() == 2
+        a = Acuerdo.query.one()
+        # Mismo día: el registro no se repite y aún no toca recordatorio
+        assert avisos_acuerdo.enviar_automaticas(hoy())["acuerdo_registro"] == 0
+        # 3 días antes del pago
+        assert avisos_acuerdo.enviar_automaticas(primera - timedelta(days=3))["acuerdo_preventiva"] == 0  # ya hoy: norma
+        r = avisos_acuerdo.enviar_automaticas(primera - timedelta(days=1))
+        assert r["acuerdo_preventiva"] == 2
+        r = avisos_acuerdo.enviar_automaticas(primera)
+        assert r["acuerdo_dia"] == 2
+        assert any("hoy" in n.mensaje.lower() for n in Notificacion.query.filter_by(tipo="acuerdo_dia"))
+        r = avisos_acuerdo.enviar_automaticas(primera + timedelta(days=1))
+        assert r["acuerdo_incumplido"] == 2
+        inc = Notificacion.query.filter_by(tipo="acuerdo_incumplido", canal="correo").one()
+        assert "incumplido" in inc.mensaje and "100.00" in inc.mensaje and "1,000.00" in inc.mensaje.replace(
+            "1.000,00", "1,000.00")
+        assert avisos_acuerdo.enviar_automaticas(primera + timedelta(days=1))["acuerdo_incumplido"] == 0
+        assert a.id
+    assert c.get("/admin/avisos-acuerdos").status_code == 200
+    r = c.post("/admin/avisos-acuerdos", data={"notif_acuerdo_dia_activa": "1",
+                                               "notif_acuerdo_dia_canales": ["correo", "llamada"]},
+               follow_redirects=True)
+    assert "guardadas" in r.get_data(as_text=True)
