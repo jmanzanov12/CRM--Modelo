@@ -1,0 +1,119 @@
+{# Formulario de registro de gestión. Se usa en el panel de la ficha y en la pantalla completa (amplio=True).
+   El tipo de gestión (árbol: rama → tipo → resultado) decide qué campos aparecen: una llamada no pide etapa
+   procesal y un avance procesal no pide con quién se habló. #}
+{% set activas = activas if activas is defined else operaciones|selectattr('estado', 'equalto', 'activa')|list %}
+{% set amplio = amplio if amplio is defined else false %}
+<form method="post" action="{{ url_for('main.nueva_gestion') }}" enctype="multipart/form-data" id="formGestion">{{ csrf() }}{% if en_lista %}<input type="hidden" name="lista" value="1">{% endif %}
+  <div class="row g-2">
+    <div class="{{ 'col-md-6' if amplio else 'col-12' }}"><label class="form-label">Operación</label>
+      <select name="operacion_id" class="form-select" required id="gOperacion">
+        {% for op in activas %}<option value="{{ op.id }}" data-proceso="{{ op.tipo_proceso or '' }}" data-etapa="{{ op.estado_procesal or '' }}"
+          data-juicio="{{ op.numero_juicio or '' }}" data-juzgado="{{ op.juzgado or '' }}" data-cartera="{{ op.tipo_cartera }}">{{ op.numero }} · {{ op.tipo_nombre }}{% if op.numero_juicio %} · Juicio {{ op.numero_juicio }}{% endif %} · {{ op.saldo_total|dinero }}</option>{% endfor %}
+      </select></div>
+    <div class="{{ 'col-md-6' if amplio else 'col-12' }}"><label class="form-label">Tipo de gestión</label>
+      <select name="tipo" class="form-select form-select-lg" id="gTipo" required><option value="">¿Qué hizo? Seleccione…</option>
+        {% for rama in arbol %}{% if rama.tipos %}<optgroup label="{{ rama.nombre }}">
+          {% for t in rama.tipos %}<option value="{{ t.valor }}" data-rama="{{ rama.clave }}" data-medio="{{ medio_de(t.valor) or '' if rama.clave == 'contacto' else '' }}">{{ t.valor }}</option>{% endfor %}
+        </optgroup>{% endif %}{% endfor %}
+      </select></div>
+  </div>
+  <div class="form-text mb-2" id="gAyudaTipo">Aunque el socio esté en juicio puede registrar llamadas, visitas, compromisos, acuerdos, actas transaccionales, mediación o conciliación. El avance del juicio se registra con «Avance procesal».</div>
+
+  {# ---------- Contacto y negociación (gestión de cobranza) ---------- #}
+  <div class="d-none rama rama-contacto">
+    <div id="bloqueNorma" style="display:none">
+      <div class="mb-2"><label class="form-label">¿Con quién se habló?</label>
+        <select name="interlocutor" class="form-select" id="gInterlocutor"><option value="">Seleccione…</option>
+          {% for k, v in INTERLOCUTORES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+        <div class="form-text text-danger" id="avisoTercero" style="display:none"><i class="bi bi-exclamation-triangle"></i>
+          Con un tercero no se informa ni negocia la deuda (norma SPDP 2026): solo deje recado para que el socio se comunique.</div></div>
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="iniciativa_socio" value="1" id="gIniciativa">
+        <label class="form-check-label small" for="gIniciativa">El socio se comunicó por su cuenta (no cuenta para el límite diario ni el horario)</label></div>
+      <details class="mb-2 small" {{ 'open' if fuera_horario }}><summary>¿El contacto fue a otra hora?</summary>
+        {% if fuera_horario %}<div class="text-muted mt-1"><i class="bi bi-clock"></i> El CRM se usa las 24 horas; la norma solo restringe <strong>contactar</strong> al socio fuera del horario. Si el contacto fue dentro del horario y lo registra ahora, indique cuándo ocurrió.</div>{% endif %}
+        <input type="datetime-local" name="fecha_contacto" class="form-control form-control-sm mt-1"></details>
+      <div class="alert alert-warning py-2 small mb-2" id="avisoNorma" style="display:none"></div>
+      <div class="mb-2" id="bloqueJustificacion" style="display:none"><label class="form-label small">Justificación (queda en el informe de cumplimiento)</label>
+        <textarea name="justificacion" class="form-control form-control-sm" rows="2"></textarea></div>
+    </div>
+  </div>
+  <div class="d-none rama rama-contacto rama-negociacion">
+    <div class="row g-2 mb-2">
+      <div class="{{ 'col-md-6' if amplio else 'col-12' }}"><label class="form-label">Resultado</label>
+        <select name="resultado" class="form-select" id="resultado"><option value="">Seleccione…</option>
+          {% for rama in arbol %}{% for r in rama.generales %}<option data-cat="{{ rama.clave }}">{{ r.valor }}</option>{% endfor %}
+            {% for t in rama.tipos %}{% for r in t.resultados if r.categoria == t.valor %}<option data-cat="{{ t.valor }}">{{ r.valor }}</option>{% endfor %}{% endfor %}{% endfor %}
+        </select></div>
+      <div class="{{ 'col-md-6' if amplio else 'col-12' }} d-none rama rama-contacto"><label class="form-label">Contacto (teléfono, dirección o persona)</label><input name="contacto" class="form-control" placeholder="{{ socio.celular or '' }}"></div>
+    </div>
+    <div class="row g-2 mb-2" id="bloquePromesa" style="display:none">
+      <div class="col-6"><label class="form-label" id="etqMonto">Monto prometido</label><input name="monto_promesa" type="number" step="0.01" min="0" class="form-control"></div>
+      <div class="col-6"><label class="form-label">Fecha de pago</label><input name="fecha_promesa" type="date" class="form-control"></div>
+    </div>
+    <div class="alert alert-success py-2 small mb-2" id="avisoAcuerdo" style="display:none"><i class="bi bi-file-earmark-check"></i>
+      Si hubo acuerdo, regístrelo también con su plan de pagos: así se controlan las cuotas y se avisa al socio.
+      <button type="button" class="btn btn-sm btn-success ms-1" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }}>Registrar acuerdo / acta</button></div>
+    <div class="mb-2"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="{{ 5 if amplio else 3 }}" placeholder="¿Qué pasó? ¿Qué dijo el socio?" id="gObs"></textarea>
+      <div class="d-flex flex-wrap gap-1 mt-1 d-none rama rama-contacto">{% for frase in ['No contesta, se volverá a llamar.', 'Se dejó recado para que el socio se comunique.', 'El socio indica que pagará el ', 'Solicita acuerdo de pago.', 'Indica dificultades económicas.', 'Número equivocado.'] %}
+        <button type="button" class="btn btn-sm btn-light border py-0 frase">{{ frase }}</button>{% endfor %}</div></div>
+  </div>
+
+  {# ---------- Judicial: avance procesal ---------- #}
+  <div class="d-none rama rama-procesal">
+    <div class="border rounded p-2 mb-2 bg-light" id="bloqueJuicio">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <strong class="small"><i class="bi bi-bank"></i> Datos del juicio</strong>
+        <button type="button" class="btn btn-sm btn-outline-danger py-0" id="btnCorregirJuicio" style="display:none"><i class="bi bi-unlock"></i> Corregir datos del juicio</button>
+      </div>
+      <div class="row g-2">
+        <div class="{{ 'col-md-4' if amplio else 'col-12' }}"><label class="form-label small mb-0">N° juicio</label>
+          <div class="input-group input-group-sm"><span class="input-group-text candado" style="display:none"><i class="bi bi-lock-fill"></i></span>
+          <input name="numero_juicio" id="gJuicio" class="form-control" maxlength="60" placeholder="Ej.: 10333-2026-00123"></div></div>
+        <div class="{{ 'col-md-4' if amplio else 'col-12' }}"><label class="form-label small mb-0">Procedimiento</label>
+          <div class="input-group input-group-sm"><span class="input-group-text candado" style="display:none"><i class="bi bi-lock-fill"></i></span>
+          <select name="tipo_proceso" class="form-select" id="gProceso"><option value="">Seleccione…</option>
+            {% for k, v in TIPOS_PROCESO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div></div>
+        <div class="{{ 'col-md-4' if amplio else 'col-12' }}"><label class="form-label small mb-0">Juzgado</label><input name="juzgado" id="gJuzgado" class="form-control form-control-sm" maxlength="150"></div>
+      </div>
+      <div class="small text-muted mt-1" id="txtJuicioGuardado" style="display:none"><i class="bi bi-lock"></i> El N° de juicio y el procedimiento ya están guardados. Para cambiarlos use «Corregir datos del juicio».</div>
+      <div class="alert alert-danger py-2 small mt-2 mb-0" id="bloqueCambioJuicio" style="display:none">
+        <i class="bi bi-exclamation-triangle-fill"></i> <strong>Atención:</strong> va a cambiar datos del juicio ya registrados. Cambiar por error el N° de juicio o el procedimiento
+        afecta a todo el historial del caso. El cambio queda registrado con su nombre, fecha y motivo.
+        <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="confirmar_cambio_juicio" value="1" id="gConfirmaJuicio">
+          <label class="form-check-label" for="gConfirmaJuicio">Confirmo que el N° de juicio o el procedimiento deben cambiar</label></div>
+        <input name="motivo_cambio_juicio" id="gMotivoJuicio" class="form-control form-control-sm mt-1" maxlength="300" placeholder="Motivo del cambio (obligatorio). Ej.: error de digitación, sorteo a otra unidad">
+        <button type="button" class="btn btn-sm btn-link px-0" id="btnCancelarCambio">No cambiar: volver a los datos guardados</button>
+      </div>
+    </div>
+    <div class="mb-2"><label class="form-label">Etapa procesal</label>
+      <select name="estado_procesal" class="form-select" id="gEtapa"><option value="">Seleccione…</option>
+        {% for e in etapas %}<option value="{{ e.valor }}" data-cat="{{ e.categoria or 'comun' }}" title="{{ e.nota or '' }}">{{ e.valor }}{% if e.nota %} · {{ e.nota }}{% endif %}</option>{% endfor %}
+        <option value="__nueva__">➕ Otra etapa (agregarla a la lista)…</option></select>
+      <div id="bloqueNuevaEtapa" style="display:none" class="mt-2">
+        <input name="nueva_etapa" class="form-control" placeholder="Ej.: Oficio al registrador" maxlength="120">
+        <div class="form-text">Queda en la lista para todos, dentro del procedimiento elegido. El administrador la revisa en Listas y catálogos.</div></div></div>
+    <div class="form-check mb-2"><input type="hidden" name="impulso" value="0"><input class="form-check-input" type="checkbox" name="impulso" value="1" id="gImpulso" checked>
+      <label class="form-check-label small" for="gImpulso">Es un avance procesal útil (impulsa el proceso y reinicia el conteo de abandono, COGEP arts. 245-246)</label></div>
+    <div class="mb-2"><label class="form-label">Detalle de la actuación procesal</label><textarea name="observacion_procesal" class="form-control" rows="{{ 4 if amplio else 2 }}" placeholder="Providencia, diligencia o escrito presentado"></textarea></div>
+  </div>
+
+  {# ---------- Común a todas ---------- #}
+  <div class="d-none rama rama-contacto rama-negociacion rama-procesal">
+    <div class="row g-2 mb-3">
+      <div class="col-5"><label class="form-label">Próxima acción</label><input name="fecha_proxima_accion" type="date" class="form-control"></div>
+      <div class="col-7"><label class="form-label">&nbsp;</label><input name="proxima_accion" class="form-control" placeholder="Ej.: volver a llamar · audiencia"></div>
+    </div>
+    <div class="row g-2 mb-3 align-items-start">
+      <div class="col-sm-6"><input type="hidden" name="latitud" id="gLat"><input type="hidden" name="longitud" id="gLng"><input type="hidden" name="movil" id="gMovil">
+        <button type="button" class="btn btn-outline-secondary w-100" data-ubicacion="g" id="btnUbicacion"><i class="bi bi-geo-alt"></i> Agregar mi ubicación</button>
+        <div class="small mt-1" id="gTxt"></div>
+        <div class="d-none mt-1" id="gGeoSocio"><select name="georreferenciar" class="form-select form-select-sm">
+          <option value="">Solo para esta gestión</option><option value="domicilio">Guardar también como domicilio del socio</option><option value="trabajo">Guardar también como trabajo del socio</option></select></div></div>
+      <div class="col-sm-6" data-fotos><input type="file" name="foto" accept="image/*" multiple class="form-control d-none" data-destino>
+        <button type="button" class="btn btn-outline-secondary w-100" data-tomar><i class="bi bi-camera"></i> Fotos de la visita</button>
+        <div class="small mt-1 text-success" data-cuenta></div><div class="miniaturas d-flex flex-wrap gap-2 mt-1"></div></div>
+    </div>
+    <button class="btn btn-primary w-100 btn-lg"><i class="bi bi-check2-circle"></i> Guardar gestión</button>
+  </div>
+  <p class="small text-muted mt-2 mb-0">Las gestiones quedan registradas con fecha, hora y usuario y no se pueden borrar.</p>
+</form>

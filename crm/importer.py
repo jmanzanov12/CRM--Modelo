@@ -49,6 +49,11 @@ COLUMNAS = {
                       "capital_vencido", "valor_vencido"],
     "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total", "total_a_cancelar",
                     "totala_cancelar", "saldo_a_cancelar"],
+    "saldo_interes": ["saldo_interes", "interes", "intereses", "interes_ordinario", "interes_normal", "interes_corriente",
+                      "interes_vencido", "total_interes", "interes_por_cobrar", "valor_interes"],
+    "saldo_mora": ["interes_mora", "interes_de_mora", "interes_moratorio", "valor_mora", "saldo_mora", "total_mora",
+                   "mora_valor", "interes_por_mora"],
+    "saldo_otros": ["otros", "otros_rubros", "otros_valores", "otros_cargos", "total_otros", "rubros", "otros_conceptos"],
     "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso", "dias_mora_capital"],
     "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora", "cuotas_atrasadas", "dividendos_vencidos", "cuotas_cap_atrasado",
                         "cuotas_capital_atrasadas"],
@@ -75,7 +80,8 @@ COLUMNAS = {
     "asignar_a": ["asignar_a", "responsable", "asignado_a", "usuario_asignado", "abogado", "gestor"],
 }
 OBLIGATORIAS = ("cedula", "nombre", "numero_operacion")
-CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota")
+CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota",
+                           "saldo_interes", "saldo_mora", "saldo_otros")
 CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo", "ciudad")
 CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal",
                           "tipo_proceso")
@@ -407,6 +413,12 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                     continue
                 if campo == "tipo_proceso":
                     valor = tipo_proceso_de(valor)
+                # N° de juicio y procedimiento ya registrados no se cambian con una carga: se mantienen y se avisa
+                # en el detalle de la carga (cambiarlos exige confirmación y motivo en la ficha).
+                if campo in ("numero_juicio", "tipo_proceso") and getattr(op, campo) and str(valor).strip() != getattr(op, campo):
+                    aviso = f"{'N° de juicio' if campo == 'numero_juicio' else 'Procedimiento'} del archivo «{valor}» distinto del registrado «{getattr(op, campo)}»: se mantuvo el registrado."
+                    det.mensaje = (((det.mensaje + " · ") if det.mensaje else "") + aviso)[:300]
+                    continue
                 setattr(op, campo, valor)
         if resultado != "nuevo":
             op.saldo_anterior, op.dias_mora_anterior = saldo_previo, mora_previa

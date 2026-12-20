@@ -81,6 +81,9 @@ def create_app(config_class=Config):
     from .ayuda import bp as ayuda_bp
 
     app.register_blueprint(ayuda_bp)
+    from .registro import bp as registro_bp
+
+    app.register_blueprint(registro_bp)
     from .rastreo import bp as rastreo_bp
 
     app.register_blueprint(rastreo_bp)

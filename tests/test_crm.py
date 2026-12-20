@@ -950,10 +950,22 @@ def test_etapas_procesales_por_proceso_y_agregadas_por_usuarios(app):
     login(c, abogado)
     html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
     assert 'data-cat="monitorio"' in html and "__nueva__" in html
+    # El procedimiento ya guardado (monitorio) no se cambia sin confirmación y motivo
+    r = c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "tipo_proceso": "ejecutivo",
+                                       "estado_procesal": "__nueva__", "nueva_etapa": "  Oficio al  registrador ",
+                                       "observacion": "Se pidió oficio"}, follow_redirects=True)
+    assert "Corregir datos del juicio" in r.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(Operacion, op_id).tipo_proceso == "monitorio"
+        assert not Catalogo.query.filter_by(grupo="estado_procesal", valor="Oficio al registrador").first()
     c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "tipo_proceso": "ejecutivo",
                                    "estado_procesal": "__nueva__", "nueva_etapa": "  Oficio al  registrador ",
-                                   "observacion": "Se pidió oficio"})
+                                   "observacion": "Se pidió oficio", "confirmar_cambio_juicio": "1",
+                                   "motivo_cambio_juicio": "El core lo clasificó mal"})
     with app.app_context():
+        from crm.models import CambioJuicio
+        cj = CambioJuicio.query.filter_by(operacion_id=op_id).one()
+        assert (cj.campo, cj.anterior, cj.nuevo) == ("tipo_proceso", "monitorio", "ejecutivo")
         nueva = Catalogo.query.filter_by(grupo="estado_procesal", valor="Oficio al registrador").one()
         assert nueva.categoria == "ejecutivo" and nueva.creado_por.usuario == abogado
         op = db.session.get(Operacion, op_id)

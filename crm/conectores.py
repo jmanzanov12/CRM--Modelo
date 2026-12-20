@@ -34,6 +34,7 @@ CAMPOS_CRM = {
     "cedula": "Cédula / RUC del socio", "nombre": "Nombre del socio", "numero_operacion": "Número de operación",
     "tipo_cartera": "Tipo de cartera", "producto": "Producto", "agencia": "Agencia", "monto_original": "Monto original",
     "saldo_capital": "Saldo de capital", "saldo_vencido": "Saldo vencido", "saldo_total": "Saldo total",
+    "saldo_interes": "Interés", "saldo_mora": "Interés de mora", "saldo_otros": "Otros rubros",
     "dias_mora": "Días de mora", "cuotas_vencidas": "Cuotas vencidas", "calificacion": "Calificación de riesgo (A1…E)",
     "fecha_concesion": "Fecha de concesión",
     "fecha_vencimiento": "Fecha de vencimiento", "fecha_proximo_pago": "Fecha del próximo pago",
@@ -45,7 +46,8 @@ CAMPOS_CRM = {
     "monto": "Monto del pago", "fecha": "Fecha del pago", "referencia": "Referencia del pago",
 }
 CAMPOS_FECHA = ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago", "fecha")
-CAMPOS_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota", "monto")
+CAMPOS_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota", "monto",
+                 "saldo_interes", "saldo_mora", "saldo_otros")
 
 FORMATOS_FECHA = {
     "": "Automático (dd/mm/aaaa, aaaa-mm-dd, aaaammdd)",

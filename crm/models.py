@@ -158,6 +158,10 @@ class Operacion(db.Model):
     saldo_capital = db.Column(db.Numeric(14, 2), default=0)
     saldo_vencido = db.Column(db.Numeric(14, 2), default=0)
     saldo_total = db.Column(db.Numeric(14, 2), default=0)
+    # Desglose de la deuda que envía el core (para cruzar en Excel): interés, interés de mora y otros rubros
+    saldo_interes = db.Column(db.Numeric(14, 2))
+    saldo_mora = db.Column(db.Numeric(14, 2))
+    saldo_otros = db.Column(db.Numeric(14, 2))
     dias_mora = db.Column(db.Integer, default=0)
     # Valores de la carga anterior: permiten ver si el socio pagó (bajó el saldo) o empeoró.
     saldo_anterior = db.Column(db.Numeric(14, 2))
@@ -673,6 +677,8 @@ class Catalogo(db.Model):
     # Solo estados procesales: tipo de proceso al que pertenece (ver TIPOS_PROCESO) y base legal.
     categoria = db.Column(db.String(30))
     nota = db.Column(db.String(200))
+    # Establecida (etapas del COGEP y árbol de gestión de fábrica): no se cambia ni se desactiva.
+    fijo = db.Column(db.Boolean, default=False)
     # Quién la agregó desde la pantalla de gestión (vacío = lista de fábrica o del administrador).
     creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     creado = db.Column(db.DateTime, default=ahora)
@@ -715,9 +721,19 @@ def tipo_proceso_de(texto):
     return "otro" if t else None
 
 
+# Árbol de gestión: rama → tipo de gestión → resultado. Cada rama muestra en el registro solo sus campos:
+# contacto (con quién se habló, norma de contacto, promesa), negociación (compromisos, acuerdos, actas,
+# mediación, conciliación) y judicial (tipo de proceso, etapa procesal y datos del juicio).
+RAMAS_GESTION = {
+    "contacto": "Contacto con el socio",
+    "negociacion": "Negociación y acuerdos",
+    "procesal": "Judicial (avance procesal)",
+}
+TIPO_AVANCE_PROCESAL = "Avance procesal"
+
 GRUPOS_CATALOGO = {
-    "gestion_prejudicial": "Tipos de gestión prejudicial",
-    "resultado": "Resultados de gestión",
+    "gestion_prejudicial": "Árbol de gestión: tipos de gestión",
+    "resultado": "Árbol de gestión: resultados",
     "estado_procesal": "Etapas procesales (por tipo de proceso)",
     "tipo_documento": "Tipos de documento",
 }
@@ -1112,9 +1128,37 @@ class GestionProgramada(db.Model):
 # Este candado rechaza cualquier borrado, venga de una pantalla, de la API o de un error de programación.
 # (Las ubicaciones del seguimiento en línea de gestores sí se depuran a los 90 días por protección de datos, y las
 # cuotas pendientes de un plan reemplazado quedan escritas en la gestión «Modificación del plan de pagos».)
+class CambioJuicio(db.Model):
+    """Cambio del número de juicio o del procedimiento ya registrados: se hace solo con confirmación y motivo,
+    y queda para siempre (quién, cuándo, valor anterior y nuevo)."""
+
+    __tablename__ = "cambios_juicio"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False, index=True)
+    campo = db.Column(db.String(20), nullable=False)  # numero_juicio | tipo_proceso | juzgado
+    anterior = db.Column(db.String(150))
+    nuevo = db.Column(db.String(150))
+    motivo = db.Column(db.String(300))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    origen = db.Column(db.String(20), default="web")  # web | carga
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+
+    operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+
+    CAMPOS = {"numero_juicio": "N° de juicio", "tipo_proceso": "Procedimiento", "juzgado": "Juzgado"}
+
+    @property
+    def campo_nombre(self):
+        return self.CAMPOS.get(self.campo, self.campo)
+
+    def texto(self, valor):
+        return TIPOS_PROCESO.get(valor, valor) if self.campo == "tipo_proceso" else valor
+
+
 HISTORIAL_PROTEGIDO = (Socio, Operacion, Carga, CargaDetalle, HistorialAsignacion, Gestion, Acuerdo, Pago, Documento,
                        Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion, ContactoSocio,
-                       GestionProgramada, AlivioFinanciero)
+                       GestionProgramada, AlivioFinanciero, CambioJuicio)
 
 
 class HistorialProtegido(Exception):

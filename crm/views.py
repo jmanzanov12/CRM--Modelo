@@ -26,10 +26,11 @@ from .importer import DECISIONES_DOBLE, RESULTADOS, CargaError, asignar, dobles_
 from .lideres import AUDIENCIAS_SUGERIDAS, ESCRITOS_SUGERIDOS, ESTADOS_PLAZO, TIPOS_PLAZO
 from .cumplimiento import (INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados,
                            problemas_de_horario, revisar_gestion)
-from .models import (TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
+from .models import (RAMAS_GESTION, CambioJuicio, TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      GastoJudicial, HistorialAsignacion, TIPOS_GASTO, Operacion, Pago, Plazo, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
 from .reclamos import caso_reservado, exigir_no_reservado
+from .registro import aplicar_datos_juicio, arbol_gestion, rama_de, rama_nombre, tipo_a_guardar
 from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, modificar_plan, registrar_gestion
 from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, cedula_valida, hoy, limpiar_cedula, limpiar_texto
 
@@ -158,6 +159,18 @@ def resumen_deuda(operaciones, acuerdos, pagos):
 @bp.route("/socio/<int:socio_id>")
 @login_required
 def ficha(socio_id):
+    return render_template("socios/ficha.html", **_contexto_ficha(socio_id))
+
+
+@bp.route("/socio/<int:socio_id>/registrar")
+@login_required
+def registrar(socio_id):
+    """Registro de gestión en pantalla completa (se puede abrir en otra pestaña): todo lo de la ficha
+    (gestión, acuerdo, pago, documento, escritos, gastos, alivio) con más espacio para trabajar."""
+    return render_template("socios/registro.html", **_contexto_ficha(socio_id))
+
+
+def _contexto_ficha(socio_id):
     socio = db.get_or_404(Socio, socio_id)
     if not puede_ver_socio(current_user, socio):
         abort(403)
@@ -167,9 +180,9 @@ def ficha(socio_id):
     else:
         operaciones = operaciones_visibles(current_user, socio.operaciones).order_by(Operacion.estado).all()
     ids = [o.id for o in operaciones]
+    # Historial completo del socio para todo el que lo tenga asignado (decisión de José, 20-12-2026): gestiones
+    # judiciales y extrajudiciales de cualquier usuario, con fecha, hora y nombre de quien la hizo.
     gestiones = Gestion.query.filter(Gestion.socio_id == socio.id).order_by(Gestion.fecha.desc(), Gestion.id.desc())
-    if not current_user.ve_todo:
-        gestiones = gestiones.filter(Gestion.operacion_id.in_(ids))
     acuerdos = Acuerdo.query.filter(Acuerdo.socio_id == socio.id, Acuerdo.operacion_id.in_(ids)) \
         .order_by(Acuerdo.estado != "vigente", Acuerdo.fecha.desc()).all()
     pagos = Pago.query.filter(Pago.operacion_id.in_(ids)).order_by(Pago.fecha.desc()).all()
@@ -190,8 +203,8 @@ def ficha(socio_id):
     from .models import MEDIOS_SOLICITUD, ORIGENES_ALIVIO, TIPOS_ALIVIO
 
     alivios = alivios_del_socio(socio.id, None if current_user.ve_todo else ids)
-    return render_template(
-        "socios/ficha.html", socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
+    return dict(
+        socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
         alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),
         TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
@@ -217,6 +230,8 @@ def ficha(socio_id):
         gastos=GastoJudicial.query.filter(GastoJudicial.operacion_id.in_(ids or [0])).order_by(GastoJudicial.fecha.desc()).all(),
         TIPOS_PLAZO=TIPOS_PLAZO, ESTADOS_PLAZO=ESTADOS_PLAZO, ESCRITOS_SUGERIDOS=ESCRITOS_SUGERIDOS,
         AUDIENCIAS_SUGERIDAS=AUDIENCIAS_SUGERIDAS, en_lista=request.args.get("lista") == "1", ahora_dt=ahora(),
+        arbol=arbol_gestion(), RAMAS_GESTION=RAMAS_GESTION,
+        cambios_juicio=CambioJuicio.query.filter(CambioJuicio.operacion_id.in_(ids or [0])).order_by(CambioJuicio.fecha.desc()).all(),
     )
 
 
@@ -274,10 +289,17 @@ def nueva_gestion():
     if caso_reservado(current_user, op):
         flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
         return redirect(url_for("main.ficha", socio_id=op.socio_id))
-    # Un caso demandado sigue teniendo gestión de cobranza: en el mismo envío se puede registrar la gestión
-    # de cobranza (prejudicial / extrajudicial) y el avance procesal.
-    categorias = [c for c in request.form.getlist("categoria") if c in ("prejudicial", "judicial")] or ["prejudicial"]
+    # El tipo de gestión elegido en el árbol decide qué se registra: contacto y negociación son gestión de cobranza
+    # (también con el socio en juicio); la rama judicial es avance procesal. Si no viene un tipo del árbol, se
+    # usa «categoria» (formularios anteriores, celular, API): un mismo envío puede llevar las dos.
     f = request.form
+    tipo_elegido = f.get("tipo") or ""
+    rama = rama_de(tipo_elegido)
+    categorias = [c for c in f.getlist("categoria") if c in ("prejudicial", "judicial")]
+    if not categorias:
+        categorias = ["judicial"] if rama == "procesal" else ["prejudicial"]
+    elif rama == "procesal":
+        categorias = ["judicial"]
     observacion = (f.get("observacion") or "").strip()
     obs_procesal = (f.get("observacion_procesal") or "").strip()
     etapa = f.get("estado_procesal") or None
@@ -288,15 +310,16 @@ def nueva_gestion():
     registradas = []
     try:
         if "judicial" in categorias:
-            proceso = f.get("tipo_proceso")
-            if proceso in TIPOS_PROCESO:
-                op.tipo_proceso = proceso
+            # N° de juicio y procedimiento: la primera vez se guardan; cambiarlos exige confirmación y motivo.
+            aplicar_datos_juicio(op, f, current_user, motivo=f.get("motivo_cambio_juicio"),
+                                 confirmado=f.get("confirmar_cambio_juicio") == "1")
+            proceso = op.tipo_proceso
             if etapa == "__nueva__":
                 etapa = _agregar_etapa(f.get("nueva_etapa"), proceso if proceso in TIPOS_PROCESO else "comun")
             if not etapa:
                 raise ValueError("Seleccione el estado procesal.")
         if "prejudicial" in categorias:
-            tipo = f.get("tipo") or ""
+            tipo = tipo_elegido if rama != "procesal" else ""
             if not tipo:
                 raise ValueError("Seleccione el tipo de gestión de cobranza.")
             if not observacion and not f.get("resultado"):
@@ -310,16 +333,13 @@ def nueva_gestion():
             registradas.append("gestión de cobranza")
         if "judicial" in categorias:
             registrar_gestion(
-                op, current_user, categoria="judicial", tipo="Actuación procesal", estado_procesal=etapa,
+                op, current_user, categoria="judicial",
+                tipo=tipo_a_guardar(tipo_elegido) if rama == "procesal" else "Actuación procesal", estado_procesal=etapa,
                 impulso=(f.getlist("impulso") or ["1"])[-1] == "1",
-                resultado=None if "prejudicial" in categorias else (f.get("resultado") or None),
+                resultado=None if ("prejudicial" in categorias or rama == "procesal") else (f.get("resultado") or None),
                 observacion=obs_procesal or ("" if "prejudicial" in categorias else observacion),
                 **(comunes if "prejudicial" not in categorias else {"origen": comunes["origen"]}))
             registradas.append("avance procesal")
-            if f.get("numero_juicio"):
-                op.numero_juicio = f["numero_juicio"].strip()
-            if f.get("juzgado"):
-                op.juzgado = f["juzgado"].strip()
         for foto in request.files.getlist("foto"):
             if foto and foto.filename:
                 _guardar_documento(foto, op.socio_id, op.id, "Fotografía de visita",
@@ -973,16 +993,17 @@ def exportar_cartera():
         s = op.socio
         filas.append([
             s.cedula, s.nombre, op.numero, op.tipo_nombre, op.producto, op.agencia, op.monto_original,
-            op.saldo_capital, op.saldo_vencido, op.saldo_total, op.saldo_anterior, op.variacion_saldo, op.dias_mora,
+            op.saldo_capital, op.saldo_interes, op.saldo_mora, op.saldo_otros, op.saldo_vencido, op.saldo_total,
+            op.saldo_anterior, op.variacion_saldo, op.dias_mora,
             op.dias_mora_anterior, op.estado, op.numero_juicio,
-            op.juzgado, op.estado_procesal, op.asignado_a.nombre if op.asignado_a else "",
+            TIPOS_PROCESO.get(op.tipo_proceso, op.tipo_proceso or "").split(" (")[0], op.juzgado, op.estado_procesal, op.asignado_a.nombre if op.asignado_a else "",
             op.asignado_a.rol_nombre if op.asignado_a else "", op.fecha_asignacion, op.ultima_gestion,
             "Sí" if s.id in con_acuerdo else "No", s.celular, s.telefono, s.email, s.direccion,
         ])
     return exportar.excel("cartera", "Cartera", [
         "Cédula", "Nombre", "Operación", "Tipo cartera", "Producto", "Agencia", "Monto original", "Saldo capital",
-        "Saldo vencido", "Saldo total", "Saldo carga anterior", "Variación saldo", "Días mora",
-        "Días mora carga anterior", "Estado", "N° juicio", "Juzgado", "Estado procesal",
+        "Interés", "Interés de mora", "Otros", "Saldo vencido", "Saldo total", "Saldo carga anterior", "Variación saldo",
+        "Días mora", "Días mora carga anterior", "Estado", "N° juicio", "Procedimiento", "Juzgado", "Estado procesal",
         "Responsable", "Rol responsable", "Fecha asignación", "Última gestión", "Acuerdo vigente", "Celular",
         "Teléfono", "Email", "Dirección",
     ], filas)
@@ -1203,7 +1224,7 @@ def gestiones():
     usuarios = User.query.filter(User.activo.is_(True)).order_by(User.nombre).all() \
         if current_user.rol in ("admin", "lider", "jefe_agencia") else []
     return render_template("gestiones/lista.html", pagina=pagina, desde=desde, hasta=hasta, usuarios=usuarios,
-                           tipos=Catalogo.valores("gestion_prejudicial") + ["Actuación procesal"],
+                           tipos=[t for t in Catalogo.valores("gestion_prejudicial") if rama_de(t) != "procesal"] + ["Actuación procesal"],
                            resultados=Catalogo.valores("resultado"))
 
 
@@ -1211,14 +1232,15 @@ def gestiones():
 @login_required
 def exportar_gestiones():
     q, _, _ = _filtrar_gestiones()
-    filas = [[g.fecha, g.socio.cedula, g.socio.nombre, g.operacion.numero if g.operacion else "",
-              g.operacion.tipo_nombre if g.operacion else "", g.categoria.capitalize(), g.tipo, g.resultado,
+    filas = [[g.socio.cedula, g.operacion.numero if g.operacion else "", g.fecha, g.socio.nombre,
+              g.operacion.tipo_nombre if g.operacion else "", g.operacion.numero_juicio if g.operacion else "",
+              "Judicial" if g.categoria == "judicial" else "Cobranza", rama_nombre(g), g.tipo, g.resultado,
               g.estado_procesal, g.contacto, g.observacion, g.monto_promesa, g.fecha_promesa,
               g.fecha_proxima_accion, g.proxima_accion, g.usuario.nombre, g.usuario.rol_nombre]
              for g in q.options(joinedload(Gestion.socio), joinedload(Gestion.operacion), joinedload(Gestion.usuario))
              .limit(200000)]
     return exportar.excel("gestiones", "Gestiones", [
-        "Fecha", "Cédula", "Socio", "Operación", "Tipo cartera", "Categoría", "Tipo gestión", "Resultado",
+        "Cédula", "Operación", "Fecha y hora", "Socio", "Tipo cartera", "N° juicio", "Categoría", "Rama", "Tipo gestión", "Resultado",
         "Estado procesal", "Contacto", "Observación", "Monto promesa", "Fecha promesa", "Próxima acción (fecha)",
         "Próxima acción", "Registrado por", "Rol",
     ], filas)

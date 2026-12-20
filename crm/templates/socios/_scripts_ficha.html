@@ -1,0 +1,179 @@
+<script>
+// Condonación: deuda reconocida menos total acordado
+function totalAcordado() {
+  if (document.getElementById('mpPers')?.checked) {
+    let t = 0; document.querySelectorAll('#bloquePers [name=plan_valor]').forEach(i => t += parseFloat(i.value || 0)); return t;
+  }
+  return parseFloat(document.getElementById('acMonto')?.value || 0);
+}
+function verCondonacion() {
+  const deuda = parseFloat(document.getElementById('acDeuda')?.value || 0), t = totalAcordado();
+  const manual = document.getElementById('acCondonado')?.value;
+  const cond = manual !== '' && manual != null ? parseFloat(manual) : Math.max(deuda - t, 0);
+  const el = document.getElementById('acCondTexto');
+  if (el && deuda && t) el.innerHTML = `Deuda $ ${deuda.toFixed(2)} · Acordado $ ${t.toFixed(2)} · <strong>Condonado $ ${cond.toFixed(2)}</strong>`;
+}
+document.getElementById('modalAcuerdo')?.addEventListener('input', verCondonacion);
+document.getElementById('modalAcuerdo')?.addEventListener('click', () => setTimeout(verCondonacion, 50));
+document.getElementById('acOp')?.addEventListener('change', e => {
+  const d = document.getElementById('acDeuda'); if (d) d.value = e.target.selectedOptions[0].dataset.saldo || ''; verCondonacion();
+});
+// Al tomar la ubicación en la gestión se ofrece guardarla como domicilio o trabajo del socio
+document.getElementById('btnUbicacion')?.addEventListener('ubicacion', () => document.getElementById('gGeoSocio')?.classList.remove('d-none'));
+if (window.matchMedia('(max-width: 991px)').matches && document.getElementById('gMovil')) document.getElementById('gMovil').value = '1';
+{% if request.args.get('descargar_doc') %}window.location = "{{ url_for('main.ver_documento', doc_id=request.args.get('descargar_doc')|int, descargar=1) }}";{% endif %}
+document.querySelectorAll('input[name=modo_plan]').forEach(r => r.addEventListener('change', () => {
+  const libre = document.getElementById('mpPers').checked;
+  document.getElementById('bloquePers').style.display = libre ? '' : 'none';
+  document.getElementById('bloqueIguales').style.display = libre ? 'none' : '';
+}));
+// Frases frecuentes: se agregan a la observación con un clic
+document.querySelectorAll('.frase').forEach(b => b.addEventListener('click', () => {
+  const o = document.getElementById('gObs'); o.value = (o.value ? o.value.trimEnd() + ' ' : '') + b.textContent.trim() + (b.textContent.endsWith(' ') ? ' ' : ''); o.focus();
+}));
+// Plazos y gastos: el formulario va a la operación elegida
+['Plazo', 'Gasto'].forEach(n => {
+  const f = document.getElementById('form' + n), s = document.getElementById(n.toLowerCase() + 'Op');
+  if (f && s) { const fijar = () => f.action = s.value; s.addEventListener('change', fijar); fijar(); }
+});
+(() => {
+  const t = document.getElementById('plazoTipo'); if (!t) return;
+  const textos = {
+    escrito: ['¿Qué escrito hay que ingresar?', 'Contenido o puntos del escrito (opcional)', 'sugEscritos', 'Ej.: Escrito de impulso · Solicitud de citación'],
+    audiencia: ['¿De qué es la audiencia?', 'Puntos a tratar, pruebas o testigos (opcional)', 'sugAudiencias', 'Ej.: Audiencia única · Audiencia preliminar'],
+    termino: ['¿Qué término o plazo corre?', 'Detalle (opcional)', '', 'Ej.: Término para completar la demanda'],
+    diligencia: ['¿Qué diligencia es?', 'Detalle (opcional)', '', 'Ej.: Citación en el domicilio · Inspección'],
+  };
+  const fijar = () => {
+    const v = textos[t.value] || textos.termino, d = document.getElementById('plazoDesc');
+    document.getElementById('plazoEtiqueta').textContent = v[0];
+    document.getElementById('plazoEtiquetaDet').textContent = v[1];
+    v[2] ? d.setAttribute('list', v[2]) : d.removeAttribute('list');
+    d.placeholder = v[3];
+    document.getElementById('plazoTermino').style.display = ['termino', 'escrito'].includes(t.value) ? '' : 'none';
+  };
+  t.addEventListener('change', fijar); fijar();
+})();
+// ---------- Registro de gestión: el tipo elegido decide qué campos aparecen ----------
+const NORMA_HOY = {{ norma_hoy[0]|tojson }}, MODO_NORMA = {{ norma_hoy[1]|tojson }};
+const fGestion = document.getElementById('formGestion');
+function ramaActual() { return document.getElementById('gTipo')?.selectedOptions[0]?.dataset.rama || ''; }
+function mostrarRamas() {
+  if (!fGestion) return;
+  const rama = ramaActual(), tipo = document.getElementById('gTipo').value;
+  fGestion.querySelectorAll('.rama').forEach(b => {
+    const ver = !!rama && b.classList.contains('rama-' + rama);
+    b.classList.toggle('d-none', !ver); b.classList.toggle('rama-oculta', !ver);
+  });
+  fGestion.querySelectorAll('input, select, textarea').forEach(el => {
+    if (el.id === 'gTipo' || el.id === 'gOperacion' || el.name === '_csrf' || el.name === 'lista') return;
+    el.disabled = !!el.closest('.rama-oculta');
+  });
+  // Resultados: los propios del tipo y los generales de su rama
+  const sel = document.getElementById('resultado');
+  if (sel) {
+    sel.querySelectorAll('option[data-cat]').forEach(o => { const ver = o.dataset.cat === tipo || o.dataset.cat === rama; o.hidden = !ver; o.disabled = !ver; });
+    if (sel.selectedOptions[0]?.disabled) sel.value = '';
+  }
+  const obs = document.getElementById('gObs');
+  if (obs) obs.placeholder = rama === 'negociacion' ? 'Condiciones conversadas, centro de mediación, audiencia, montos…' : '¿Qué pasó? ¿Qué dijo el socio?';
+  document.getElementById('gAyudaTipo').style.display = rama ? 'none' : '';
+  if (rama === 'procesal') juicioDeLaOperacion();
+  revisarResultado(); revisarNorma();
+}
+function revisarResultado() {
+  const r = (document.getElementById('resultado')?.value || '').toLowerCase(), tipo = (document.getElementById('gTipo')?.value || '').toLowerCase();
+  const rama = ramaActual();
+  const promesa = (rama === 'contacto' || rama === 'negociacion') && (r.includes('promesa') || r.includes('compromiso de pago') || tipo.startsWith('compromiso'));
+  const bp = document.getElementById('bloquePromesa'); if (bp) bp.style.display = promesa ? '' : 'none';
+  const et = document.getElementById('etqMonto'); if (et) et.textContent = tipo.startsWith('compromiso') ? 'Monto comprometido' : 'Monto prometido';
+  const acuerdo = rama === 'negociacion' && (/firmad|acuerdo total|acuerdo parcial|conciliación total|conciliación parcial/.test(r) || ((tipo.startsWith('acuerdo') || tipo.startsWith('acta')) && !r.startsWith('no ')));
+  const aa = document.getElementById('avisoAcuerdo'); if (aa) aa.style.display = acuerdo ? '' : 'none';
+}
+// Norma de contacto (LODC art. 49 y norma SPDP): solo para los tipos que son contacto con el socio
+function revisarNorma() {
+  const t = document.getElementById('gTipo'); if (!t) return;
+  const medio = ramaActual() === 'contacto' ? (t.selectedOptions[0]?.dataset.medio || '') : '';
+  document.getElementById('bloqueNorma').style.display = medio ? '' : 'none';
+  const inter = document.getElementById('gInterlocutor');
+  inter.required = !!medio; inter.disabled = !medio;
+  const ini = document.getElementById('gIniciativa').checked;
+  const avisos = medio && !ini ? (NORMA_HOY[medio] || []) : [];
+  const caja = document.getElementById('avisoNorma');
+  caja.style.display = avisos.length ? '' : 'none';
+  caja.innerHTML = avisos.length ? '<i class="bi bi-shield-exclamation"></i> ' + avisos.join(' ') +
+    (MODO_NORMA === 'bloquear' ? ' <strong>No se podrá registrar.</strong>' : ' Si la registra, escriba la justificación.') : '';
+  document.getElementById('bloqueJustificacion').style.display = avisos.length && MODO_NORMA === 'avisar' ? '' : 'none';
+  document.getElementById('avisoTercero').style.display = inter.value === 'tercero' ? '' : 'none';
+}
+// Etapas procesales: solo las comunes y las del procedimiento elegido
+function filtrarEtapas() {
+  const proc = document.getElementById('gProceso')?.value, sel = document.getElementById('gEtapa');
+  if (!sel) return;
+  sel.querySelectorAll('option[data-cat]').forEach(o => {
+    const ver = o.dataset.cat === 'comun' || !proc || o.dataset.cat === proc;
+    o.hidden = !ver; o.disabled = !ver;
+  });
+  if (sel.selectedOptions[0]?.disabled) sel.value = '';
+  document.getElementById('bloqueNuevaEtapa').style.display = sel.value === '__nueva__' ? '' : 'none';
+}
+// Datos del juicio: si ya están guardados quedan bloqueados; cambiarlos pide confirmación y motivo.
+let corrigiendoJuicio = false;
+function bloquearJuicio() {
+  const o = document.getElementById('gOperacion')?.selectedOptions[0]; if (!o) return;
+  const juicio = document.getElementById('gJuicio'), proc = document.getElementById('gProceso');
+  const bloqJ = !!o.dataset.juicio && !corrigiendoJuicio, bloqP = !!o.dataset.proceso && !corrigiendoJuicio;
+  const visible = ramaActual() === 'procesal';
+  juicio.readOnly = bloqJ; proc.disabled = !visible || bloqP;
+  juicio.closest('.input-group').querySelector('.candado').style.display = bloqJ ? '' : 'none';
+  proc.closest('.input-group').querySelector('.candado').style.display = bloqP ? '' : 'none';
+  const guardado = !!(o.dataset.juicio || o.dataset.proceso);
+  document.getElementById('btnCorregirJuicio').style.display = guardado && !corrigiendoJuicio ? '' : 'none';
+  document.getElementById('txtJuicioGuardado').style.display = guardado && !corrigiendoJuicio ? '' : 'none';
+  document.getElementById('bloqueCambioJuicio').style.display = corrigiendoJuicio ? '' : 'none';
+  document.getElementById('gMotivoJuicio').required = corrigiendoJuicio;
+  document.getElementById('gConfirmaJuicio').required = corrigiendoJuicio;
+}
+function juicioDeLaOperacion() {
+  const o = document.getElementById('gOperacion')?.selectedOptions[0]; if (!o) return;
+  corrigiendoJuicio = false;
+  document.getElementById('gJuicio').value = o.dataset.juicio || '';
+  document.getElementById('gJuzgado').value = o.dataset.juzgado || '';
+  document.getElementById('gProceso').value = o.dataset.proceso || '';
+  document.getElementById('gConfirmaJuicio').checked = false;
+  document.getElementById('gMotivoJuicio').value = '';
+  filtrarEtapas();
+  const sel = document.getElementById('gEtapa');
+  const actual = [...sel.options].find(x => x.value === o.dataset.etapa && !x.disabled);
+  sel.value = actual ? actual.value : '';
+  bloquearJuicio();
+}
+document.getElementById('btnCorregirJuicio')?.addEventListener('click', () => { corrigiendoJuicio = true; bloquearJuicio(); document.getElementById('gJuicio').focus(); });
+document.getElementById('btnCancelarCambio')?.addEventListener('click', () => juicioDeLaOperacion());
+fGestion?.addEventListener('submit', e => {
+  if (!corrigiendoJuicio) return;
+  const o = document.getElementById('gOperacion').selectedOptions[0];
+  const cambia = (o.dataset.juicio && document.getElementById('gJuicio').value.trim() !== o.dataset.juicio) ||
+                 (o.dataset.proceso && document.getElementById('gProceso').value !== o.dataset.proceso);
+  if (cambia && !window.confirm('¿Seguro que desea cambiar el N° de juicio o el procedimiento ya registrados?')) e.preventDefault();
+});
+document.getElementById('gTipo')?.addEventListener('change', mostrarRamas);
+document.getElementById('resultado')?.addEventListener('change', revisarResultado);
+['gInterlocutor', 'gIniciativa'].forEach(id => document.getElementById(id)?.addEventListener('change', revisarNorma));
+document.getElementById('gProceso')?.addEventListener('change', filtrarEtapas);
+document.getElementById('gEtapa')?.addEventListener('change', filtrarEtapas);
+document.getElementById('gOperacion')?.addEventListener('change', () => { juicioDeLaOperacion(); mostrarRamas(); });
+if (fGestion) { juicioDeLaOperacion(); mostrarRamas(); }
+// Resumen del acuerdo mientras se llena
+function resumenAcuerdo() {
+  const m = parseFloat(document.getElementById('acMonto')?.value || 0), e = parseFloat(document.getElementById('acEntrada')?.value || 0),
+        n = parseInt(document.getElementById('acCuotas')?.value || 0);
+  const r = document.getElementById('acResumen'); if (!r) return;
+  if (!m) { r.textContent = 'Ingrese el monto total.'; return; }
+  r.textContent = n > 0 ? `Entrada ${e.toFixed(2)} + ${n} cuota(s) de aprox. ${((m - e) / n).toFixed(2)}` : 'Pago único: la entrada debe ser igual al total.';
+}
+['acMonto', 'acEntrada', 'acCuotas'].forEach(id => document.getElementById(id)?.addEventListener('input', resumenAcuerdo));
+document.getElementById('acOp')?.addEventListener('change', e => {
+  document.getElementById('acMonto').value = e.target.selectedOptions[0].dataset.saldo; resumenAcuerdo(); });
+resumenAcuerdo();
+</script>

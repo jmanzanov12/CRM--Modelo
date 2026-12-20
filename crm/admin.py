@@ -203,29 +203,46 @@ def plantilla_usuarios():
 @bp.route("/catalogos", methods=["GET", "POST"])
 @rol_requerido("admin")
 def catalogos():
+    from .models import RAMAS_GESTION
+    from .registro import arbol_gestion
+
     if request.method == "POST":
         accion = request.form.get("accion")
         if accion == "agregar":
-            grupo, valor = request.form.get("grupo"), (request.form.get("valor") or "").strip()
+            grupo, valor = request.form.get("grupo"), " ".join((request.form.get("valor") or "").split())[:120]
             if grupo in GRUPOS_CATALOGO and valor:
                 orden = (db.session.query(func.max(Catalogo.orden)).filter_by(grupo=grupo).scalar() or 0) + 1
-                extra = {}
+                extra = {"creado_por_id": current_user.id}
+                cat = request.form.get("categoria")
                 if grupo == "estado_procesal":
-                    cat = request.form.get("categoria")
-                    extra = dict(categoria=cat if cat in CATEGORIAS_ETAPA else "comun",
-                                 nota=(request.form.get("nota") or "").strip()[:200] or None,
-                                 creado_por_id=current_user.id)
-                db.session.add(Catalogo(grupo=grupo, valor=valor, orden=orden, **extra))
-                flash(f"'{valor}' agregado.", "success")
+                    extra.update(categoria=cat if cat in CATEGORIAS_ETAPA else "comun",
+                                 nota=(request.form.get("nota") or "").strip()[:200] or None)
+                elif grupo == "gestion_prejudicial":
+                    extra["categoria"] = cat if cat in RAMAS_GESTION else "contacto"
+                elif grupo == "resultado":
+                    tipos = {c.valor for c in Catalogo.query.filter_by(grupo="gestion_prejudicial")}
+                    extra["categoria"] = cat if (cat in RAMAS_GESTION or cat in tipos) else "contacto"
+                ya = Catalogo.query.filter(Catalogo.grupo == grupo, func.lower(Catalogo.valor) == valor.lower(),
+                                           Catalogo.categoria == extra.get("categoria")).first()
+                if ya:
+                    ya.activo = True
+                    flash(f"'{valor}' ya existía; quedó activo.", "info")
+                else:
+                    db.session.add(Catalogo(grupo=grupo, valor=valor, orden=orden, **extra))
+                    flash(f"'{valor}' agregado.", "success")
         elif accion == "alternar":
             c = db.get_or_404(Catalogo, request.form.get("id", type=int))
+            if c.fijo:
+                flash(f"'{c.valor}' es una opción establecida (COGEP o de fábrica): no se puede cambiar ni desactivar.", "danger")
+                return redirect(url_for("admin.catalogos", _anchor=request.form.get("grupo", "")))
             c.activo = not c.activo
         auditar("catalogo", f"{accion} {request.form.get('valor') or request.form.get('id')}")
         db.session.commit()
         return redirect(url_for("admin.catalogos", _anchor=request.form.get("grupo", "")))
     datos = {g: Catalogo.query.filter_by(grupo=g).order_by(Catalogo.orden).all() for g in GRUPOS_CATALOGO}
     return render_template("admin/catalogos.html", datos=datos, grupos=GRUPOS_CATALOGO,
-                           CATEGORIAS_ETAPA=CATEGORIAS_ETAPA)
+                           CATEGORIAS_ETAPA=CATEGORIAS_ETAPA, arbol=arbol_gestion(solo_activos=False),
+                           RAMAS_GESTION=RAMAS_GESTION)
 
 
 # --------------------------------------------------------------------------

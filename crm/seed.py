@@ -117,6 +117,7 @@ def cargar_etapas_procesales():
         c.nota = c.nota or nota or None
         if c.creado_por_id is None:
             c.orden = orden
+            c.fijo, c.activo = True, True  # etapa establecida (COGEP): no se cambia ni se desactiva
     # Las etapas de la lista anterior (genérica) que ya no corresponden se desactivan una sola vez:
     # siguen en el historial y el administrador puede volver a activarlas.
     nombres = {v.lower() for v, _, _ in ETAPAS_COGEP}
@@ -124,6 +125,54 @@ def cargar_etapas_procesales():
         if c.valor in ETAPAS_ANTERIORES and c.valor.lower() not in nombres:
             c.activo = False
             c.nota = "Lista anterior: reemplazada por las etapas del COGEP"
+    db.session.commit()
+
+
+# Árbol de gestión de fábrica: rama → tipos → resultados propios del tipo. Los resultados de CATALOGOS["resultado"]
+# son los de la rama «contacto». Todo lo de fábrica queda fijo (no se cambia ni se desactiva).
+ARBOL_GESTION = {
+    "contacto": {t: [] for t in CATALOGOS["gestion_prejudicial"]},
+    "negociacion": {
+        "Compromiso de pago (verbal)": ["Compromiso de pago", "No acepta compromiso"],
+        "Acuerdo de pago": ["Acuerdo de pago firmado", "Acuerdo en análisis / por aprobar", "No acepta acuerdo"],
+        "Acta transaccional": ["Acta transaccional firmada", "Acta en revisión", "No acepta transacción"],
+        "Mediación": ["Solicitud de mediación presentada", "Audiencia de mediación señalada", "Acta de acuerdo total",
+                      "Acta de acuerdo parcial", "Acta de imposibilidad de acuerdo", "No comparece"],
+        "Conciliación": ["Audiencia de conciliación señalada", "Conciliación total", "Conciliación parcial",
+                         "Sin conciliación", "No comparece"],
+    },
+    "procesal": {"Avance procesal": []},
+}
+
+
+def cargar_arbol_gestion():
+    """Clasifica los tipos y resultados antiguos en la rama «contacto» y agrega lo que falte del árbol de fábrica.
+    No borra ni cambia lo que agregó el administrador."""
+    for c in Catalogo.query.filter(Catalogo.grupo.in_(("gestion_prejudicial", "resultado")), Catalogo.categoria.is_(None)):
+        c.categoria = "contacto"
+    tipos = {c.valor.lower(): c for c in Catalogo.query.filter_by(grupo="gestion_prejudicial")}
+    resultados = {(c.valor.lower(), c.categoria): c for c in Catalogo.query.filter_by(grupo="resultado")}
+    orden = 0
+    for rama, tipos_rama in ARBOL_GESTION.items():
+        for tipo, propios in tipos_rama.items():
+            orden += 1
+            t = tipos.get(tipo.lower())
+            if t is None:
+                t = Catalogo(grupo="gestion_prejudicial", valor=tipo, categoria=rama, orden=orden)
+                db.session.add(t)
+                tipos[tipo.lower()] = t
+            t.fijo, t.activo = True, True
+            for i, r in enumerate(propios):
+                c = resultados.get((r.lower(), tipo))
+                if c is None:
+                    c = Catalogo(grupo="resultado", valor=r, categoria=tipo, orden=100 + orden * 10 + i)
+                    db.session.add(c)
+                    resultados[(r.lower(), tipo)] = c
+                c.fijo, c.activo = True, True
+    for r in CATALOGOS["resultado"]:
+        c = resultados.get((r.lower(), "contacto"))
+        if c is not None:
+            c.fijo, c.activo = True, True
     db.session.commit()
 
 
@@ -136,6 +185,7 @@ def cargar_catalogos():
                 db.session.add(Catalogo(grupo=grupo, valor=v, orden=i))
     db.session.commit()
     cargar_etapas_procesales()
+    cargar_arbol_gestion()
     from .documentos import cargar_modelos_base
 
     cargar_modelos_base()
