@@ -203,6 +203,14 @@ def _contexto_ficha(socio_id):
     documentos_lista = documentos.all()
     linea = [{"tipo": "gestion", "fecha": g.fecha, "obj": g} for g in gestiones_lista]
     linea += [{"tipo": "pago", "fecha": datetime.combine(p.fecha, time()), "obj": p} for p in pagos]
+    # Reclamos: su registro y su resultado quedan en la línea de tiempo (no cuentan como gestión del asesor)
+    for r in Reclamo.query.filter_by(socio_id=socio.id):
+        linea.append({"tipo": "reclamo", "fecha": r.creado or datetime.combine(r.fecha, time()), "obj": r,
+                      "texto": f"{r.tipo_nombre} registrado: {r.causa_nombre}"})
+        if r.fecha_resultado and r.estado_efectivo != "en_tramite":
+            linea.append({"tipo": "reclamo", "fecha": datetime.combine(r.fecha_resultado, time(23, 59)), "obj": r,
+                          "texto": f"Resultado del reclamo: {r.estado_nombre}"
+                                   + (f". {r.comentario_cierre}" if r.comentario_cierre else "")})
     linea.sort(key=lambda x: x["fecha"], reverse=True)
 
     from .alivios import alivio_actual, alivios_del_socio, ids_con_sustento

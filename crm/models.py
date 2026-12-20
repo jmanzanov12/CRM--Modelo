@@ -860,19 +860,30 @@ CAUSAS_RECLAMO = [
     "Cobro indebido o doble cobro", "Débito no autorizado", "Error en saldo, tasa o liquidación",
     "Seguro o servicio no contratado", "Cobranza abusiva o fuera de horario", "Uso indebido de datos personales", "Otro",
 ]
+# Estado o resultado del reclamo (decisión de José, 20-12-2026). Solo «improcedente» devuelve la cobranza normal; en
+# «atendido» (con o sin resolución) no se recomienda gestionar; «con acuerdo» se cobra solo según lo acordado.
 ESTADOS_RECLAMO = {
     "en_tramite": "En trámite",
-    "con_acuerdo": "Con acuerdo",
-    "resuelto": "Resuelto por la autoridad",
-    "cerrado": "Cerrado",
+    "con_acuerdo": "Reclamo con acuerdo",
+    "atendido_con_resolucion": "Atendido con resolución",
+    "atendido_sin_resolucion": "Atendido sin resolución",
+    "improcedente": "Improcedente: cobranza normal",
 }
+ESTADOS_RECLAMO_ATENDIDO = ("atendido_con_resolucion", "atendido_sin_resolucion")
+ESTADOS_RECLAMO_ANTERIORES = {"resuelto": "atendido_con_resolucion", "cerrado": "improcedente"}
 # «Lo establecido»: qué se puede hacer con el socio mientras el reclamo está abierto.
 REGLAS_RECLAMO = {
     "precaucion": "Precaución: se gestiona normal, leyendo lo establecido",
     "segun_establecido": "Solo según lo acordado o resuelto",
     "suspendida": "Cobranza suspendida",
 }
+# Regla que pone el sistema al marcar el reclamo como atendido (no se elige a mano).
+REGLA_ATENDIDO = "no_recomendado"
+NOMBRES_REGLA = {"precaucion": "Precaución", "segun_establecido": "Solo según lo establecido",
+                 "suspendida": "Cobranza suspendida", REGLA_ATENDIDO: "No se recomienda gestionar"}
 REGLAS_RECLAMO_DETALLE = {
+    REGLA_ATENDIDO: "El reclamo fue atendido: no se recomienda hacer gestión de cobranza. Si es indispensable, "
+                    "lea la causa y lo establecido antes de contactar al socio. No salen avisos automáticos.",
     "precaucion": "Todos gestionan con normalidad, pero deben leer y respetar lo establecido.",
     "segun_establecido": "Cualquier usuario puede ayudar a gestionar, pero solo según lo acordado o lo resuelto por "
                          "la autoridad: no se registran otros acuerdos ni demandas, y no salen avisos automáticos de "
@@ -892,9 +903,11 @@ DOCS_RECLAMO = {
 TIPOS_ACUERDO_RECLAMO = {
     "acuerdo_pago": "Acuerdo de pago",
     "acta_transaccional": "Acta transaccional",
+    "liquidacion": "Liquidación",
+    "condiciones_originales": "Retorno a condiciones originales",
     "orden_autoridad": "Lo ordenado por la autoridad",
     "reliquidacion": "Reliquidación o reverso",
-    "otro": "Otro compromiso",
+    "otro": "Otro (lo que se acuerde)",
 }
 ESTADOS_ACUERDO_RECLAMO = {"vigente": "Vigente", "cumplido": "Cumplido", "incumplido": "Incumplido",
                            "anulado": "Anulado"}
@@ -929,6 +942,8 @@ class Reclamo(db.Model):
     monto_controversia = db.Column(db.Numeric(14, 2))  # valor que reclama el socio (para el tablero)
     plazo_cumplimiento = db.Column(db.Date)  # fecha límite para cumplir lo acordado u ordenado
     fecha_cumplimiento = db.Column(db.Date)  # cuándo se cumplió
+    comentario_cierre = db.Column(db.Text)  # breve comentario de la causa del resultado (atendido, improcedente)
+    fecha_resultado = db.Column(db.Date)  # cuándo se registró el resultado
     responsable_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))  # quién lleva el reclamo en la COAC
     calificacion = db.Column(db.String(15), default="en_tramite", index=True)  # versión anterior
     solo_administracion = db.Column(db.Boolean, default=False)  # versión anterior (hoy: regla «suspendida»)
@@ -943,8 +958,24 @@ class Reclamo(db.Model):
     responsable = db.relationship("User", foreign_keys=[responsable_id])
 
     @property
+    def estado_efectivo(self):
+        estado = ESTADOS_RECLAMO_ANTERIORES.get(self.estado, self.estado)
+        if estado in ESTADOS_RECLAMO:
+            return estado
+        if self.cerrado:
+            return "improcedente"
+        return "atendido_con_resolucion" if self.calificacion in ("fundado", "infundado") and self.fecha_resolucion \
+            else "en_tramite"
+
+    @property
     def regla_efectiva(self):
-        """La regla guardada o, en reclamos de la versión anterior, la que corresponde a su calificación."""
+        """Con acuerdo: solo según lo acordado. Atendido: no se recomienda gestionar. En trámite: la regla elegida (o,
+        en reclamos de la versión anterior, la que corresponde a su calificación)."""
+        estado = self.estado_efectivo
+        if estado == "con_acuerdo":
+            return "segun_establecido"
+        if estado in ESTADOS_RECLAMO_ATENDIDO:
+            return REGLA_ATENDIDO
         if self.regla in REGLAS_RECLAMO:
             return self.regla
         if self.solo_administracion and self.calificacion != "infundado":
@@ -952,25 +983,30 @@ class Reclamo(db.Model):
         return "segun_establecido" if self.calificacion == "fundado" else "precaucion"
 
     @property
-    def estado_efectivo(self):
-        if self.cerrado:
-            return "cerrado"
-        if self.estado in ESTADOS_RECLAMO and self.estado != "cerrado":
-            return self.estado
-        return "resuelto" if self.calificacion in ("fundado", "infundado") and self.fecha_resolucion else "en_tramite"
+    def activo(self):
+        """Pesa sobre la gestión: no es improcedente ni tiene su acuerdo ya cumplido."""
+        if self.cerrado or self.estado_efectivo == "improcedente":
+            return False
+        if self.estado_efectivo == "con_acuerdo":
+            estados = [a.estado for a in self.acuerdos_reclamo]
+            if "cumplido" in estados and not any(e in ("vigente", "incumplido") for e in estados):
+                return False  # acuerdo cumplido: la cobranza vuelve a la normalidad
+        return True
 
     @property
     def estado_nombre(self):
-        return ESTADOS_RECLAMO.get(self.estado_efectivo, self.estado_efectivo)
+        nombre = ESTADOS_RECLAMO.get(self.estado_efectivo, self.estado_efectivo)
+        if self.estado_efectivo == "con_acuerdo" and not self.activo:
+            return "Reclamo con acuerdo cumplido"
+        return nombre
 
     @property
     def regla_nombre(self):
-        return REGLAS_RECLAMO[self.regla_efectiva]
+        return NOMBRES_REGLA[self.regla_efectiva]
 
     @property
     def regla_corta(self):
-        return {"precaucion": "Precaución", "segun_establecido": "Solo según lo establecido",
-                "suspendida": "Cobranza suspendida"}[self.regla_efectiva]
+        return NOMBRES_REGLA[self.regla_efectiva]
 
     @property
     def causa_nombre(self):

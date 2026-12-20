@@ -32,7 +32,7 @@ from sqlalchemy import or_
 
 from . import exportar
 from .auth import operaciones_visibles, puede_ver_socio, rol_requerido
-from .models import (DOCS_RECLAMO, ESTADOS_ACUERDO_RECLAMO, ESTADOS_RECLAMO, ORIGENES_RECLAMO,
+from .models import (DOCS_RECLAMO, ESTADOS_RECLAMO_ATENDIDO, NOMBRES_REGLA, REGLA_ATENDIDO, ESTADOS_ACUERDO_RECLAMO, ESTADOS_RECLAMO, ORIGENES_RECLAMO,
                      REGLAS_RECLAMO, REGLAS_RECLAMO_DETALLE, TIPOS_ACUERDO_RECLAMO, Acuerdo, AcuerdoReclamo, Catalogo,
                      CuotaReclamo, Documento, EnvioCorreo, Notificacion, Operacion, Reclamo, ReclamoNovedad,
                      ReclamoRecordatorio, Socio, User, db)
@@ -42,10 +42,13 @@ bp = Blueprint("reclamos", __name__)
 
 ROLES_RECLAMOS = ("admin",)  # decisión de José (20-12-2026): solo el administrador crea o cambia reclamos
 ROLES_TABLERO = ("admin", "lider")
-ORDEN_REGLA = {"suspendida": 0, "segun_establecido": 1, "precaucion": 2}
-REGLAS_QUE_FRENAN = ("segun_establecido", "suspendida")
-COLORES_REGLA = {"precaucion": "#b58100", "segun_establecido": "#6f42c1", "suspendida": "#b00020"}
-FONDOS_REGLA = {"precaucion": "#fff8e1", "segun_establecido": "#f3ecfd", "suspendida": "#fdecee"}
+ORDEN_REGLA = {"suspendida": 0, "segun_establecido": 1, REGLA_ATENDIDO: 2, "precaucion": 3}
+REGLAS_QUE_FRENAN = ("segun_establecido", "suspendida", REGLA_ATENDIDO)  # sin avisos automáticos de cobranza
+REGLAS_QUE_BLOQUEAN = ("segun_establecido", "suspendida")  # sin acuerdos normales ni demandas
+COLORES_REGLA = {"precaucion": "#b58100", "segun_establecido": "#6f42c1", "suspendida": "#b00020",
+                 REGLA_ATENDIDO: "#c25e00"}
+FONDOS_REGLA = {"precaucion": "#fff8e1", "segun_establecido": "#f3ecfd", "suspendida": "#fdecee",
+                REGLA_ATENDIDO: "#fff1e6"}
 
 
 def puede_administrar(usuario):
@@ -66,7 +69,8 @@ def reclamos_abiertos(socio_ids):
         return res
     for r in Reclamo.query.filter(Reclamo.socio_id.in_(list(socio_ids)), Reclamo.cerrado.isnot(True)) \
             .order_by(Reclamo.fecha.desc()):
-        res.setdefault(r.socio_id, []).append(r)
+        if r.activo:
+            res.setdefault(r.socio_id, []).append(r)
     for lista in res.values():
         lista.sort(key=lambda r: ORDEN_REGLA[r.regla_efectiva])
     return res
@@ -108,7 +112,7 @@ def bloqueo_acuerdo(usuario, operacion):
     if usuario.rol in ROLES_RECLAMOS:
         return None
     r = reclamo_del_caso(operacion)
-    if r and r.regla_efectiva in REGLAS_QUE_FRENAN:
+    if r and r.regla_efectiva in REGLAS_QUE_BLOQUEAN:
         return (f"El socio tiene un reclamo ({r.causa_nombre}) con la regla «{r.regla_corta}»: no se registran otros "
                 "acuerdos. Respete lo establecido en el reclamo.")
     return None
@@ -117,7 +121,7 @@ def bloqueo_acuerdo(usuario, operacion):
 def bloqueo_demanda(operacion):
     """Mensaje si el reclamo no permite demandar (o None). Aplica a todos: el administrador cambia la regla."""
     r = reclamo_del_caso(operacion)
-    if r and r.regla_efectiva in REGLAS_QUE_FRENAN:
+    if r and r.regla_efectiva in REGLAS_QUE_BLOQUEAN:
         return f"Tiene un reclamo abierto ({r.causa_nombre}) con la regla «{r.regla_corta}»: no se demanda."
     return None
 
@@ -219,8 +223,11 @@ def _aplicar_formulario(reclamo, socio, nuevo=False):
         raise ValueError("Elija la causa del reclamo.")
     if causa == "Otro" and not (f.get("causa_detalle") or "").strip():
         raise ValueError("Escriba de qué se trata el reclamo (eligió «Otro»).")
-    regla = f.get("regla") if f.get("regla") in REGLAS_RECLAMO else "suspendida"
+    regla = f.get("regla") if f.get("regla") in REGLAS_RECLAMO else (reclamo.regla or "suspendida")
     estado = f.get("estado") if f.get("estado") in ESTADOS_RECLAMO else "en_tramite"
+    comentario = _texto("comentario_cierre")
+    if estado in ESTADOS_RECLAMO_ATENDIDO and not comentario:
+        raise ValueError("Escriba un breve comentario de la causa: se mostrará a todos en la ficha del socio.")
     reclamo.operacion_id = op_id or None
     reclamo.tipo = "denuncia" if f.get("tipo") == "denuncia" else "reclamo"
     reclamo.causa = causa[:120]
@@ -236,8 +243,11 @@ def _aplicar_formulario(reclamo, socio, nuevo=False):
     reclamo.fecha_cumplimiento = a_fecha(f.get("fecha_cumplimiento"))
     reclamo.responsable_id = (_usuario_activo(f.get("responsable_id", type=int)) or current_user).id
     reclamo.regla = regla
+    if estado != reclamo.estado_efectivo or not reclamo.fecha_resultado:
+        reclamo.fecha_resultado = hoy() if estado != "en_tramite" else None
     reclamo.estado = estado
-    reclamo.cerrado = estado == "cerrado"
+    reclamo.comentario_cierre = comentario
+    reclamo.cerrado = estado == "improcedente"
     # Campos de la versión anterior, coherentes con la regla (otros módulos antiguos los leen)
     reclamo.solo_administracion = regla == "suspendida"
     if not reclamo.calificacion:
@@ -289,9 +299,10 @@ def editar(reclamo_id):
         return redirect(_ruta_volver(reclamo))
     cambios = []
     if antes[0] != reclamo.estado_efectivo:
-        cambios.append(f"estado: {ESTADOS_RECLAMO.get(antes[0])} → {reclamo.estado_nombre}")
+        cambios.append(f"resultado del reclamo: {ESTADOS_RECLAMO.get(antes[0])} → {reclamo.estado_nombre}"
+                       + (f" ({reclamo.comentario_cierre})" if reclamo.comentario_cierre else ""))
     if antes[1] != reclamo.regla_efectiva:
-        cambios.append(f"regla: {REGLAS_RECLAMO[antes[1]].split(':')[0]} → {reclamo.regla_corta}")
+        cambios.append(f"regla: {NOMBRES_REGLA[antes[1]]} → {reclamo.regla_corta}")
     if antes[2] != (reclamo.instrucciones or ""):
         cambios.append(f"lo establecido: «{reclamo.instrucciones}»")
     if antes[3] != (reclamo.resolucion or "") and reclamo.resolucion:
@@ -491,8 +502,8 @@ def acuerdo(reclamo_id):
             for archivo in request.files.getlist(campo):
                 if archivo and archivo.filename:
                     _guardar_archivo(reclamo, archivo, "acuerdo", desc or f"{a.tipo_nombre} del {fecha_txt(a.fecha)}")
-        if reclamo.estado_efectivo == "en_tramite":
-            reclamo.estado = "con_acuerdo"
+        if reclamo.estado_efectivo != "con_acuerdo":
+            reclamo.estado, reclamo.fecha_resultado, reclamo.cerrado = "con_acuerdo", hoy(), False
         _novedad(reclamo, f"{a.tipo_nombre} registrado: {a.descripcion}"
                           + (f" Monto acordado {dinero(monto)}." if monto is not None else "")
                           + (f" {len(cuotas)} cuota(s), la primera el {fecha_txt(min(cuotas)[0])}." if cuotas else ""),
@@ -525,6 +536,10 @@ def pago_cuota(acuerdo_id):
     cuota.registrado_por_id = current_user.id
     if all(c.pagada for c in a.cuotas):
         a.estado = "cumplido"
+        db.session.flush()
+        if not a.reclamo.activo:
+            _novedad(a.reclamo, "Acuerdo del reclamo cumplido: la cobranza vuelve a la normalidad.", current_user,
+                     automatica=True)
     elif a.estado == "incumplido" and not a.cuotas_vencidas:
         a.estado = "vigente"
     _novedad(a.reclamo, f"Pago de la cuota {cuota.numero} del {a.tipo_nombre.lower()}: {dinero(valor)} el "
@@ -543,6 +558,10 @@ def estado_acuerdo(acuerdo_id):
     if nuevo_estado not in ESTADOS_ACUERDO_RECLAMO:
         abort(400)
     a.estado, a.motivo_estado = nuevo_estado, _texto("motivo", 300)
+    db.session.flush()
+    if not a.reclamo.activo:
+        _novedad(a.reclamo, "Acuerdo del reclamo cumplido: la cobranza vuelve a la normalidad.", current_user,
+                 automatica=True)
     _novedad(a.reclamo, f"{a.tipo_nombre} quedó {a.estado_nombre.lower()}" + (f": {a.motivo_estado}" if a.motivo_estado
                                                                              else "."), current_user, automatica=True)
     db.session.commit()
@@ -587,11 +606,11 @@ def _filtrar(f):
         q = q.filter(or_(Socio.cedula.like(patron), Socio.nombre.ilike(patron), Reclamo.numero_tramite.ilike(patron)))
     reclamos = q.order_by(Reclamo.fecha.desc(), Reclamo.id.desc()).all()
     if f.get("estado") == "abiertos":
-        reclamos = [r for r in reclamos if not r.cerrado]
+        reclamos = [r for r in reclamos if r.activo]
     elif f.get("estado") in ESTADOS_RECLAMO:
         reclamos = [r for r in reclamos if r.estado_efectivo == f["estado"]]
-    if f.get("regla") in REGLAS_RECLAMO:
-        reclamos = [r for r in reclamos if r.regla_efectiva == f["regla"] and not r.cerrado]
+    if f.get("regla") in NOMBRES_REGLA:
+        reclamos = [r for r in reclamos if r.regla_efectiva == f["regla"] and r.activo]
     return reclamos, (desde, hasta)
 
 
@@ -601,7 +620,7 @@ def _mes(d):
 
 def resumen(reclamos, desde=None, hasta=None):
     ids = [r.id for r in reclamos] or [0]
-    abiertos = [r for r in reclamos if not r.cerrado]
+    abiertos = [r for r in reclamos if r.activo]
     acuerdos = AcuerdoReclamo.query.filter(AcuerdoReclamo.reclamo_id.in_(ids)).all()
     activos = [a for a in acuerdos if a.estado in ("vigente", "incumplido")]
     recs = ReclamoRecordatorio.query.filter(ReclamoRecordatorio.reclamo_id.in_(ids),
@@ -619,7 +638,7 @@ def resumen(reclamos, desde=None, hasta=None):
                 for a in anios}
     return {
         "total": len(reclamos), "abiertos": len(abiertos), "cerrados": len(reclamos) - len(abiertos),
-        "por_regla": {k: sum(1 for r in abiertos if r.regla_efectiva == k) for k in REGLAS_RECLAMO},
+        "por_regla": {k: sum(1 for r in abiertos if r.regla_efectiva == k) for k in NOMBRES_REGLA},
         "por_estado": {k: sum(1 for r in reclamos if r.estado_efectivo == k) for k in ESTADOS_RECLAMO},
         "por_causa": Counter(r.causa_nombre if r.causa != "Otro" else "Otro" for r in reclamos).most_common(),
         "por_origen": Counter(r.origen or "Sin origen" for r in reclamos).most_common(),
@@ -650,7 +669,7 @@ def lista():
     reclamos, (desde, hasta) = _filtrar(f)
     anios = sorted({x.year for (x,) in db.session.query(Reclamo.fecha) if x} | {hoy().year}, reverse=True)
     return render_template("reclamos/lista.html", reclamos=reclamos, R=resumen(reclamos, desde, hasta), f=f,
-                           REGLAS=REGLAS_RECLAMO, ESTADOS=ESTADOS_RECLAMO, CAUSAS=causas(), ORIGENES=ORIGENES_RECLAMO,
+                           REGLAS=NOMBRES_REGLA, ESTADOS=ESTADOS_RECLAMO, CAUSAS=causas(), ORIGENES=ORIGENES_RECLAMO,
                            COLORES=COLORES_REGLA, anios=anios, filtrado=any(v for k, v in f.items()),
                            puede=puede_administrar(current_user))
 
@@ -665,8 +684,9 @@ def exportar_lista():
     acuerdos = AcuerdoReclamo.query.filter(AcuerdoReclamo.reclamo_id.in_(ids)).order_by(AcuerdoReclamo.fecha).all()
     resumen_filas = [
         ["Periodo", f"{fecha_txt(desde) if desde else 'inicio'} a {fecha_txt(hasta) if hasta else 'hoy'}"],
-        ["Reclamos en el periodo", R["total"]], ["Abiertos", R["abiertos"]], ["Cerrados", R["cerrados"]],
-        *[[f"Abiertos con regla: {REGLAS_RECLAMO[k].split(':')[0]}", v] for k, v in R["por_regla"].items()],
+        ["Reclamos en el periodo", R["total"]], ["Vigentes (pesan sobre la gestión)", R["abiertos"]],
+        ["Improcedentes o con acuerdo cumplido", R["cerrados"]],
+        *[[f"Vigentes con regla: {NOMBRES_REGLA[k]}", v] for k, v in R["por_regla"].items()],
         *[[f"Estado: {ESTADOS_RECLAMO[k]}", v] for k, v in R["por_estado"].items()],
         ["Monto en controversia (abiertos)", float(R["monto_controversia"])],
         ["Días promedio abiertos", R["dias_promedio"]], ["Plazos de cumplimiento vencidos", len(R["plazos_vencidos"])],
@@ -680,11 +700,13 @@ def exportar_lista():
     hojas = [
         ("Resumen", ["Indicador", "Valor"], resumen_filas),
         ("Reclamos", ["Fecha", "Cédula", "Socio", "Operación", "Tipo", "Causa", "Origen", "N° trámite", "Estado",
-                      "Regla", "Lo establecido", "Detalle del reclamo", "Respuesta", "Resolución u orden",
+                      "Regla", "Lo establecido", "Comentario de la causa (resultado)", "Fecha del resultado",
+                      "Detalle del reclamo", "Respuesta", "Resolución u orden",
                       "Fecha resolución", "Monto en controversia", "Plazo de cumplimiento", "Fecha de cumplimiento",
                       "Días abierto", "Responsable", "Registrado por"],
          [[r.fecha, r.socio.cedula, r.socio.nombre, r.operacion.numero if r.operacion else "Todas", r.tipo_nombre,
-           r.causa_nombre, r.origen, r.numero_tramite, r.estado_nombre, r.regla_corta, r.instrucciones, r.motivo,
+           r.causa_nombre, r.origen, r.numero_tramite, r.estado_nombre, r.regla_corta if r.activo else "Cobranza normal",
+           r.instrucciones, r.comentario_cierre, r.fecha_resultado, r.motivo,
            r.respuesta, r.resolucion, r.fecha_resolucion,
            float(r.monto_controversia) if r.monto_controversia is not None else None, r.plazo_cumplimiento,
            r.fecha_cumplimiento, r.dias_abierto, r.responsable.nombre if r.responsable else "",
@@ -735,7 +757,7 @@ def alertas_reclamos(usuario, fecha):
     res = []
     visibles = _socios_visibles(usuario)
     abiertos = [r for r in Reclamo.query.filter(Reclamo.cerrado.isnot(True))
-                if visibles is None or r.socio_id in visibles]
+                if (visibles is None or r.socio_id in visibles) and r.activo]
     for r in abiertos:
         for x in r.recordatorios.filter(ReclamoRecordatorio.hecho.isnot(True),
                                         ReclamoRecordatorio.fecha <= fecha + timedelta(days=1)):
@@ -877,11 +899,12 @@ def enviar_avisos(fecha=None):
 # --------------------------------------------------------------------------
 def datos_ficha(socio_id):
     reclamos = Reclamo.query.filter_by(socio_id=socio_id).order_by(Reclamo.cerrado, Reclamo.fecha.desc()).all()
-    abiertos = sorted([r for r in reclamos if not r.cerrado], key=lambda r: ORDEN_REGLA[r.regla_efectiva])
+    abiertos = sorted([r for r in reclamos if r.activo], key=lambda r: ORDEN_REGLA[r.regla_efectiva])
     return {"reclamos": reclamos, "reclamos_abiertos": abiertos, "REGLAS_RECLAMO": REGLAS_RECLAMO,
             "REGLAS_RECLAMO_DETALLE": REGLAS_RECLAMO_DETALLE, "ESTADOS_RECLAMO": ESTADOS_RECLAMO,
             "ORIGENES_RECLAMO": ORIGENES_RECLAMO, "CAUSAS_RECLAMO": causas(), "COLORES_REGLA": COLORES_REGLA,
-            "FONDOS_REGLA": FONDOS_REGLA, "puede_reclamos": puede_administrar(current_user),
+            "FONDOS_REGLA": FONDOS_REGLA, "NOMBRES_REGLA": NOMBRES_REGLA,
+            "reclamos_cerrados": [r for r in reclamos if not r.activo], "puede_reclamos": puede_administrar(current_user),
             "DOCS_RECLAMO_FORM": {k: v for k, v in DOCS_RECLAMO.items() if k != "acuerdo"},
             "usuarios_reclamo": _usuarios() if puede_administrar(current_user) else []}
 

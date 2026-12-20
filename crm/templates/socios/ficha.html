@@ -28,6 +28,7 @@
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-umbrella"></i> Sin alivio financiero{% if alivio %} vigente{% endif %}</span>{% endif %}
         {% if socio.origen == 'manual' %}<span class="badge bg-secondary-subtle text-secondary-emphasis fs-6 fw-normal" title="Registrado a mano; la carga masiva completará los datos que falten"><i class="bi bi-pencil-square"></i> Registrado a mano{% if operaciones|selectattr('provisional')|list %} · operación provisional{% endif %}</span>{% endif %}
         {% for r in rec_abiertos %}<a href="#aviso-reclamo-{{ r.id }}" class="fs-6 text-decoration-none">{{ badge_reclamo(r) }}</a>{% endfor %}
+        {% for r in reclamos_cerrados %}<a href="{{ url_for('reclamos.ver', reclamo_id=r.id) }}" class="badge fs-6 fw-normal text-decoration-none" style="background:#e9ecef;color:#495057;border:1px solid #ced4da" title="{{ r.comentario_cierre or '' }}"><i class="bi bi-shield-check"></i> {{ r.estado_nombre.split(':')[0] }}{% if r.fecha_resultado %}, {{ r.fecha_resultado|fecha }}{% endif %}</a>{% endfor %}
         {% if socio.fecha_actualizacion_datos %}<span class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal"><i class="bi bi-person-check"></i> Datos actualizados {{ socio.fecha_actualizacion_datos|fecha }}</span>{% endif %}
       </div>
       <div class="mt-2 d-flex flex-wrap gap-3 small">
@@ -303,7 +304,11 @@
         {% if not linea %}<p class="text-muted mb-0">No hay gestiones registradas todavía.</p>{% endif %}
         <ul class="linea-tiempo">
         {% for item in linea %}{% set o = item.obj %}
-          {% if item.tipo == 'pago' %}
+          {% if item.tipo == 'reclamo' %}
+          <li><span class="icono" style="background:#6f42c1"><i class="bi bi-shield-exclamation"></i></span>
+            <div class="d-flex justify-content-between"><a class="fw-semibold" href="{{ url_for('reclamos.ver', reclamo_id=o.id) }}">{{ item.texto }}</a><small class="text-muted">{{ item.fecha|fecha }}</small></div>
+            <div class="small text-muted">Reclamo (no es gestión de cobranza){% if o.numero_tramite %} · Trámite {{ o.numero_tramite }}{% endif %}</div></li>
+          {% elif item.tipo == 'pago' %}
           <li><span class="icono bg-success"><i class="bi bi-cash"></i></span>
             <div class="d-flex justify-content-between"><strong class="text-success">Pago {{ o.monto|dinero }}</strong><small class="text-muted">{{ o.fecha|fecha }}</small></div>
             <div class="small text-muted">Op. {{ o.operacion.numero }} · {{ 'Informado por el core' if o.origen == 'core' else 'Registrado por ' ~ (o.usuario.nombre if o.usuario else '') }}{% if o.referencia %} · Ref. {{ o.referencia }}{% endif %}</div></li>

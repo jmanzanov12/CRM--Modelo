@@ -15,6 +15,8 @@
       <div class="mt-2 p-2 bg-white rounded border"><div class="small text-uppercase fw-semibold" style="color:{{ COLORES_REGLA[regla] }}">Lo establecido</div>
         <div class="fw-semibold">{{ r.instrucciones or 'Sin indicación escrita: consulte al administrador.' }}</div>
         <div class="small text-muted">{{ REGLAS_RECLAMO_DETALLE[regla] }}</div></div>
+      {% if r.estado_efectivo != 'en_tramite' and r.comentario_cierre %}<div class="mt-2 p-2 bg-white rounded border"><div class="small text-uppercase fw-semibold" style="color:{{ COLORES_REGLA[regla] }}">{{ r.estado_nombre }}{% if r.fecha_resultado %} · {{ r.fecha_resultado|fecha }}{% endif %}</div><div>{{ r.comentario_cierre }}</div></div>{% endif %}
+      {% if r.estado_efectivo == 'con_acuerdo' and not r.acuerdos_reclamo.count() %}<div class="small mt-2 text-danger"><i class="bi bi-exclamation-triangle"></i> Falta registrar el acuerdo alcanzado en el reclamo.</div>{% endif %}
       {% if r.motivo %}<div class="small mt-2"><strong>Detalle:</strong> {{ r.motivo }}</div>{% endif %}
       {% if r.resolucion %}<div class="small"><strong>Resolución u orden de la autoridad{% if r.fecha_resolucion %} ({{ r.fecha_resolucion|fecha }}){% endif %}:</strong> {{ r.resolucion }}</div>{% endif %}
       {% if r.plazo_cumplimiento and not r.fecha_cumplimiento %}<div class="small {{ 'text-danger fw-semibold' if r.plazo_vencido }}"><i class="bi bi-hourglass-split"></i> Plazo para cumplir: {{ r.plazo_cumplimiento|fecha }}{% if r.plazo_vencido %} (vencido){% endif %}</div>{% endif %}

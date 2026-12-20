@@ -42,12 +42,12 @@
 {# ---------- Indicadores ---------- #}
 <div class="row g-3 mb-3">
   <div class="col-6 col-lg"><div class="card h-100 kpi border-primary"><div class="card-body">
-    <div class="etq">Reclamos abiertos <i class="bi bi-info-circle ayuda" title="Reclamos sin cerrar dentro de los filtros. Al lado, cuántos se registraron en el periodo."></i></div>
-    <div class="cifra">{{ R.abiertos }}</div><div class="etq">{{ R.total }} en el periodo · {{ R.cerrados }} cerrados</div></div></div></div>
+    <div class="etq">Reclamos vigentes <i class="bi bi-info-circle ayuda" title="Reclamos que aún pesan sobre la gestión (en trámite, atendidos o con acuerdo por cumplir). Debajo: improcedentes y con acuerdo cumplido, que ya siguen la cobranza normal."></i></div>
+    <div class="cifra">{{ R.abiertos }}</div><div class="etq">{{ R.total }} en el periodo · {{ R.por_estado.improcedente }} improcedentes · {{ R.cerrados - R.por_estado.improcedente }} con acuerdo cumplido</div></div></div></div>
   <div class="col-6 col-lg"><a class="text-decoration-none text-body" href="{{ url_for('reclamos.lista', regla='suspendida') }}"><div class="card h-100 kpi" style="border-color:{{ COLORES.suspendida }}"><div class="card-body">
     <div class="etq">Cobranza suspendida <i class="bi bi-info-circle ayuda" title="Socios a los que no se les llama, escribe ni demanda hasta nueva orden."></i></div>
     <div class="cifra" style="color:{{ COLORES.suspendida }}">{{ R.por_regla.suspendida }}</div>
-    <div class="etq">Solo según lo establecido: {{ R.por_regla.segun_establecido }} · Precaución: {{ R.por_regla.precaucion }}</div></div></div></a></div>
+    <div class="etq">Con acuerdo o según lo establecido: {{ R.por_regla.segun_establecido }} · Atendidos (no se recomienda gestionar): {{ R.por_regla.no_recomendado }} · Precaución: {{ R.por_regla.precaucion }}</div></div></div></a></div>
   <div class="col-6 col-lg"><div class="card h-100 kpi {{ 'border-danger' if R.incumplidos }}"><div class="card-body">
     <div class="etq">Acuerdos del reclamo activos <i class="bi bi-info-circle ayuda" title="Acuerdos, actas u órdenes de la autoridad vigentes o incumplidos. Debajo, cuántos tienen cuotas vencidas."></i></div>
     <div class="cifra">{{ R.acuerdos_activos }}</div><div class="etq {{ 'text-danger fw-semibold' if R.incumplidos }}">{{ R.incumplidos|length }} con cuotas vencidas</div></div></div></div>
@@ -67,7 +67,8 @@
   <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Evolución mensual: reclamos nuevos y cerrados (12 meses)</div><div class="card-body"><div class="grafico"><canvas id="gMes"></canvas></div></div></div></div>
   <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Año contra año: reclamos nuevos por mes</div><div class="card-body">{% if R.por_anio %}<div class="grafico"><canvas id="gAnio"></canvas></div>{% else %}<p class="text-muted small mb-0">Aún no hay reclamos.</p>{% endif %}</div></div></div>
   <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Reclamos por causa</div><div class="card-body">{% if R.por_causa %}<div class="grafico"><canvas id="gCausa"></canvas></div>{% else %}<p class="text-muted small mb-0">Sin datos con estos filtros.</p>{% endif %}</div></div></div>
-  <div class="col-lg-3"><div class="card h-100"><div class="card-header small fw-semibold">Abiertos por regla</div><div class="card-body"><div class="grafico"><canvas id="gRegla"></canvas></div></div></div></div>
+  <div class="col-lg-3"><div class="card h-100"><div class="card-header small fw-semibold">Vigentes por regla</div><div class="card-body"><div class="grafico"><canvas id="gRegla"></canvas></div></div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Resultado de los reclamos</div><div class="card-body"><div class="grafico"><canvas id="gResultado"></canvas></div></div></div></div>
   <div class="col-lg-3"><div class="card h-100"><div class="card-header small fw-semibold">Acuerdos del reclamo por estado</div><div class="card-body"><div class="grafico"><canvas id="gAcuerdos"></canvas></div></div></div></div>
 </div>
 
@@ -136,10 +137,14 @@
       {data: {{ R.por_causa|map('last')|list|tojson }}, backgroundColor: S[0], borderRadius: 4, maxBarThickness: 22}]},
     options: {indexAxis: 'y', maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: ejeValor, y: ejeCat}}});
 
-  crear('gRegla', {type: 'bar', data: {labels: ['Suspendida', 'Según lo establecido', 'Precaución'], datasets: [
-      {data: [{{ R.por_regla.suspendida }}, {{ R.por_regla.segun_establecido }}, {{ R.por_regla.precaucion }}],
-       backgroundColor: {{ [COLORES.suspendida, COLORES.segun_establecido, COLORES.precaucion]|tojson }}, borderRadius: 4, maxBarThickness: 36}]},
+  crear('gRegla', {type: 'bar', data: {labels: ['Suspendida', 'Según lo acordado', 'No recomendado', 'Precaución'], datasets: [
+      {data: [{{ R.por_regla.suspendida }}, {{ R.por_regla.segun_establecido }}, {{ R.por_regla.no_recomendado }}, {{ R.por_regla.precaucion }}],
+       backgroundColor: {{ [COLORES.suspendida, COLORES.segun_establecido, COLORES.no_recomendado, COLORES.precaucion]|tojson }}, borderRadius: 4, maxBarThickness: 36}]},
     options: {maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: ejeCat, y: ejeValor}}});
+
+  crear('gResultado', {type: 'bar', data: {labels: {{ ESTADOS.values()|map('replace', ': cobranza normal', '')|list|tojson }}, datasets: [
+      {data: {{ R.por_estado.values()|list|tojson }}, backgroundColor: S[0], borderRadius: 4, maxBarThickness: 22}]},
+    options: {indexAxis: 'y', maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: ejeValor, y: ejeCat}}});
 
   crear('gAcuerdos', {type: 'bar', data: {labels: ['Vigente', 'Incumplido', 'Cumplido', 'Anulado'], datasets: [
       {data: [{{ R.acuerdos_por_estado.vigente }}, {{ R.acuerdos_por_estado.incumplido }}, {{ R.acuerdos_por_estado.cumplido }}, {{ R.acuerdos_por_estado.anulado }}],

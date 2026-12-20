@@ -449,7 +449,7 @@ def registrar_comandos(app):
                              "AND calificacion <> 'infundado'"), {"si": True})
             con.execute(text("UPDATE reclamos SET regla = 'segun_establecido' WHERE regla IS NULL AND calificacion = 'fundado'"))
             con.execute(text("UPDATE reclamos SET regla = 'precaucion' WHERE regla IS NULL"))
-            con.execute(text("UPDATE reclamos SET estado = 'cerrado' WHERE estado IS NULL AND cerrado = :si"), {"si": True})
+            con.execute(text("UPDATE reclamos SET estado = 'improcedente' WHERE (estado IS NULL OR estado = 'cerrado') AND cerrado = :si"), {"si": True})
             con.execute(text("UPDATE reclamos SET estado = 'en_tramite' WHERE estado IS NULL"))
         from .models import GastoJudicial, clasificar_gasto
 

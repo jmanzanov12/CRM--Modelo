@@ -18,13 +18,19 @@
   <div class="col-md-2"><label class="form-label">Monto reclamado</label><input name="monto_controversia" class="form-control" inputmode="decimal" value="{{ r.monto_controversia or '' if r else '' }}" placeholder="Opcional"></div>
   <div class="col-md-5"><label class="form-label">Operación</label><select name="operacion_id" class="form-select"><option value="">Todas las operaciones del socio</option>
     {% for op in operaciones %}<option value="{{ op.id }}" {{ 'selected' if r and r.operacion_id == op.id }}>{{ op.numero }} · {{ op.tipo_nombre }}</option>{% endfor %}</select></div>
-  <div class="col-md-4"><label class="form-label">Estado</label><select name="estado" class="form-select">
+  <div class="col-md-4"><label class="form-label">Estado o resultado</label><select name="estado" class="form-select" data-estado="{{ sfx }}">
     {% for k, v in ESTADOS_RECLAMO.items() %}<option value="{{ k }}" {{ 'selected' if (r.estado_efectivo if r else 'en_tramite') == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-md-3"><label class="form-label">Responsable en la cooperativa</label><select name="responsable_id" class="form-select">
     {% for u in usuarios_reclamo %}<option value="{{ u.id }}" {{ 'selected' if (r.responsable_id if r and r.responsable_id else current_user.id) == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></div>
   <div class="col-12"><label class="form-label">Detalle del reclamo (lo ven todos)</label><textarea name="motivo" rows="2" class="form-control" placeholder="Qué reclama el socio y los hechos principales">{{ r.motivo or '' if r else '' }}</textarea></div>
 
-  <div class="col-12 mt-3"><label class="form-label fw-semibold">Regla mientras el reclamo esté abierto</label>
+  <div class="col-12" id="resultado_{{ sfx }}">
+    <div class="alert alert-light border small mb-2 py-2" data-nota="con_acuerdo"><i class="bi bi-file-earmark-check"></i> <strong>Reclamo con acuerdo:</strong> se cobra solo según lo acordado (liquidación, acuerdo de pago, acta transaccional, retorno a condiciones originales…). Registre el acuerdo en el reclamo; cuando se cumpla, la cobranza vuelve a la normalidad.</div>
+    <div class="alert alert-light border small mb-2 py-2" data-nota="atendido"><i class="bi bi-hand-index"></i> <strong>Atendido:</strong> no se recomienda hacer gestión. El comentario de la causa se muestra a todos en la ficha del socio.</div>
+    <div class="alert alert-light border small mb-2 py-2" data-nota="improcedente"><i class="bi bi-check2-circle"></i> <strong>Improcedente:</strong> el socio no tiene razón. La cobranza sigue su curso normal desde hoy y el reclamo queda en el historial. Cargue la respuesta o resolución que lo respalda.</div>
+    <label class="form-label">Breve comentario de la causa <span class="text-danger" data-oblig>*</span></label>
+    <textarea name="comentario_cierre" rows="2" class="form-control" placeholder="Ej.: la firma del pagaré fue verificada por peritaje; el socio sí suscribió el crédito">{{ r.comentario_cierre or '' if r else '' }}</textarea></div>
+  <div class="col-12 mt-3" id="reglaBloque_{{ sfx }}"><label class="form-label fw-semibold">Regla mientras el reclamo está en trámite</label>
     <div class="row g-2">{% for k, v in REGLAS_RECLAMO.items() %}<div class="col-md-4">
       <input type="radio" class="btn-check" name="regla" value="{{ k }}" id="regla_{{ k }}_{{ sfx }}" {{ 'checked' if (r.regla_efectiva if r else 'suspendida') == k }}>
       <label class="btn w-100 h-100 text-start {{ {'precaucion': 'btn-outline-warning', 'segun_establecido': 'btn-outline-primary', 'suspendida': 'btn-outline-danger'}[k] }}" for="regla_{{ k }}_{{ sfx }}">
@@ -39,6 +45,19 @@
   <div class="col-md-4"><label class="form-label">Se cumplió el</label><input type="date" name="fecha_cumplimiento" class="form-control" value="{{ r.fecha_cumplimiento.isoformat() if r and r.fecha_cumplimiento else '' }}"></div>
 </div>
 <script>
+(function () {
+  const sel = document.querySelector('[data-estado="{{ sfx }}"]');
+  const res = document.getElementById('resultado_{{ sfx }}'), regla = document.getElementById('reglaBloque_{{ sfx }}');
+  function ver() {
+    const e = sel.value, grupo = e.startsWith('atendido') ? 'atendido' : e;
+    res.classList.toggle('d-none', e === 'en_tramite');
+    res.querySelectorAll('[data-nota]').forEach(n => n.classList.toggle('d-none', n.dataset.nota !== grupo));
+    res.querySelector('[data-oblig]').classList.toggle('d-none', grupo !== 'atendido');
+    res.querySelector('textarea').required = grupo === 'atendido';
+    regla.classList.toggle('d-none', e !== 'en_tramite');
+  }
+  sel.addEventListener('change', ver); ver();
+})();
 document.querySelectorAll('[data-causa="{{ sfx }}"]').forEach(function (s) {
   s.addEventListener('change', function () { document.getElementById('causaOtro_{{ sfx }}').classList.toggle('d-none', s.value !== 'Otro'); });
 });

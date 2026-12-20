@@ -11,8 +11,10 @@
   </div>
 </div>
 
-{% if not r.cerrado %}{% set rec_abiertos = [r] %}{% include "reclamos/_aviso.html" %}
-{% else %}<div class="alert alert-secondary"><i class="bi bi-archive"></i> <strong>Reclamo cerrado</strong> · {{ r.causa_nombre }} · desde el {{ r.fecha|fecha }}. Lo establecido fue: {{ r.instrucciones or '—' }}</div>{% endif %}
+{% if r.activo %}{% set rec_abiertos = [r] %}{% include "reclamos/_aviso.html" %}
+{% else %}<div class="alert alert-secondary"><i class="bi bi-shield-check"></i> <strong>{{ r.estado_nombre }}</strong>{% if r.fecha_resultado %} el {{ r.fecha_resultado|fecha }}{% endif %} · {{ r.causa_nombre }} · la cobranza sigue su curso normal.
+  {% if r.comentario_cierre %}<div class="mt-1">Causa: {{ r.comentario_cierre }}</div>{% endif %}
+  <div class="small text-muted mt-1">Lo establecido mientras estuvo vigente: {{ r.instrucciones or '—' }}</div></div>{% endif %}
 
 {% if puede %}
 <form method="post" action="{{ url_for('reclamos.editar', reclamo_id=r.id) }}" class="card mb-3 collapse no-imprimir" id="editarReclamo">{{ csrf() }}

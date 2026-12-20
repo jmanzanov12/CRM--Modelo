@@ -673,9 +673,26 @@ def test_reclamos_aviso_y_lo_establecido(app):
     r = c.get("/reclamos/exportar")
     wb = load_workbook(BytesIO(r.data))
     assert {"Resumen", "Reclamos", "Acuerdos del reclamo", "Cuotas", "Novedades", "Recordatorios"} <= set(wb.sheetnames)
-    # Cerrado: vuelve la gestión normal y el acuerdo normal se permite
-    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "regla": "precaucion", "estado": "cerrado",
-                                    "instrucciones": "Reclamo atendido"})
+    # Atendido: exige el comentario de la causa; no se recomienda gestionar (sin avisos automáticos, sin bloqueo)
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "atendido_sin_resolucion",
+                                    "instrucciones": "No gestionar"})
+    with app.app_context():
+        assert db.session.get(Reclamo, rid).estado_efectivo == "con_acuerdo"
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "atendido_sin_resolucion",
+                                    "instrucciones": "No gestionar", "comentario_cierre": "Se entregó la explicación"})
+    with app.app_context():
+        r_ = db.session.get(Reclamo, rid)
+        op = db.session.get(Operacion, op_id)
+        assert r_.regla_efectiva == "no_recomendado" and frena_automaticos(op) and not bloqueo_demanda(op)
+    assert "Se entregó la explicación" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    # Improcedente: la cobranza sigue normal y queda en el historial
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "improcedente",
+                                    "instrucciones": "Reclamo atendido", "comentario_cierre": "Firma verificada"})
+    with app.app_context():
+        op = db.session.get(Operacion, op_id)
+        assert not frena_automaticos(op) and db.session.get(Reclamo, rid).cerrado
+    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Resultado del reclamo: Improcedente" in texto and "aviso-reclamo-" not in texto
     login(c, resp)
     c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
                                    "plan_fecha": [(h + timedelta(days=5)).isoformat()], "plan_valor": ["800"],
@@ -2118,3 +2135,32 @@ def test_el_historial_nunca_se_borra(app):
             db.session.commit()
         db.session.rollback()
         assert Gestion.query.count() == 1 and Auditoria.query.count() >= 0
+
+
+def test_reclamo_con_acuerdo_cumplido_vuelve_a_cobranza_normal(app):
+    from crm.models import AcuerdoReclamo, Reclamo
+    from crm.reclamos import frena_automaticos
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1000, 40)])
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+    c.post(f"/socio/{socio_id}/reclamo", data={"causa": "Cobro indebido o doble cobro", "regla": "precaucion",
+                                               "instrucciones": "Revisar antes de cobrar"})
+    with app.app_context():
+        rid = Reclamo.query.one().id
+    c.post(f"/reclamo/{rid}/acuerdo", data={"tipo": "condiciones_originales", "descripcion": "Retorna a la tabla original",
+                                            "monto_acordado": "100", "modo_cuotas": "iguales", "numero_cuotas": "1",
+                                            "fecha_primera_cuota": hoy().isoformat()})
+    with app.app_context():
+        r = db.session.get(Reclamo, rid)
+        assert r.estado_efectivo == "con_acuerdo" and r.regla_efectiva == "segun_establecido"
+        assert frena_automaticos(db.session.get(Operacion, op_id))
+        a = AcuerdoReclamo.query.one()
+        aid, cid = a.id, a.cuotas[0].id
+    c.post(f"/reclamo/acuerdo/{aid}/pago", data={"cuota_id": cid})
+    with app.app_context():
+        assert not db.session.get(Reclamo, rid).activo
+        assert not frena_automaticos(db.session.get(Operacion, op_id))

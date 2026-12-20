@@ -69,6 +69,7 @@
           {% if item.tipo == 'gestion' %}<div class="d-flex justify-content-between"><strong>{{ 'Avance procesal' if x.categoria == 'judicial' else x.tipo }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>
             <div>{{ x.resultado or x.estado_procesal or '' }}</div>{% if x.observacion %}<div class="text-muted">{{ x.observacion|truncate(140) }}</div>{% endif %}
             <div class="text-muted">{{ x.usuario.nombre if x.usuario else '' }}</div>
+          {% elif item.tipo == 'reclamo' %}<div class="d-flex justify-content-between"><strong style="color:#6f42c1">{{ item.texto }}</strong><span class="text-muted">{{ item.fecha|fecha }}</span></div>
           {% else %}<div class="d-flex justify-content-between"><strong class="text-success">Pago {{ x.monto|dinero }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>{% endif %}
         </li>{% else %}<li class="list-group-item text-muted">Sin gestiones.</li>{% endfor %}
       </ul></div>

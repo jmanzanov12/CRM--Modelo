@@ -30,8 +30,8 @@
 
 {% macro badge_reclamo(r, acuerdo=False) %}
 {% set estilos = {'suspendida': 'background:#b00020;color:#fff', 'segun_establecido': 'background:#6f42c1;color:#fff', 'precaucion': 'background:#ffc107;color:#000'} %}
-<span class="badge" style="{{ estilos.get(r.regla_efectiva) if not r.cerrado else 'background:#e9ecef;color:#495057' }}" title="{{ r.causa_nombre }} · {{ r.estado_nombre }}{% if r.instrucciones %}. Lo establecido: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
-  {% if acuerdo %}Derivado de reclamo ({{ r.causa_nombre|truncate(30) }}){% else %}Reclamo: {{ r.causa_nombre|truncate(30) }} · {{ r.regla_corta if not r.cerrado else 'cerrado' }}{% endif %}</span>
+<span class="badge" style="{{ estilos.get(r.regla_efectiva, 'background:#c25e00;color:#fff') if r.activo else 'background:#e9ecef;color:#495057;border:1px solid #ced4da' }}" title="{{ r.causa_nombre }} · {{ r.estado_nombre }}{% if r.instrucciones %}. Lo establecido: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
+  {% if acuerdo %}Derivado de reclamo ({{ r.causa_nombre|truncate(30) }}){% else %}Reclamo: {{ r.causa_nombre|truncate(30) }} · {{ r.regla_corta if r.activo else r.estado_nombre|lower }}{% endif %}</span>
 {% endmacro %}
 
 {# Recordatorio de lo establecido antes de guardar (gestión, acuerdo o demanda). rs = reclamos abiertos #}
