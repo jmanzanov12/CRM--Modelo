@@ -62,7 +62,7 @@ CASILLAS = {"notif_simulacion"}
 
 POR_DEFECTO = {
     "notif_preventiva_activa": "0",
-    "notif_preventiva_dias": "5,1",
+    "notif_preventiva_dias": "5,3,1",
     "notif_preventiva_canales": "correo",
     "notif_preventiva_asunto": "Recordatorio: su cuota vence el {{fecha_proximo_pago}}",
     "notif_preventiva_texto": (

@@ -24,7 +24,7 @@
     <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="notif_{{ tipo }}_activa" value="1" id="act{{ tipo }}" {{ 'checked' if c['notif_' ~ tipo ~ '_activa'] == '1' }}><label class="form-check-label" for="act{{ tipo }}">Automático</label></div></div>
     <div class="card-body">
       {% if tipo == 'preventiva' %}
-      <div class="mb-2"><label class="form-label small mb-1">Días antes de la fecha de pago</label><input name="notif_preventiva_dias" class="form-control" value="{{ c.notif_preventiva_dias }}"><div class="form-text">Ej.: 5,1 avisa 5 días antes y 1 día antes. Solo a créditos al día.</div></div>
+      <div class="mb-2"><label class="form-label small mb-1">Días antes de la fecha de pago</label><input name="notif_preventiva_dias" class="form-control" value="{{ c.notif_preventiva_dias }}"><div class="form-text">Ej.: 5,3,1 avisa 5, 3 y 1 día antes. Solo a créditos al día.</div></div>
       {% else %}
       <div class="row g-2 mb-2"><div class="col-4"><label class="form-label small mb-1">Mora desde (días)</label><input name="notif_temprana_desde" type="number" class="form-control" value="{{ c.notif_temprana_desde }}"></div>
         <div class="col-4"><label class="form-label small mb-1">hasta</label><input name="notif_temprana_hasta" type="number" class="form-control" value="{{ c.notif_temprana_hasta }}"></div>
