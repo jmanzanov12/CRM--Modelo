@@ -515,11 +515,18 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         raise CargaError("Ninguna fila es válida; no se aplicó ningún cambio. Revise el formato del archivo.")
 
     # Retiros: activas de este tipo que no vinieron en el archivo.
+    # El corte diario del core no trae la cartera castigada (viene en otro reporte): un archivo sin castigadas
+    # no retira las castigadas, y un reporte que solo trae castigadas no retira la cartera normal.
+    trae_castigadas = any(o.estado_cartera == "castigada" for o in operaciones.values() if o.numero in vistos)
+    trae_normales = any(o.estado_cartera != "castigada" for o in operaciones.values() if o.numero in vistos)
     if retirar:
         for op in list(operaciones.values()):
             if op.estado == "activa" and op.tipo_cartera == tipo_cartera and op.numero not in vistos:
                 if op.origen == "manual" and op.ultima_carga_id is None:
                     continue  # registrado a mano y aún no llega del core: no se retira
+                if (op.estado_cartera == "castigada" and not trae_castigadas) or \
+                        (op.estado_cartera != "castigada" and not trae_normales):
+                    continue
                 if solo_usuario is not None and op.asignado_a_id != solo_usuario.id:
                     if op.corresponsable_id == solo_usuario.id:
                         op.corresponsable_id = None  # ya no viene en su cartera: deja de ser corresponsable

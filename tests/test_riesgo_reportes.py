@@ -212,3 +212,21 @@ def test_tablero_por_estado_de_cartera_con_juicio_paralelo(app):
     assert est["vencida"]["con_juicio"] == 1 and est["castigada"]["con_juicio"] == 1 and est["resolucion"]["con_juicio"] == 0
     wb = load_workbook(BytesIO(c.get("/tablero/exportar").data))
     assert "Estado de la cartera" in wb.sheetnames and "Movimiento entre estados" in wb.sheetnames
+
+
+def test_reporte_de_castigados_y_corte_diario_no_se_retiran_entre_si(app):
+    from crm.importer import procesar_carga
+    from crm.models import User
+    with app.app_context():
+        admin = User.query.filter_by(usuario="admin").one()
+        normal = [{"cedula": "0401234567", "nombre": "A", "numero_operacion": "N1", "saldo_total": 100, "dias_mora": 0,
+                   "estado_cartera": "VIGENTE"}]
+        castigo = [{"cedula": "0402222222", "nombre": "B", "numero_operacion": "C1", "saldo_total": 900, "dias_mora": 800,
+                    "estado_cartera": "CASTIGADA"}]
+        procesar_carga(normal, "extrajudicial", admin)
+        procesar_carga(castigo, "extrajudicial", admin)   # reporte de castigados: no retira N1
+        procesar_carga(normal, "extrajudicial", admin)    # corte diario: no retira C1
+        estados = {o.numero: (o.estado, o.estado_cartera) for o in Operacion.query.all()}
+        assert estados["N1"][0] == "activa" and estados["C1"] == ("activa", "castigada")
+        procesar_carga(normal + castigo[:0] + [dict(castigo[0], numero_operacion="C2")], "extrajudicial", admin)
+        assert Operacion.query.filter_by(numero="C1").one().estado == "retirada"  # el nuevo reporte ya no la trae
