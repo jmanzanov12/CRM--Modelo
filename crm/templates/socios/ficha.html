@@ -80,7 +80,7 @@
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
       {% if current_user.rol in ('admin', 'lider') %}<div class="btn-group"><a class="btn btn-outline-dark" href="{{ url_for('normativa.informe', socio_id=socio.id) }}" title="Informe de gestiones histórico y actual, enmarcado en la norma, para responder a la SEPS"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</a>
         <a class="btn btn-outline-dark" href="{{ url_for('normativa.informe', socio_id=socio.id, formato='xlsx') }}" title="Anexo en Excel"><i class="bi bi-file-earmark-excel"></i></a></div>{% endif %}
-      <a class="btn btn-outline-success" href="{{ url_for('tablero.exportar_socio', socio_id=socio.id) }}" title="Descargar todo el histórico del socio en Excel"><i class="bi bi-file-earmark-excel"></i> Histórico</a>
+      <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalExportarFicha" title="Exportar la ficha a Excel o PDF eligiendo qué información sale"><i class="bi bi-download"></i> Exportar ficha</button>
       <button class="btn btn-outline-secondary" onclick="window.print()" title="Imprimir ficha"><i class="bi bi-printer"></i></button>
     </div>
   </div>
@@ -757,6 +757,8 @@
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Registrar alivio</button></div>
   </form></div></div></div>
+
+{% include "socios/_exportar_ficha.html" %}
 
 <div class="modal fade" id="modalDocumento" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" action="{{ url_for('main.nuevo_documento') }}" enctype="multipart/form-data">{{ csrf() }}
