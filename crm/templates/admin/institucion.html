@@ -24,6 +24,7 @@
   {% for clave, etiqueta, ayuda in campos %}
   {% if clave == 'gerente_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Gerente general</div></div>{% endif %}
   {% if clave == 'procurador_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Procurador judicial</div></div>{% endif %}
+  {% if clave == 'procurador2_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Demandas</div><div class="form-text">Segundo procurador (si firman dos) y datos que se repiten en todas las demandas generadas.</div></div>{% endif %}
   <div class="{{ 'col-12' if clave.endswith('_datos') or clave in ('institucion', 'institucion_domicilio') else ('col-md-2' if clave.endswith('_titulo') else 'col-md-5') }}">
     <label class="form-label">{{ etiqueta }} <code class="small text-muted">{{ '{{' ~ clave ~ '}}' }}</code></label>
     <input name="{{ clave }}" class="form-control" value="{{ valores.get(clave) or '' }}" placeholder="{{ ayuda }}"></div>

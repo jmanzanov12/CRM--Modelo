@@ -89,6 +89,11 @@ def inicio():
                 "acuerdos": Acuerdo.query.join(Operacion, Acuerdo.operacion_id == Operacion.id)
                 .filter(Acuerdo.estado == "vigente", Operacion.asignado_a_id == u.id).count(),
             })
+    from .demandas import ESTADOS_DEMANDABLES, puede_demandar
+
+    if puede_demandar(current_user):
+        resumen["sin_juicio"] = activas.filter(or_(Operacion.numero_juicio.is_(None), Operacion.numero_juicio == ""),
+                                               or_(Operacion.estado_cartera.in_(ESTADOS_DEMANDABLES), Operacion.dias_mora > 180)).count()
     contar_alertas(current_user)
     return render_template("inicio.html", resumen=resumen, productividad=productividad,
                            alertas=g._alertas[:8])
@@ -231,8 +236,16 @@ def _contexto_ficha(socio_id):
         TIPOS_PLAZO=TIPOS_PLAZO, ESTADOS_PLAZO=ESTADOS_PLAZO, ESCRITOS_SUGERIDOS=ESCRITOS_SUGERIDOS,
         AUDIENCIAS_SUGERIDAS=AUDIENCIAS_SUGERIDAS, en_lista=request.args.get("lista") == "1", ahora_dt=ahora(),
         arbol=arbol_gestion(), RAMAS_GESTION=RAMAS_GESTION,
+        demandables=_demandables(operaciones),
         cambios_juicio=CambioJuicio.query.filter(CambioJuicio.operacion_id.in_(ids or [0])).order_by(CambioJuicio.fecha.desc()).all(),
     )
+
+
+def _demandables(operaciones):
+    """Operaciones vencidas o castigadas: para ellas se habilita «Generar demanda» (abogados, empresas, admin y líder)."""
+    from .demandas import demandables_de, puede_demandar
+
+    return demandables_de(operaciones) if puede_demandar(current_user) else []
 
 
 def _operacion_permitida(op_id):

@@ -99,6 +99,9 @@ def create_app(config_class=Config):
     from .exportar_ficha import bp as ficha_exportar_bp
 
     app.register_blueprint(ficha_exportar_bp)
+    from .demandas import bp as demandas_bp
+
+    app.register_blueprint(demandas_bp)
 
     # Filtros para las plantillas HTML
     app.jinja_env.filters["dinero"] = dinero

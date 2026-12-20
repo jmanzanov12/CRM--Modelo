@@ -32,6 +32,7 @@
     <li><a class="nav-link {% if ep == 'main.cartera' %}active{% endif %}" href="{{ url_for('main.cartera') }}"><i class="bi bi-folder2-open"></i> {% if current_user.ve_todo %}Cartera{% else %}Mi cartera{% endif %}</a></li>
     <li><a class="nav-link {% if ep == 'main.gestiones' %}active{% endif %}" href="{{ url_for('main.gestiones') }}"><i class="bi bi-telephone"></i> Gestiones</a></li>
     <li><a class="nav-link {% if ep == 'main.nuevo_socio' %}active{% endif %}" href="{{ url_for('main.nuevo_socio') }}"><i class="bi bi-person-plus"></i> Registrar socio</a></li>
+    {% if current_user.rol in ('admin', 'lider', 'abogado', 'empresa') %}<li><a class="nav-link {% if ep.startswith('demandas.') %}active{% endif %}" href="{{ url_for('demandas.inicio') }}"><i class="bi bi-hammer"></i> Demandas</a></li>{% endif %}
     <li><a class="nav-link {% if ep == 'lideres.plazos' %}active{% endif %}" href="{{ url_for('lideres.plazos') }}"><i class="bi bi-calendar-event"></i> Escritos y audiencias</a></li>
     <li><a class="nav-link {% if ep == 'lideres.abandono' %}active{% endif %}" href="{{ url_for('lideres.abandono') }}"><i class="bi bi-hourglass-split"></i> Riesgo de abandono</a></li>
     <li><a class="nav-link {% if ep == 'lideres.gastos' %}active{% endif %}" href="{{ url_for('lideres.gastos') }}"><i class="bi bi-receipt"></i> Gastos judiciales</a></li>

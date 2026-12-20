@@ -83,6 +83,18 @@ CAMPOS_INSTITUCION = [
     ("procurador_matricula", "Matrícula profesional del procurador", ""),
     ("procurador_datos", "Otros datos del procurador (edad, estado civil, domicilio)", "de … años de edad, de estado civil …, domiciliado en …"),
     ("procurador_email", "Correo del procurador", ""),
+    # Demandas: segundo procurador (opcional) y datos que se repiten en todas las demandas
+    ("procurador2_titulo", "Título del segundo procurador (opcional)", "Ab."),
+    ("procurador2_nombre", "Nombre del segundo procurador judicial (opcional)", ""),
+    ("procurador2_cedula", "Cédula del segundo procurador", ""),
+    ("procurador2_matricula", "Matrícula profesional del segundo procurador", ""),
+    ("procurador2_datos", "Otros datos del segundo procurador (edad, estado civil, domicilio)", "de … años de edad, de estado civil …, domiciliada en …"),
+    ("procurador2_email", "Correo del segundo procurador", ""),
+    ("demanda_unidad_judicial", "Unidad judicial por defecto para las demandas", "Unidad Judicial Civil con sede en …"),
+    ("demanda_correos_notificacion", "Correos para notificaciones en las demandas", "legal@…; abogado@…"),
+    ("demanda_literal_citacion", "Literal del pagaré donde el deudor fija su correo para citaciones", "H"),
+    ("demanda_literal_vencimiento", "Literal del pagaré que permite declarar el plazo vencido", "E"),
+    ("sbu_vigente", "Salario básico unificado vigente (para el tope del procedimiento monitorio)", "482"),
 ]
 CAMPOS.append(("Institución (se configura una vez)", [(c, d) for c, d, _ in CAMPOS_INSTITUCION]))
 CAMPOS[-2][1].extend([("acuerdo_fecha_formal", "Fecha del acuerdo formal (a los 20 días del mes de octubre del año dos mil veintiséis)"),

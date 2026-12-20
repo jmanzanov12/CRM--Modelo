@@ -70,6 +70,7 @@
       <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
       {% if activas %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Registrar alivio / diferimiento</button>{% endif %}
+      {% if demandables %}<a class="btn btn-danger" href="{{ url_for('demandas.generar', op_id=demandables[0].id) if demandables|length == 1 else url_for('demandas.inicio', cedula=socio.cedula) }}" title="La operación está vencida o castigada"><i class="bi bi-hammer"></i> Generar demanda</a>{% endif %}
       <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
       <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
       {% set op_wa = (operaciones|selectattr('estado', 'equalto', 'activa')|list or [none])[0] %}
@@ -186,7 +187,8 @@
               <div class="text-muted">{% if op.tipo_proceso %}{{ TIPOS_PROCESO.get(op.tipo_proceso, op.tipo_proceso).split(' (')[0] }} · {% endif %}{{ op.numero_juicio or '' }} {{ op.juzgado or '' }}</div>{% else %}<span class="text-muted">—</span>{% endif %}
               {% if op.estado == 'activa' %}<button type="button" class="btn btn-link btn-sm p-0 no-imprimir btn-juicio" data-bs-toggle="modal" data-bs-target="#modalJuicio"
                 data-op="{{ op.id }}" data-numero="{{ op.numero }}" data-juicio="{{ op.numero_juicio or '' }}" data-proceso="{{ op.tipo_proceso or '' }}" data-juzgado="{{ op.juzgado or '' }}">
-                <i class="bi bi-{{ 'lock' if op.numero_juicio or op.tipo_proceso else 'pencil' }}"></i> {{ 'Datos del juicio' if op.numero_juicio or op.tipo_proceso else 'Registrar N° de juicio' }}</button>{% endif %}</td>
+                <i class="bi bi-{{ 'lock' if op.numero_juicio or op.tipo_proceso else 'pencil' }}"></i> {{ 'Datos del juicio' if op.numero_juicio or op.tipo_proceso else 'Registrar N° de juicio' }}</button>{% endif %}
+              {% if op in demandables %}<div><a class="btn btn-link btn-sm p-0 no-imprimir text-danger" href="{{ url_for('demandas.generar', op_id=op.id) }}"><i class="bi bi-hammer"></i> Generar demanda</a></div>{% endif %}</td>
             <td class="small">{{ op.asignado_a.nombre if op.asignado_a else 'Sin asignar' }}
               {% if op.asignado_a %}<div class="text-muted">{{ op.asignado_a.rol_nombre }} · desde {{ op.fecha_asignacion|fecha }}</div>{% endif %}
               {% if op.corresponsable %}<div class="mt-1"><span class="badge text-bg-warning" title="Doble asignación autorizada por la administración"><i class="bi bi-people"></i> Corresponsable: {{ op.corresponsable.nombre }}</span>

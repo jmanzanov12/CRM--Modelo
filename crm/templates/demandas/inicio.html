@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block titulo %}Demandas{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h4 mb-0"><i class="bi bi-hammer"></i> Demandas</h1>
+    <div class="text-muted small">Solo para operaciones <strong>vencidas</strong> o <strong>castigadas</strong>. El sistema sugiere el procedimiento y arma la demanda en Word.</div></div>
+  {% if demandas %}<a class="btn btn-outline-success" href="{{ url_for('demandas.exportar_excel') }}"><i class="bi bi-file-earmark-excel"></i> Exportar demandas generadas</a>{% endif %}
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta"><i class="bi bi-exclamation-octagon"></i> Vencidos y castigados sin N° de juicio</div><div class="valor">{{ sin_juicio }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta"><i class="bi bi-cash-stack"></i> Su saldo</div><div class="valor">{{ saldo_sin_juicio|dinero }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Vencidos / castigados</div><div class="valor">{{ por_estado.vencida }} / {{ por_estado.castigada }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta"><i class="bi bi-file-earmark-word"></i> Demandas generadas</div><div class="valor">{{ demandas|length }}</div></div></div></div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header fw-semibold"><i class="bi bi-person"></i> Demanda por socio</div><div class="card-body">
+      <form class="input-group mb-3"><input name="cedula" class="form-control" placeholder="Cédula, nombre u operación" value="{{ texto }}" autofocus>
+        <button class="btn btn-primary"><i class="bi bi-search"></i> Buscar</button></form>
+      {% if resultados %}
+      <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+        <thead><tr><th>Socio</th><th>Operación</th><th>Estado</th><th class="text-end">Saldo</th><th></th></tr></thead>
+        <tbody>{% for op in resultados %}{% set e = estado_de(op) %}<tr>
+          <td><a href="{{ url_for('main.ficha', socio_id=op.socio_id) }}">{{ op.socio.nombre }}</a><div class="small text-muted">{{ op.socio.cedula }}</div></td>
+          <td>{{ op.numero }}<div class="small text-muted">{{ op.producto or '' }}</div></td>
+          <td><span class="badge {{ 'text-bg-danger' if es_demandable(op) else 'text-bg-light border' }}">{{ NOMBRES_ESTADO.get(e, e) }}</span>
+            {% if op.numero_juicio %}<div class="small text-muted">Juicio {{ op.numero_juicio }}</div>{% endif %}</td>
+          <td class="text-end">{{ op.saldo_total|dinero }}<div class="small text-muted">{{ op.dias_mora or 0 }} días</div></td>
+          <td class="text-end">{% if es_demandable(op) %}<a class="btn btn-sm btn-danger" href="{{ url_for('demandas.generar', op_id=op.id) }}"><i class="bi bi-hammer"></i> Generar demanda</a>
+            {% else %}<span class="small text-muted">Aún no está vencida ni castigada</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% else %}<div class="text-muted small">Escriba la cédula del socio. También puede generar la demanda desde la ficha del socio con el botón <span class="badge text-bg-danger"><i class="bi bi-hammer"></i> Generar demanda</span>.</div>{% endif %}
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100 border-dashed"><div class="card-header fw-semibold text-muted"><i class="bi bi-collection"></i> Demandas masivas <span class="badge text-bg-secondary ms-1">en análisis</span></div><div class="card-body small text-muted">
+      Generar de una vez las demandas de los vencidos y castigados sin número de juicio de la cartera asignada, sin medida cautelar y con un solo demandado. Se habilitará cuando se definan los datos que hoy no trae la carga (si hay pagaré y por qué producto).
+    </div></div>
+  </div>
+</div>
+<div class="card"><div class="card-header fw-semibold"><i class="bi bi-clock-history"></i> Demandas generadas</div>
+  <div class="table-responsive"><table class="table table-sm table-hover tabla-compacta mb-0">
+    <thead><tr><th>Fecha</th><th>Socio</th><th>Operación</th><th>Procedimiento</th><th>Con</th><th>Medida</th><th class="text-end">Cuantía</th><th>Por completar</th><th>Situación</th><th>Generada por</th><th></th></tr></thead>
+    <tbody>{% for x in demandas %}<tr>
+      <td class="small">{{ x.fecha|fecha }}</td>
+      <td><a href="{{ url_for('main.ficha', socio_id=x.socio_id) }}">{{ x.socio.nombre }}</a><div class="small text-muted">{{ x.socio.cedula }}</div></td>
+      <td class="small">{{ x.operacion.numero }}</td><td class="small">{{ x.procedimiento_nombre }}</td>
+      <td class="small">{{ x.garantia_nombre }}</td><td class="small">{{ x.medida_nombre }}</td>
+      <td class="text-end small">{{ x.cuantia|dinero }}</td>
+      <td class="small">{% if x.campos_pendientes %}<span class="badge text-bg-warning">{{ x.campos_pendientes }} dato{{ 's' if x.campos_pendientes != 1 }}</span>{% else %}—{% endif %}</td>
+      <td class="small">{% if x.operacion.numero_juicio %}Presentada · {{ x.operacion.numero_juicio }}{% else %}Por presentar{% endif %}</td>
+      <td class="small">{{ x.usuario.nombre }}</td>
+      <td>{% if x.documento_id %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.ver_documento', doc_id=x.documento_id) }}" title="Descargar Word"><i class="bi bi-download"></i></a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="11" class="text-center text-muted py-3">Aún no se han generado demandas.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+{% endblock %}

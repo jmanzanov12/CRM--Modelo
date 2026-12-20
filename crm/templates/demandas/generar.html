@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Generar demanda · {{ socio.nombre }}{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h4 mb-0"><i class="bi bi-hammer"></i> Generar demanda</h1>
+    <div class="text-muted"><a href="{{ url_for('main.ficha', socio_id=socio.id) }}">{{ socio.nombre }}</a> · C.C. {{ socio.cedula }} · Operación <strong>{{ op.numero }}</strong>
+      · <span class="badge text-bg-danger">{{ estado }}</span> · Saldo {{ op.saldo_total|dinero }} · {{ op.dias_mora or 0 }} días de mora</div></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('main.ficha', socio_id=socio.id) }}"><i class="bi bi-arrow-left"></i> Volver a la ficha</a>
+</div>
+{% if op.numero_juicio %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> Esta operación ya tiene el juicio N° <strong>{{ op.numero_juicio }}</strong>. Genere otra demanda solo si corresponde.</div>{% endif %}
+{% if anteriores %}<div class="alert alert-info small"><i class="bi bi-info-circle"></i> Ya se generó {{ anteriores|length }} demanda{{ 's' if anteriores|length != 1 }} para esta operación (la última el {{ anteriores[0].fecha|fecha }} por {{ anteriores[0].usuario.nombre }}, {{ anteriores[0].procedimiento_nombre|lower }}).</div>{% endif %}
+
+<form method="post" id="formDemanda">{{ csrf() }}
+<div class="row g-3">
+<div class="col-lg-7">
+  {# ---------- Paso 1 ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><span class="badge text-bg-primary me-1">1</span> Procedimiento (COGEP)</div><div class="card-body">
+    <div class="row g-2 mb-2">
+      <div class="col-sm-4"><label class="form-label small mb-1">¿Hay pagaré?</label>
+        <select name="tiene_pagare" id="tienePagare" class="form-select">
+          <option value="si" {{ 'selected' if form.get('tiene_pagare', 'si') == 'si' }}>Sí, hay pagaré</option>
+          <option value="no" {{ 'selected' if form.get('tiene_pagare') == 'no' }}>No hay pagaré</option></select></div>
+      <div class="col-sm-4"><label class="form-label small mb-1">Vencimiento del plazo original</label>
+        <input type="date" name="fecha_vencimiento" id="fechaVenc" class="form-control" value="{{ form.get('fecha_vencimiento') or (inicial.fecha_vencimiento.isoformat() if inicial.fecha_vencimiento else '') }}"></div>
+      <div class="col-sm-4"><label class="form-label small mb-1">Cuantía</label>
+        <input name="cuantia" id="cuantia" class="form-control" inputmode="decimal" value="{{ form.get('cuantia') or inicial.cuantia }}"></div>
+    </div>
+    <div class="alert alert-light border small py-2 mb-2" id="sugerencia"><i class="bi bi-lightbulb text-warning"></i> <strong>Sugerido: <span id="sugProc">{{ PROCEDIMIENTOS[sugerido].split(' (')[0] }}</span></strong>. <span id="sugMotivo">{{ motivo }}</span></div>
+    {% for clave, nombre in PROCEDIMIENTOS.items() %}
+    <div class="form-check form-check-inline me-4">
+      <input class="form-check-input" type="radio" name="procedimiento" id="proc_{{ clave }}" value="{{ clave }}" required {{ 'checked' if (form.get('procedimiento') or sugerido) == clave }}>
+      <label class="form-check-label" for="proc_{{ clave }}">{{ nombre }}</label></div>
+    {% endfor %}
+    <div class="form-text">Regla: con pagaré y dentro de {{ anios }} años desde el vencimiento del plazo original → ejecutivo (Código de Comercio, arts. 179 y 189). Pasados los {{ anios }} años → ordinario. Sin pagaré: monitorio si la cuantía no supera {{ tope|dinero }} (50 SBU); si la supera, ordinario. Usted puede elegir otro.</div>
+  </div></div>
+
+  {# ---------- Paso 2 ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><span class="badge text-bg-primary me-1">2</span> Demanda con… (garantía)</div><div class="card-body">
+    <select name="garantia" id="garantia" class="form-select mb-2">
+      {% for clave, nombre in GARANTIAS.items() %}<option value="{{ clave }}" {{ 'selected' if form.get('garantia', 'ninguna') == clave }}>{{ nombre }}</option>{% endfor %}
+    </select>
+    <div id="bloqueGarantes" hidden>
+      {% if garantes %}<div class="small text-muted mb-1">Marque los garantes a demandar. Puede completar su correo o dirección de citación.</div>
+      <table class="table table-sm tabla-compacta"><tbody>
+        {% for g in garantes %}<tr>
+          <td><input class="form-check-input" type="checkbox" name="garante_sel" value="{{ g.id }}" checked></td>
+          <td><strong>{{ g.nombre }}</strong><div class="small text-muted">{{ 'Codeudor' if g.calidad == 'codeudor' else 'Garante' }} · C.C. {{ g.cedula or 'sin cédula' }} · {{ g.origen }}</div></td>
+          <td><input name="garante_email_{{ g.id }}" class="form-control form-control-sm" placeholder="Correo de citación" value="{{ g.email }}"></td>
+          <td><input name="garante_dir_{{ g.id }}" class="form-control form-control-sm" placeholder="Dirección de citación" value="{{ g.direccion }}"></td></tr>{% endfor %}
+      </tbody></table>
+      {% else %}<div class="alert alert-warning small py-2"><i class="bi bi-exclamation-triangle"></i> La carga no trae garantes para esta operación. Agréguelos aquí: quedan guardados en la operación.</div>{% endif %}
+      <div id="nuevosGarantes"></div>
+      <button type="button" class="btn btn-sm btn-outline-primary" id="btnAgregarGarante"><i class="bi bi-person-plus"></i> Agregar garante</button>
+      <template id="filaGarante"><div class="row g-2 mb-2 border rounded p-2 mx-0 bg-light">
+        <div class="col-md-5"><input name="nuevo_nombre" class="form-control form-control-sm" placeholder="Apellidos y nombres"></div>
+        <div class="col-md-3"><input name="nuevo_cedula" class="form-control form-control-sm" placeholder="Cédula"></div>
+        <div class="col-md-4"><select name="nuevo_calidad" class="form-select form-select-sm"><option value="garante">Garante</option><option value="codeudor">Codeudor</option></select></div>
+        <div class="col-md-5"><input name="nuevo_email" class="form-control form-control-sm" placeholder="Correo de citación (si lo fijó en el pagaré)"></div>
+        <div class="col-md-7"><input name="nuevo_direccion" class="form-control form-control-sm" placeholder="Dirección domiciliaria (si no hay correo)"></div>
+      </div></template>
+    </div>
+    <div id="bloqueHipoteca" hidden>
+      <div class="small text-muted mb-1">Datos de la hipoteca (opcionales: si los deja vacíos, la demanda deja el espacio resaltado para completarlo).</div>
+      <textarea name="hipoteca_bien" class="form-control mb-2" rows="2" placeholder="Inmueble: ubicación, linderos, clave catastral">{{ form.get('hipoteca_bien', '') }}</textarea>
+      <div class="row g-2"><div class="col-md-7"><input name="hipoteca_escritura" class="form-control" placeholder="Escritura: notaría y fecha" value="{{ form.get('hipoteca_escritura', '') }}"></div>
+        <div class="col-md-5"><input name="hipoteca_registro" class="form-control" placeholder="Registro de la Propiedad del cantón…" value="{{ form.get('hipoteca_registro', '') }}"></div></div>
+    </div>
+  </div></div>
+
+  {# ---------- Paso 3 ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><span class="badge text-bg-primary me-1">3</span> Medida cautelar</div><div class="card-body">
+    <select name="medida" id="medida" class="form-select mb-2">
+      {% for clave, nombre in MEDIDAS.items() %}<option value="{{ clave }}" {{ 'selected' if form.get('medida', 'ninguna') == clave }}>{{ nombre }}</option>{% endfor %}
+    </select>
+    <div class="form-text mb-2" id="notaHipoteca" hidden>Con hipoteca la demanda pide el embargo del bien hipotecado; no se suma otra medida.</div>
+    <div id="bloqueMedida" hidden>
+      <div class="small text-muted mb-1">Datos del bien (opcionales: si los deja vacíos, la demanda deja el espacio resaltado para que el abogado lo complete).</div>
+      <textarea name="medida_detalle" id="medidaDetalle" class="form-control mb-2" rows="2">{{ form.get('medida_detalle', '') }}</textarea>
+      <input name="medida_oficio" id="medidaOficio" class="form-control" value="{{ form.get('medida_oficio', '') }}">
+    </div>
+  </div></div>
+</div>
+
+<div class="col-lg-5">
+  {# ---------- Paso 4 ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><span class="badge text-bg-primary me-1">4</span> Datos para la demanda</div><div class="card-body">
+    <div class="small text-muted mb-2">Vienen del sistema y los puede cambiar. Lo que quede vacío sale <mark>resaltado en amarillo</mark> en el Word para completarlo.</div>
+    {% macro campo(nombre, etiqueta, valor, tipo='text', ayuda='') %}
+    <div class="mb-2"><label class="form-label small mb-0">{{ etiqueta }}</label>
+      <input type="{{ tipo }}" name="{{ nombre }}" class="form-control form-control-sm" value="{{ valor if valor is not none else '' }}" placeholder="{{ ayuda }}"></div>
+    {% endmacro %}
+    {{ campo('unidad_judicial', 'Unidad judicial', form.get('unidad_judicial') or inicial.unidad_judicial, ayuda='Unidad Judicial Civil con sede en …') }}
+    <div class="mb-2"><label class="form-label small mb-0">Citación al deudor</label>
+      <select name="citacion" class="form-select form-select-sm">
+        <option value="electronica" {{ 'selected' if form.get('citacion', 'electronica') == 'electronica' }}>Correo electrónico fijado en el pagaré (Art. 55.1 COGEP)</option>
+        <option value="domicilio" {{ 'selected' if form.get('citacion') == 'domicilio' }}>En su domicilio</option></select></div>
+    {{ campo('email_citacion', 'Correo de citación del deudor', form.get('email_citacion') or inicial.email_citacion) }}
+    {{ campo('direccion_citacion', 'Dirección domiciliaria del deudor', form.get('direccion_citacion') or inicial.direccion_citacion) }}
+    <div class="row g-2">
+      <div class="col-6">{{ campo('monto', 'Monto concedido', form.get('monto') or inicial.monto) }}</div>
+      <div class="col-6">{{ campo('fecha_desembolso', 'Fecha de desembolso', form.get('fecha_desembolso') or (inicial.fecha_desembolso.isoformat() if inicial.fecha_desembolso else ''), 'date') }}</div>
+      <div class="col-6">{{ campo('cuenta', 'Cuenta de ahorros', form.get('cuenta')) }}</div>
+      <div class="col-6">{{ campo('tasa', 'Tasa de interés efectiva', form.get('tasa'), ayuda='24,63%') }}</div>
+      <div class="col-6">{{ campo('plazo_cuotas', 'Número de cuotas', form.get('plazo_cuotas'), ayuda='28 (VEINTIOCHO)') }}</div>
+      <div class="col-6">{{ campo('cuotas_pagadas', 'Cuotas pagadas', form.get('cuotas_pagadas'), ayuda='7 (siete)') }}</div>
+      <div class="col-6">{{ campo('primera_cuota', 'Primera cuota', form.get('primera_cuota'), 'date') }}</div>
+      <div class="col-6">{{ campo('ultima_cuota', 'Última cuota', form.get('ultima_cuota') or (inicial.ultima_cuota.isoformat() if inicial.ultima_cuota else ''), 'date') }}</div>
+      <div class="col-6">{{ campo('dividendo_mora', 'Dividendo desde el que está en mora', form.get('dividendo_mora'), ayuda='OCTAVO (8)') }}</div>
+      <div class="col-6">{{ campo('fecha_mora', 'Fecha de ese dividendo', form.get('fecha_mora') or (inicial.fecha_mora.isoformat() if inicial.fecha_mora else ''), 'date') }}</div>
+      <div class="col-12">{{ campo('capital', 'Saldo de capital vencido', form.get('capital') or inicial.capital) }}</div>
+    </div>
+    <div class="form-text">Procuradores, gerente, institución y correos para notificaciones salen de <em>Datos de la institución</em>.</div>
+  </div></div>
+  <button class="btn btn-danger btn-lg w-100"><i class="bi bi-file-earmark-word"></i> Generar demanda en Word</button>
+  <div class="small text-muted mt-2">Queda en los documentos del socio y en su historial como «Demanda generada · Por presentar».</div>
+</div>
+</div>
+</form>
+
+<script>
+(() => {
+  const garantia = document.getElementById('garantia'), medida = document.getElementById('medida');
+  const ayudas = {
+    embargo: ['Bienes, cuentas o valores a embargar', 'Entidad o registro al que se oficia'],
+    prohibicion: ['Inmueble: ubicación, linderos y datos de inscripción', 'Cantón del Registro de la Propiedad'],
+    secuestro: ['Bien mueble o vehículo: marca, modelo, placa', 'Entidad a la que se oficia (ANT, Policía…)'],
+  };
+  function actualizar() {
+    const g = garantia.value, hip = g === 'hipoteca';
+    document.getElementById('bloqueGarantes').hidden = g !== 'garantes';
+    document.getElementById('bloqueHipoteca').hidden = !hip;
+    document.getElementById('notaHipoteca').hidden = !hip;
+    if (hip) medida.value = 'ninguna';
+    medida.disabled = hip;
+    const m = medida.value;
+    document.getElementById('bloqueMedida').hidden = hip || m === 'ninguna';
+    if (ayudas[m]) {
+      document.getElementById('medidaDetalle').placeholder = ayudas[m][0];
+      document.getElementById('medidaOficio').placeholder = ayudas[m][1];
+    }
+  }
+  garantia.addEventListener('change', actualizar);
+  medida.addEventListener('change', actualizar);
+  actualizar();
+  document.getElementById('formDemanda').addEventListener('submit', () => { medida.disabled = false; });
+  document.getElementById('btnAgregarGarante').addEventListener('click', () => {
+    const fila = document.getElementById('filaGarante').content.cloneNode(true);
+    document.getElementById('nuevosGarantes').appendChild(fila);
+  });
+  {% if not garantes %}if (garantia.value === 'garantes') document.getElementById('btnAgregarGarante').click();
+  garantia.addEventListener('change', () => { if (garantia.value === 'garantes' && !document.querySelector('#nuevosGarantes input')) document.getElementById('btnAgregarGarante').click(); });{% endif %}
+  const sug = () => {
+    const p = new URLSearchParams({pagare: document.getElementById('tienePagare').value,
+      fecha: document.getElementById('fechaVenc').value, cuantia: document.getElementById('cuantia').value});
+    fetch('{{ url_for('demandas.sugerencia') }}?' + p).then(r => r.json()).then(d => {
+      if (!d.procedimiento) { document.getElementById('sugMotivo').textContent = d.motivo; return; }
+      document.getElementById('sugProc').textContent = document.querySelector(`label[for=proc_${d.procedimiento}]`).textContent.split(' (')[0];
+      document.getElementById('sugMotivo').textContent = d.motivo;
+      document.getElementById('proc_' + d.procedimiento).checked = true;
+    }).catch(() => {});
+  };
+  ['tienePagare', 'fechaVenc', 'cuantia'].forEach(id => document.getElementById(id).addEventListener('change', sug));
+})();
+</script>
+{% endblock %}

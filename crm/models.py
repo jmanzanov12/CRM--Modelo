@@ -1162,9 +1162,90 @@ class CambioJuicio(db.Model):
         return TIPOS_PROCESO.get(valor, valor) if self.campo == "tipo_proceso" else valor
 
 
+# --------------------------------------------------------------------------
+# Demandas (pedido de José, 20-12-2026): solo para operaciones vencidas o castigadas
+# --------------------------------------------------------------------------
+PROCEDIMIENTOS_DEMANDA = {
+    "ejecutivo": "Ejecutivo (COGEP arts. 347-355)",
+    "monitorio": "Monitorio (COGEP arts. 356-361)",
+    "ordinario": "Ordinario (COGEP arts. 289-298)",
+}
+GARANTIAS_DEMANDA = {
+    "ninguna": "Sin garantía (solo el deudor)",
+    "garantes": "Con garantes",
+    "hipoteca": "Con hipoteca",
+}
+MEDIDAS_DEMANDA = {
+    "ninguna": "Sin medida cautelar",
+    "embargo": "Embargo",
+    "prohibicion": "Prohibición de enajenar",
+    "secuestro": "Secuestro",
+}
+
+
+class GaranteOperacion(db.Model):
+    """Garante o codeudor de una operación agregado a mano (la carga del core solo trae uno, o ninguno).
+    Las cargas no lo cambian y no se borra: si deja de aplicar se marca inactivo."""
+
+    __tablename__ = "garantes_operacion"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False, index=True)
+    calidad = db.Column(db.String(15), default="garante")  # garante | codeudor
+    nombre = db.Column(db.String(200), nullable=False)
+    cedula = db.Column(db.String(20))
+    email = db.Column(db.String(150))
+    direccion = db.Column(db.String(300))
+    activo = db.Column(db.Boolean, default=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+
+    operacion = db.relationship("Operacion")
+    usuario = db.relationship("User")
+
+
+class Demanda(db.Model):
+    """Demanda generada desde el CRM. El Word queda en los documentos del socio. Mientras no tenga número de
+    juicio está «por presentar»."""
+
+    __tablename__ = "demandas"
+    id = db.Column(db.Integer, primary_key=True)
+    operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), nullable=False, index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    procedimiento = db.Column(db.String(15), nullable=False)  # ver PROCEDIMIENTOS_DEMANDA
+    procedimiento_sugerido = db.Column(db.String(15))
+    motivo_sugerencia = db.Column(db.String(300))
+    garantia = db.Column(db.String(15), default="ninguna")  # ver GARANTIAS_DEMANDA
+    medida = db.Column(db.String(15), default="ninguna")  # ver MEDIDAS_DEMANDA
+    medida_detalle = db.Column(db.Text)  # datos del bien (opcional; vacío = espacio para el abogado)
+    demandados = db.Column(db.Integer, default=1)
+    cuantia = db.Column(db.Numeric(14, 2))
+    campos_pendientes = db.Column(db.Integer, default=0)  # espacios resaltados para completar
+    documento_id = db.Column(db.Integer, db.ForeignKey("documentos.id"))
+    estado = db.Column(db.String(15), default="por_presentar")  # por_presentar | presentada
+
+    operacion = db.relationship("Operacion")
+    socio = db.relationship("Socio")
+    usuario = db.relationship("User")
+    documento = db.relationship("Documento")
+
+    @property
+    def procedimiento_nombre(self):
+        return PROCEDIMIENTOS_DEMANDA.get(self.procedimiento, self.procedimiento).split(" (")[0]
+
+    @property
+    def garantia_nombre(self):
+        return GARANTIAS_DEMANDA.get(self.garantia, self.garantia)
+
+    @property
+    def medida_nombre(self):
+        return MEDIDAS_DEMANDA.get(self.medida, self.medida)
+
+
 HISTORIAL_PROTEGIDO = (Socio, Operacion, Carga, CargaDetalle, HistorialAsignacion, Gestion, Acuerdo, Pago, Documento,
                        Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion, ContactoSocio,
-                       GestionProgramada, AlivioFinanciero, CambioJuicio)
+                       GestionProgramada, AlivioFinanciero, CambioJuicio, GaranteOperacion, Demanda)
 
 
 class HistorialProtegido(Exception):
