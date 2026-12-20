@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, badge_estado_acuerdo %}
+{% block titulo %}Reclamo · {{ socio.nombre }}{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0"><a href="{{ url_for('main.ficha', socio_id=socio.id) }}" class="text-decoration-none" title="Volver a la ficha"><i class="bi bi-arrow-left"></i></a>
+    <i class="bi bi-shield-exclamation"></i> {{ r.tipo_nombre }} de {{ socio.nombre }} <small class="text-muted">{{ socio.cedula }}</small></h1>
+  <div class="d-flex gap-2 no-imprimir">
+    {% if puede %}<button class="btn btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#editarReclamo"><i class="bi bi-pencil"></i> Cambiar aviso y lo establecido</button>{% endif %}
+    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i></button>
+  </div>
+</div>
+
+{% if not r.cerrado %}{% set rec_abiertos = [r] %}{% include "reclamos/_aviso.html" %}
+{% else %}<div class="alert alert-secondary"><i class="bi bi-archive"></i> <strong>Reclamo cerrado</strong> · {{ r.causa_nombre }} · desde el {{ r.fecha|fecha }}. Lo establecido fue: {{ r.instrucciones or '—' }}</div>{% endif %}
+
+{% if puede %}
+<form method="post" action="{{ url_for('reclamos.editar', reclamo_id=r.id) }}" class="card mb-3 collapse no-imprimir" id="editarReclamo">{{ csrf() }}
+  <div class="card-header fw-semibold">Cambiar el aviso y lo establecido <span class="small text-muted fw-normal">(cada cambio queda en las novedades)</span></div>
+  <div class="card-body">{% set usuarios_reclamo = usuarios %}{% include "reclamos/_campos.html" %}
+    <div class="mt-3"><button class="btn btn-dark">Guardar cambios</button></div></div>
+</form>
+{% endif %}
+
+<div class="row g-3">
+<div class="col-lg-8">
+  {# ---------- Documentos ---------- #}
+  <div class="card mb-3" id="documentos">
+    <div class="card-header"><i class="bi bi-folder2"></i> Documentos del reclamo</div>
+    <div class="card-body"><div class="row g-2">
+      {% for k, v in DOCS.items() %}{% set lista = docs[k] %}
+      <div class="col-md-6"><div class="border rounded p-2 h-100 {{ 'border-success' if lista else '' }}">
+        <div class="d-flex justify-content-between"><span class="fw-semibold small">{{ loop.index }}. {{ v }}</span>
+          {% if lista %}<span class="badge text-bg-success">{{ lista|length }}</span>{% else %}<span class="badge text-bg-light border">Sin cargar</span>{% endif %}</div>
+        {% for d in lista %}<div class="small"><a href="{{ url_for('main.leer', doc_id=d.id) }}" target="_blank" title="Ver en pantalla"><i class="bi bi-eye"></i> {{ d.nombre_original }}</a> <a href="{{ url_for('main.ver_documento', doc_id=d.id) }}" title="Descargar"><i class="bi bi-download"></i></a> <span class="text-muted">{{ d.fecha|fecha }}</span></div>{% endfor %}
+        {% if puede %}<form method="post" action="{{ url_for('reclamos.documento', reclamo_id=r.id) }}" enctype="multipart/form-data" class="d-flex gap-1 mt-1 no-imprimir">{{ csrf() }}
+          <input type="hidden" name="espacio" value="{{ k }}"><input type="file" name="archivo" multiple class="form-control form-control-sm" required>
+          <button class="btn btn-sm btn-outline-primary" title="Cargar"><i class="bi bi-upload"></i></button></form>{% endif %}
+      </div></div>{% endfor %}
+    </div>
+    <div class="small text-muted mt-2">Los documentos también quedan en «Documentos cargados» del socio y se pueden ver en pantalla (PDF, Word o foto).</div></div>
+  </div>
+
+  {# ---------- Acuerdo del reclamo ---------- #}
+  <div class="card mb-3" id="acuerdo">
+    <div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-file-earmark-check"></i> Acuerdo u orden del reclamo <span class="small text-muted">(aparte de los saldos del CRM)</span></span>
+      {% if puede %}<button class="btn btn-sm btn-success no-imprimir" data-bs-toggle="collapse" data-bs-target="#nuevoAcuerdo"><i class="bi bi-plus"></i> Registrar acuerdo</button>{% endif %}</div>
+    <div class="card-body">
+    {% if puede %}
+    <form method="post" action="{{ url_for('reclamos.acuerdo', reclamo_id=r.id) }}" enctype="multipart/form-data" class="collapse border rounded p-3 mb-3 bg-light no-imprimir" id="nuevoAcuerdo">{{ csrf() }}
+      <div class="row g-2">
+        <div class="col-md-4"><label class="form-label">Tipo</label><select name="tipo" class="form-select">{% for k, v in TIPOS_ACUERDO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="col-md-3"><label class="form-label">Fecha</label><input type="date" name="fecha" class="form-control" value="{{ hoy_.isoformat() }}"></div>
+        <div class="col-md-5"><label class="form-label">Saldo del CRM hoy</label><div class="form-control bg-white">{{ saldo_crm|dinero }}</div></div>
+        <div class="col-12"><label class="form-label">Qué se acordó o qué ordenó la autoridad <span class="text-danger">*</span></label><textarea name="descripcion" class="form-control" rows="2" required placeholder="Ej.: reliquidar sin intereses de mora; el socio paga 6 cuotas de $ 250"></textarea></div>
+        <div class="col-md-4"><label class="form-label">Monto que el socio pagará</label><input name="monto_acordado" class="form-control" inputmode="decimal"></div>
+        <div class="col-md-4"><label class="form-label">Valor reconocido o condonado</label><input name="monto_condonado" class="form-control" inputmode="decimal"></div>
+        <div class="col-md-4 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" name="avisar_socio" value="1" id="avSocio" checked><label class="form-check-label" for="avSocio">Avisar al socio antes de cada cuota y si se atrasa (en horario legal)</label></div></div>
+        <div class="col-12"><label class="form-label">Cuotas</label>
+          <div class="d-flex flex-wrap gap-3 mb-2">{% for k, v in [('iguales', 'Cuotas iguales mensuales'), ('excel', 'Desde la tabla de amortización (Excel)'), ('manual', 'Pegar fechas y valores'), ('ninguna', 'Sin cuotas (pago único u orden sin valores)')] %}
+            <div class="form-check"><input class="form-check-input" type="radio" name="modo_cuotas" value="{{ k }}" id="mc_{{ k }}" {{ 'checked' if loop.first }}><label class="form-check-label" for="mc_{{ k }}">{{ v }}</label></div>{% endfor %}</div>
+          <div class="row g-2" data-modo="iguales"><div class="col-md-4"><input type="number" min="1" name="numero_cuotas" class="form-control" placeholder="Número de cuotas"></div><div class="col-md-4"><input type="date" name="fecha_primera_cuota" class="form-control" title="Fecha de la primera cuota"></div><div class="col-md-4 small text-muted">Usa el monto que el socio pagará.</div></div>
+          <div class="d-none" data-modo="excel"><input type="file" name="tabla" accept=".xlsx" class="form-control"><div class="form-text">Se toma cada fila que tenga una fecha y un valor (el último valor de la fila, que suele ser la cuota). La tabla queda guardada en los documentos.</div></div>
+          <div class="d-none" data-modo="manual"><textarea name="cuotas_texto" class="form-control" rows="3" placeholder="15/01/2027;250&#10;15/02/2027;250"></textarea></div></div>
+        <div class="col-12"><label class="form-label">Acuerdo firmado, acta transaccional u otro respaldo</label><input type="file" name="archivo" multiple class="form-control"></div>
+      </div>
+      <button class="btn btn-success mt-3">Guardar acuerdo del reclamo</button>
+    </form>
+    {% endif %}
+    {% for a in acuerdos %}
+      <div class="border rounded p-2 mb-2 {{ 'border-danger' if a.cuotas_vencidas and a.estado in ('vigente', 'incumplido') }}">
+        <div class="d-flex flex-wrap justify-content-between gap-2"><div><strong>{{ a.tipo_nombre }}</strong> <span class="badge {{ {'vigente': 'text-bg-success', 'cumplido': 'text-bg-primary', 'incumplido': 'text-bg-danger', 'anulado': 'text-bg-secondary'}[a.estado] }}">{{ a.estado_nombre }}</span>
+          <span class="small text-muted">{{ a.fecha|fecha }}{% if a.usuario %} · {{ a.usuario.nombre }}{% endif %}</span></div>
+          {% if puede and a.estado in ('vigente', 'incumplido') %}<form method="post" action="{{ url_for('reclamos.estado_acuerdo', acuerdo_id=a.id) }}" class="d-flex gap-1 no-imprimir">{{ csrf() }}
+            <select name="estado" class="form-select form-select-sm w-auto">{% for k, v in ESTADOS_ACUERDO.items() if k != a.estado %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+            <input name="motivo" class="form-control form-control-sm" placeholder="Motivo"><button class="btn btn-sm btn-outline-secondary">Cambiar</button></form>{% endif %}</div>
+        <div class="small">{{ a.descripcion }}</div>
+        <div class="row g-2 text-center small mt-1">
+          <div class="col"><div class="text-muted">Acordado</div><strong>{{ a.monto_acordado|dinero if a.monto_acordado is not none else '—' }}</strong></div>
+          <div class="col"><div class="text-muted">Reconocido / condonado</div><strong>{{ a.monto_condonado|dinero if a.monto_condonado is not none else '—' }}</strong></div>
+          <div class="col"><div class="text-muted">Saldo CRM al acordar</div><strong>{{ a.saldo_crm|dinero if a.saldo_crm is not none else '—' }}</strong></div>
+          <div class="col"><div class="text-muted">Diferencia con el CRM</div><strong>{{ a.diferencia_crm|dinero if a.diferencia_crm is not none else '—' }}</strong></div>
+          <div class="col"><div class="text-muted">Pagado</div><strong>{{ a.total_pagado|dinero }}</strong></div>
+          <div class="col"><div class="text-muted">Saldo del acuerdo</div><strong>{{ a.saldo|dinero }}</strong></div>
+        </div>
+        {% if a.cuotas %}<div class="table-responsive mt-2"><table class="table table-sm tabla-compacta mb-0"><thead><tr><th>N°</th><th>Fecha</th><th class="text-end">Valor</th><th class="text-end">Pagado</th><th>Situación</th>{% if puede %}<th class="no-imprimir"></th>{% endif %}</tr></thead><tbody>
+          {% for c in a.cuotas %}<tr class="{{ 'table-danger' if not c.pagada and c.fecha < hoy_ else '' }}"><td>{{ c.numero }}</td><td>{{ c.fecha|fecha }}</td><td class="text-end">{{ c.monto|dinero }}</td><td class="text-end">{{ (c.monto_pagado or 0)|dinero }}</td>
+            <td class="small">{% if c.pagada %}Pagada {{ c.fecha_pago|fecha }}{% elif c.fecha < hoy_ %}<strong class="text-danger">Vencida</strong>{% else %}Pendiente{% endif %}</td>
+            {% if puede %}<td class="no-imprimir">{% if not c.pagada and a.estado in ('vigente', 'incumplido') %}<form method="post" action="{{ url_for('reclamos.pago_cuota', acuerdo_id=a.id) }}" class="d-flex gap-1">{{ csrf() }}<input type="hidden" name="cuota_id" value="{{ c.id }}">
+              <input name="valor" class="form-control form-control-sm" style="width:90px" placeholder="{{ '%.2f'|format(c.pendiente) }}"><input type="date" name="fecha" class="form-control form-control-sm" style="width:135px" value="{{ hoy_.isoformat() }}"><button class="btn btn-sm btn-outline-success" title="Registrar pago"><i class="bi bi-cash"></i></button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
+        </tbody></table></div>{% endif %}
+      </div>
+    {% else %}<p class="text-muted mb-0">Aún no hay acuerdo ni orden registrada en este reclamo.</p>{% endfor %}
+    {% if acuerdos_crm %}<div class="small mt-2 text-muted">Acuerdos del CRM enlazados a este reclamo (versión anterior): {% for a in acuerdos_crm %}{{ a.tipo_nombre }} {{ a.fecha|fecha }} ({{ a.estado }}){{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+    </div>
+  </div>
+
+  {# ---------- Novedades ---------- #}
+  <div class="card mb-3" id="novedades">
+    <div class="card-header"><i class="bi bi-chat-left-text"></i> Novedades ({{ novedades|length }})</div>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('reclamos.novedad', reclamo_id=r.id) }}" enctype="multipart/form-data" class="mb-3 no-imprimir">{{ csrf() }}
+        <textarea name="texto" class="form-control mb-1" rows="2" required placeholder="Ej.: SEPS ordena reliquidar; el socio aceptó la propuesta; se llamó al socio y se le recordó lo acordado"></textarea>
+        <div class="d-flex gap-2"><input type="file" name="archivo" class="form-control form-control-sm"><button class="btn btn-sm btn-primary text-nowrap">Agregar novedad</button></div>
+        <div class="form-text">Todos los que atienden al socio pueden agregar novedades. No se borran.</div>
+      </form>
+      <ul class="list-unstyled mb-0">{% for n in novedades %}
+        <li class="border-start border-3 ps-2 mb-2 {{ 'border-secondary' if n.automatica else 'border-primary' }}">
+          <div class="small text-muted">{{ n.fecha|fecha }} · {{ n.usuario.nombre if n.usuario else 'Sistema' }}{% if n.automatica %} · registro automático{% endif %}</div>
+          <div>{{ n.texto }}</div>
+          {% if n.documento %}<div class="small"><a href="{{ url_for('main.leer', doc_id=n.documento.id) }}" target="_blank"><i class="bi bi-paperclip"></i> {{ n.documento.nombre_original }}</a></div>{% endif %}</li>
+      {% else %}<li class="text-muted">Sin novedades.</li>{% endfor %}</ul>
+    </div>
+  </div>
+</div>
+
+<div class="col-lg-4">
+  {# ---------- Recordatorios ---------- #}
+  <div class="card mb-3" id="recordatorios">
+    <div class="card-header"><i class="bi bi-alarm"></i> Recordatorios</div>
+    <ul class="list-group list-group-flush">{% for x in recordatorios %}
+      <li class="list-group-item {{ 'list-group-item-danger' if x.vencido else ('list-group-item-light' if x.hecho else '') }}">
+        <div class="d-flex justify-content-between"><strong class="small">{{ x.fecha|fecha }}{% if x.hora %} · {{ x.hora }}{% endif %}</strong>
+          <span class="small">{% if x.hecho %}<i class="bi bi-check2-circle text-success"></i> Hecho{% elif x.vencido %}Vencido{% else %}Pendiente{% endif %}</span></div>
+        <div class="{{ 'text-decoration-line-through text-muted' if x.hecho }}">{{ x.texto }}</div>
+        <div class="small text-muted">Para {{ x.para.nombre if x.para else '—' }}{% if x.hecho and x.hecho_por %} · hecho por {{ x.hecho_por.nombre }} el {{ x.hecho_en|fecha }}{% if x.nota %}: {{ x.nota }}{% endif %}{% endif %}</div>
+        {% if not x.hecho and (puede or x.para_id == current_user.id) %}<form method="post" action="{{ url_for('reclamos.recordatorio_hecho', rec_id=x.id) }}" class="d-flex gap-1 mt-1 no-imprimir">{{ csrf() }}
+          <input name="nota" class="form-control form-control-sm" placeholder="Qué se hizo (opcional)"><button class="btn btn-sm btn-outline-success text-nowrap">Hecho</button></form>{% endif %}
+      </li>{% else %}<li class="list-group-item text-muted small">Sin recordatorios.</li>{% endfor %}</ul>
+    {% if puede %}<form method="post" action="{{ url_for('reclamos.recordatorio', reclamo_id=r.id) }}" class="card-footer no-imprimir">{{ csrf() }}
+      <div class="small fw-semibold mb-1">Nuevo recordatorio</div>
+      <input name="texto" class="form-control form-control-sm mb-1" required placeholder="Ej.: llamar al socio para confirmar la propuesta">
+      <div class="d-flex gap-1 mb-1"><input type="date" name="fecha" class="form-control form-control-sm" required><input type="time" name="hora" class="form-control form-control-sm" style="max-width:110px"></div>
+      <select name="para_id" class="form-select form-select-sm mb-1">{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if (r.responsable_id or current_user.id) == u.id }}>{{ u.nombre }}</option>{% endfor %}</select>
+      <button class="btn btn-sm btn-primary w-100">Crear recordatorio</button>
+      <div class="form-text">Avisa en Alertas y por correo a esa persona y al administrador el día indicado; si se vence, queda en rojo.</div>
+    </form>{% endif %}
+  </div>
+
+  <div class="card mb-3"><div class="card-body small">
+    <div><strong>Registrado por:</strong> {{ r.usuario.nombre if r.usuario else '—' }} el {{ r.creado|fecha }}</div>
+    <div><strong>Responsable:</strong> {{ r.responsable.nombre if r.responsable else '—' }}</div>
+    {% if r.monto_controversia is not none %}<div><strong>Monto reclamado:</strong> {{ r.monto_controversia|dinero }}</div>{% endif %}
+    {% if r.respuesta %}<div class="mt-2"><strong>Respuesta de la cooperativa:</strong> {{ r.respuesta }}</div>{% endif %}
+    <div class="mt-2 text-muted">El trámite del reclamo sigue en la plataforma de reclamos de la cooperativa. Aquí queda lo que todos deben saber.</div>
+  </div></div>
+</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('input[name="modo_cuotas"]').forEach(function (r) {
+  r.addEventListener('change', function () {
+    document.querySelectorAll('[data-modo]').forEach(function (d) { d.classList.toggle('d-none', d.dataset.modo !== r.value); });
+  });
+});
+</script>
+{% endblock %}

@@ -12,7 +12,7 @@ Endpoints:
   GET  /api/v1/acuerdos?estado=vigente         Acuerdos y sus cuotas.
   POST /api/v1/gestiones                       Registra una gestión hecha en otro sistema
                                                (central telefónica, bot de WhatsApp, app propia).
-  GET  /api/v1/reclamos?estado=abiertos        Reclamos ante el ente de control y su calificación.
+  GET  /api/v1/reclamos?estado=abiertos        Reclamos del socio: causa, estado, regla y lo establecido.
   GET  /api/v1/operaciones?pagina=1            Cartera con responsable y estado (paginada).
   GET  /api/v1/eventos?desde=<id>              Eventos en línea (gestiones, acuerdos, pagos) desde un id.
   GET  /api/v1/openapi.json                    Descripción OpenAPI 3 (para Postman, Swagger, etc.).
@@ -94,8 +94,9 @@ def _reclamo_json(r):
     return {
         "id": r.id, "cedula": r.socio.cedula, "numero_operacion": r.operacion.numero if r.operacion else None,
         "tipo": r.tipo, "origen": r.origen, "numero_tramite": r.numero_tramite, "fecha": _f(r.fecha),
-        "calificacion": r.calificacion, "solo_administracion": bool(r.solo_administracion),
-        "instrucciones": r.instrucciones, "cerrado": bool(r.cerrado),
+        "causa": r.causa_nombre, "estado": r.estado_efectivo, "regla": r.regla_efectiva,
+        "lo_establecido": r.instrucciones, "instrucciones": r.instrucciones, "cerrado": bool(r.cerrado),
+        "calificacion": r.calificacion, "solo_administracion": r.regla_efectiva == "suspendida",
     }
 
 

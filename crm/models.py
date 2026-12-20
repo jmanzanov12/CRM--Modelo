@@ -479,6 +479,7 @@ class Documento(db.Model):
     socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
     operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"))
     acuerdo_id = db.Column(db.Integer, db.ForeignKey("acuerdos.id"))
+    reclamo_id = db.Column(db.Integer, db.ForeignKey("reclamos.id"), index=True)  # documento de un reclamo
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     tipo = db.Column(db.String(80))
     descripcion = db.Column(db.String(300))
@@ -742,6 +743,7 @@ GRUPOS_CATALOGO = {
     "resultado": "Árbol de gestión: resultados",
     "estado_procesal": "Etapas procesales (por tipo de proceso)",
     "tipo_documento": "Tipos de documento",
+    "tipo_reclamo": "Reclamos: causas (estafa, suplantación de identidad…)",
 }
 
 
@@ -844,38 +846,92 @@ class EnvioCorreo(db.Model):
     socio = db.relationship("Socio")
 
 
-ORIGENES_RECLAMO = ["Superintendencia (SEPS)", "Defensor del socio / cliente", "Reclamo interno en la cooperativa",
-                    "Defensoría del Pueblo", "Otro"]
+ORIGENES_RECLAMO = ["Reclamo interno en la cooperativa", "Superintendencia (SEPS)", "Defensor del socio / cliente",
+                    "Defensoría del Pueblo", "Fiscalía / denuncia penal", "Unidad judicial", "Otro"]
+# Calificación de la versión anterior (se conserva para los reclamos antiguos y para el Excel).
 CALIFICACIONES_RECLAMO = {
     "en_tramite": "En trámite (sin calificar)",
     "fundado": "Fundado: el socio tiene la razón",
     "infundado": "Sin fundamento: gestión normal",
 }
+# Causas del reclamo de fábrica. El administrador agrega más en Listas desplegables (grupo «tipo_reclamo»).
+CAUSAS_RECLAMO = [
+    "Estafa o fraude", "Suplantación de identidad", "Falsificación de firma", "Novación sin firma o sin consentimiento",
+    "Cobro indebido o doble cobro", "Débito no autorizado", "Error en saldo, tasa o liquidación",
+    "Seguro o servicio no contratado", "Cobranza abusiva o fuera de horario", "Uso indebido de datos personales", "Otro",
+]
+ESTADOS_RECLAMO = {
+    "en_tramite": "En trámite",
+    "con_acuerdo": "Con acuerdo",
+    "resuelto": "Resuelto por la autoridad",
+    "cerrado": "Cerrado",
+}
+# «Lo establecido»: qué se puede hacer con el socio mientras el reclamo está abierto.
+REGLAS_RECLAMO = {
+    "precaucion": "Precaución: se gestiona normal, leyendo lo establecido",
+    "segun_establecido": "Solo según lo acordado o resuelto",
+    "suspendida": "Cobranza suspendida",
+}
+REGLAS_RECLAMO_DETALLE = {
+    "precaucion": "Todos gestionan con normalidad, pero deben leer y respetar lo establecido.",
+    "segun_establecido": "Cualquier usuario puede ayudar a gestionar, pero solo según lo acordado o lo resuelto por "
+                         "la autoridad: no se registran otros acuerdos ni demandas, y no salen avisos automáticos de "
+                         "cobranza que contradigan lo acordado.",
+    "suspendida": "Sin llamadas, mensajes, visitas, gestión automática, acuerdos normales ni demandas hasta nueva "
+                  "orden. Solo el administrador registra gestiones.",
+}
+# Espacios fijos para los documentos del reclamo (se guardan en «Documentos cargados» del socio).
+DOCS_RECLAMO = {
+    "reclamo": "Reclamo presentado",
+    "respuesta": "Respuesta de la cooperativa",
+    "resolucion": "Resolución u orden de la autoridad",
+    "cumplimiento": "Cumplimiento de la resolución",
+    "acuerdo": "Acuerdo, tabla de amortización o acta",
+    "otro": "Otros documentos",
+}
+TIPOS_ACUERDO_RECLAMO = {
+    "acuerdo_pago": "Acuerdo de pago",
+    "acta_transaccional": "Acta transaccional",
+    "orden_autoridad": "Lo ordenado por la autoridad",
+    "reliquidacion": "Reliquidación o reverso",
+    "otro": "Otro compromiso",
+}
+ESTADOS_ACUERDO_RECLAMO = {"vigente": "Vigente", "cumplido": "Cumplido", "incumplido": "Incumplido",
+                           "anulado": "Anulado"}
 
 
 class Reclamo(db.Model):
-    """Reclamo o denuncia del socio ante el ente de control (SEPS) u otra instancia.
+    """Reclamo del socio: aviso para todos los que lo atienden (cobranza incluida).
 
-    Lo registra y califica la administración. Un reclamo FUNDADO (el socio tiene la razón o la
-    Superintendencia se la dio) marca el caso como de negociación especial: todos los usuarios lo
-    ven resaltado y, si se indica, solo la administración puede gestionarlo. Un reclamo SIN FUNDAMENTO
-    queda en el historial, pero el caso sigue con la gestión normal."""
+    El trámite se lleva en la plataforma de reclamos de la cooperativa; aquí queda lo que todos deben saber para no
+    perjudicar el reclamo ni ir contra lo acordado o lo resuelto por la autoridad: la causa, el estado, «lo
+    establecido» (qué se puede y qué no se puede hacer) con una de tres reglas, los documentos, las novedades, el
+    acuerdo del reclamo (aparte de los saldos del CRM) y los recordatorios. Solo el administrador crea o cambia el
+    aviso y lo establecido; los demás lo ven completo, gestionan según lo establecido y agregan novedades."""
 
     __tablename__ = "reclamos"
     id = db.Column(db.Integer, primary_key=True)
     socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
     operacion_id = db.Column(db.Integer, db.ForeignKey("operaciones.id"), index=True)  # vacío = todas
     tipo = db.Column(db.String(20), default="reclamo")  # reclamo | denuncia
+    causa = db.Column(db.String(120), index=True)  # estafa, suplantación de identidad… (catálogo tipo_reclamo)
+    causa_detalle = db.Column(db.String(300))  # cuando la causa es «Otro»
     origen = db.Column(db.String(80))
-    numero_tramite = db.Column(db.String(80))
+    numero_tramite = db.Column(db.String(80))  # número en la plataforma de reclamos de la cooperativa
     fecha = db.Column(db.Date, default=hoy)
-    motivo = db.Column(db.Text)  # de qué se queja el socio
-    respuesta = db.Column(db.Text)  # lo que contestó la cooperativa
-    resolucion = db.Column(db.Text)  # lo que resolvió la Superintendencia
+    motivo = db.Column(db.Text)  # detalle del reclamo: de qué se queja el socio
+    respuesta = db.Column(db.Text)  # lo que contestó la cooperativa (resumen)
+    resolucion = db.Column(db.Text)  # lo que resolvió u ordenó la autoridad (resumen)
     fecha_resolucion = db.Column(db.Date)
-    calificacion = db.Column(db.String(15), default="en_tramite", index=True)  # ver CALIFICACIONES_RECLAMO
-    solo_administracion = db.Column(db.Boolean, default=False)  # los demás usuarios no gestionan el caso
-    instrucciones = db.Column(db.Text)  # trato a seguir, visible para todos
+    estado = db.Column(db.String(15), index=True)  # ver ESTADOS_RECLAMO
+    regla = db.Column(db.String(20), index=True)  # ver REGLAS_RECLAMO
+    instrucciones = db.Column(db.Text)  # «lo establecido»: qué se puede y qué no se puede hacer, visible para todos
+    monto_controversia = db.Column(db.Numeric(14, 2))  # valor que reclama el socio (para el tablero)
+    plazo_cumplimiento = db.Column(db.Date)  # fecha límite para cumplir lo acordado u ordenado
+    fecha_cumplimiento = db.Column(db.Date)  # cuándo se cumplió
+    responsable_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))  # quién lleva el reclamo en la COAC
+    calificacion = db.Column(db.String(15), default="en_tramite", index=True)  # versión anterior
+    solo_administracion = db.Column(db.Boolean, default=False)  # versión anterior (hoy: regla «suspendida»)
     cerrado = db.Column(db.Boolean, default=False, index=True)
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     creado = db.Column(db.DateTime, default=ahora)
@@ -883,7 +939,44 @@ class Reclamo(db.Model):
 
     socio = db.relationship("Socio")
     operacion = db.relationship("Operacion")
-    usuario = db.relationship("User")
+    usuario = db.relationship("User", foreign_keys=[usuario_id])
+    responsable = db.relationship("User", foreign_keys=[responsable_id])
+
+    @property
+    def regla_efectiva(self):
+        """La regla guardada o, en reclamos de la versión anterior, la que corresponde a su calificación."""
+        if self.regla in REGLAS_RECLAMO:
+            return self.regla
+        if self.solo_administracion and self.calificacion != "infundado":
+            return "suspendida"
+        return "segun_establecido" if self.calificacion == "fundado" else "precaucion"
+
+    @property
+    def estado_efectivo(self):
+        if self.cerrado:
+            return "cerrado"
+        if self.estado in ESTADOS_RECLAMO and self.estado != "cerrado":
+            return self.estado
+        return "resuelto" if self.calificacion in ("fundado", "infundado") and self.fecha_resolucion else "en_tramite"
+
+    @property
+    def estado_nombre(self):
+        return ESTADOS_RECLAMO.get(self.estado_efectivo, self.estado_efectivo)
+
+    @property
+    def regla_nombre(self):
+        return REGLAS_RECLAMO[self.regla_efectiva]
+
+    @property
+    def regla_corta(self):
+        return {"precaucion": "Precaución", "segun_establecido": "Solo según lo establecido",
+                "suspendida": "Cobranza suspendida"}[self.regla_efectiva]
+
+    @property
+    def causa_nombre(self):
+        if self.causa == "Otro" and self.causa_detalle:
+            return f"Otro: {self.causa_detalle}"
+        return self.causa or self.causa_detalle or "Sin causa registrada"
 
     @property
     def calificacion_nombre(self):
@@ -895,11 +988,157 @@ class Reclamo(db.Model):
 
     @property
     def trato_especial(self):
-        """Fundado o aún en trámite: los usuarios deben tratar el caso con cuidado."""
-        return not self.cerrado and self.calificacion in ("fundado", "en_tramite")
+        return not self.cerrado
+
+    @property
+    def dias_abierto(self):
+        if not self.fecha:
+            return 0
+        fin = self.actualizado.date() if self.cerrado and self.actualizado else hoy()
+        return max(0, (fin - self.fecha).days)
+
+    @property
+    def plazo_vencido(self):
+        return bool(self.plazo_cumplimiento and not self.fecha_cumplimiento and not self.cerrado
+                    and self.plazo_cumplimiento < hoy())
 
     def afecta(self, operacion_id):
         return self.operacion_id in (None, operacion_id)
+
+
+class ReclamoNovedad(db.Model):
+    """Novedad del reclamo («SEPS ordena reliquidar», «el socio aceptó la propuesta»…). La agrega cualquier usuario
+    que ve al socio; nunca se borra."""
+
+    __tablename__ = "reclamo_novedades"
+    id = db.Column(db.Integer, primary_key=True)
+    reclamo_id = db.Column(db.Integer, db.ForeignKey("reclamos.id"), nullable=False, index=True)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    texto = db.Column(db.Text, nullable=False)
+    documento_id = db.Column(db.Integer, db.ForeignKey("documentos.id"))
+    automatica = db.Column(db.Boolean, default=False)  # la escribió el sistema (cambio de estado, regla…)
+
+    reclamo = db.relationship("Reclamo", backref=db.backref("novedades", order_by="ReclamoNovedad.fecha.desc()",
+                                                            lazy="dynamic"))
+    usuario = db.relationship("User")
+    documento = db.relationship("Documento")
+
+
+class ReclamoRecordatorio(db.Model):
+    """Recordatorio con fecha y hora («llamar al socio el martes a las 10:00»). Avisa en pantalla y por correo a la
+    persona elegida y al administrador; queda en rojo si se vence sin marcarse como hecho."""
+
+    __tablename__ = "reclamo_recordatorios"
+    id = db.Column(db.Integer, primary_key=True)
+    reclamo_id = db.Column(db.Integer, db.ForeignKey("reclamos.id"), nullable=False, index=True)
+    fecha = db.Column(db.Date, nullable=False, index=True)
+    hora = db.Column(db.String(5))  # HH:MM (opcional)
+    texto = db.Column(db.String(300), nullable=False)
+    para_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+    hecho = db.Column(db.Boolean, default=False, index=True)
+    hecho_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    hecho_en = db.Column(db.DateTime)
+    nota = db.Column(db.String(300))  # qué se hizo
+
+    reclamo = db.relationship("Reclamo", backref=db.backref("recordatorios", order_by="ReclamoRecordatorio.fecha",
+                                                            lazy="dynamic"))
+    para = db.relationship("User", foreign_keys=[para_id])
+    creado_por = db.relationship("User", foreign_keys=[creado_por_id])
+    hecho_por = db.relationship("User", foreign_keys=[hecho_por_id])
+
+    @property
+    def vencido(self):
+        return not self.hecho and self.fecha < hoy()
+
+
+class AcuerdoReclamo(db.Model):
+    """Acuerdo, acta transaccional u orden de la autoridad que sale del reclamo. Va APARTE de los saldos del CRM:
+    no los cambia ni cuenta en la recuperación; muestra la diferencia con el saldo del CRM al registrarlo."""
+
+    __tablename__ = "acuerdos_reclamo"
+    id = db.Column(db.Integer, primary_key=True)
+    reclamo_id = db.Column(db.Integer, db.ForeignKey("reclamos.id"), nullable=False, index=True)
+    socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), nullable=False, index=True)
+    fecha = db.Column(db.Date, default=hoy)
+    tipo = db.Column(db.String(20), default="acuerdo_pago")  # ver TIPOS_ACUERDO_RECLAMO
+    descripcion = db.Column(db.Text)  # qué se acordó u ordenó
+    monto_acordado = db.Column(db.Numeric(14, 2))  # lo que el socio pagará según el acuerdo
+    monto_condonado = db.Column(db.Numeric(14, 2))  # lo que la cooperativa reconoce, reversa o condona
+    saldo_crm = db.Column(db.Numeric(14, 2))  # saldo total del CRM el día del registro (para la diferencia)
+    estado = db.Column(db.String(12), default="vigente", index=True)
+    avisar_socio = db.Column(db.Boolean, default=True)
+    motivo_estado = db.Column(db.String(300))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    creado = db.Column(db.DateTime, default=ahora)
+
+    reclamo = db.relationship("Reclamo", backref=db.backref("acuerdos_reclamo", order_by="AcuerdoReclamo.fecha.desc()",
+                                                            lazy="dynamic"))
+    socio = db.relationship("Socio")
+    usuario = db.relationship("User")
+    cuotas = db.relationship("CuotaReclamo", order_by="CuotaReclamo.numero", lazy="select")
+
+    @property
+    def tipo_nombre(self):
+        return TIPOS_ACUERDO_RECLAMO.get(self.tipo, self.tipo)
+
+    @property
+    def estado_nombre(self):
+        return ESTADOS_ACUERDO_RECLAMO.get(self.estado, self.estado)
+
+    @property
+    def total_cuotas(self):
+        return sum((c.monto or 0) for c in self.cuotas)
+
+    @property
+    def total_pagado(self):
+        return sum((c.monto_pagado or 0) for c in self.cuotas)
+
+    @property
+    def saldo(self):
+        base = self.total_cuotas or (self.monto_acordado or 0)
+        return max(0, base - self.total_pagado)
+
+    @property
+    def diferencia_crm(self):
+        """Saldo del CRM menos lo acordado: lo que el acuerdo deja de cobrar respecto del CRM."""
+        if self.saldo_crm is None or (self.monto_acordado is None and not self.cuotas):
+            return None
+        return (self.saldo_crm or 0) - (self.monto_acordado if self.monto_acordado is not None else self.total_cuotas)
+
+    @property
+    def cuotas_vencidas(self):
+        return [c for c in self.cuotas if not c.pagada and c.fecha < hoy()]
+
+    @property
+    def proxima_cuota(self):
+        return next((c for c in self.cuotas if not c.pagada), None)
+
+
+class CuotaReclamo(db.Model):
+    __tablename__ = "cuotas_reclamo"
+    id = db.Column(db.Integer, primary_key=True)
+    acuerdo_id = db.Column(db.Integer, db.ForeignKey("acuerdos_reclamo.id"), nullable=False, index=True)
+    numero = db.Column(db.Integer, nullable=False)
+    fecha = db.Column(db.Date, nullable=False, index=True)
+    monto = db.Column(db.Numeric(14, 2), nullable=False)
+    monto_pagado = db.Column(db.Numeric(14, 2), default=0)
+    fecha_pago = db.Column(db.Date)
+    registrado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    descripcion = db.Column(db.String(120))
+
+    acuerdo = db.relationship("AcuerdoReclamo", overlaps="cuotas")
+    registrado_por = db.relationship("User")
+
+    @property
+    def pagada(self):
+        return (self.monto_pagado or 0) >= (self.monto or 0)
+
+    @property
+    def pendiente(self):
+        return max(0, (self.monto or 0) - (self.monto_pagado or 0))
 
 
 class Notificacion(db.Model):

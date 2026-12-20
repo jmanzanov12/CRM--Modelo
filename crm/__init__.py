@@ -444,6 +444,13 @@ def registrar_comandos(app):
             con.execute(text("UPDATE usuarios SET rol = 'lider' WHERE rol = 'supervisor'"))  # rol renombrado
             con.execute(text("UPDATE plazos SET resultado = 'cumplido' WHERE cumplido = :si AND resultado IS NULL"),
                         {"si": True})
+            # Reclamos de la versión anterior: su regla y su estado según la calificación que tenían
+            con.execute(text("UPDATE reclamos SET regla = 'suspendida' WHERE regla IS NULL AND solo_administracion = :si "
+                             "AND calificacion <> 'infundado'"), {"si": True})
+            con.execute(text("UPDATE reclamos SET regla = 'segun_establecido' WHERE regla IS NULL AND calificacion = 'fundado'"))
+            con.execute(text("UPDATE reclamos SET regla = 'precaucion' WHERE regla IS NULL"))
+            con.execute(text("UPDATE reclamos SET estado = 'cerrado' WHERE estado IS NULL AND cerrado = :si"), {"si": True})
+            con.execute(text("UPDATE reclamos SET estado = 'en_tramite' WHERE estado IS NULL"))
         from .models import GastoJudicial, clasificar_gasto
 
         for g in GastoJudicial.query.filter(GastoJudicial.tipo.is_(None)):  # tipo de los gastos antiguos

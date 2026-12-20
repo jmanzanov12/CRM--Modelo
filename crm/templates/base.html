@@ -44,7 +44,7 @@
     <li><a class="nav-link {% if ep.startswith('firma.') %}active{% endif %}" href="{{ url_for('firma.validar') }}"><i class="bi bi-patch-check"></i> Validar firma electrónica</a></li>
     {% if current_user.rol in ('admin', 'lider', 'jefe_agencia') %}<li><a class="nav-link {% if ep.startswith('rastreo.') %}active{% endif %}" href="{{ url_for('rastreo.mapa') }}"><i class="bi bi-broadcast"></i> Equipo en línea</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider', 'jefe_agencia') %}<li><a class="nav-link {% if ep == 'lideres.comparativo' %}active{% endif %}" href="{{ url_for('lideres.comparativo') }}"><i class="bi bi-trophy"></i> Metas y comparativo</a></li>{% endif %}
-    {% if current_user.rol in ('admin', 'lider') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
+    {% if current_user.rol in ('admin', 'lider') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider') %}
     <div class="seccion">Carga de cartera</div>
     <li><a class="nav-link {% if ep.startswith('main.cargas') or ep == 'main.detalle_carga' %}active{% endif %}" href="{{ url_for('main.cargas') }}"><i class="bi bi-cloud-upload"></i> Carga masiva de cartera</a></li>

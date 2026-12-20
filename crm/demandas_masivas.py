@@ -35,6 +35,7 @@ from .documentos import (CAMPO, CLAVES, datos_del_caso, fecha_letras, llenar_wor
                          valor_en_letras)
 from .models import (PROCEDIMIENTOS_DEMANDA, Carga, Configuracion, Demanda, Documento, LoteDemanda, Operacion,
                      Plantilla, Socio, db)
+from .reclamos import bloqueo_demanda
 from .registro import aplicar_datos_juicio
 from .servicios import registrar_gestion
 from .utils import a_decimal, a_fecha, auditar, dinero, fecha_txt, hoy, limpiar_cedula, limpiar_texto, normalizar
@@ -265,6 +266,8 @@ def revisar_lote(filas, procedimiento, base, plantilla, otro=""):
                 caso.update(color="rojo", notas=[f"Ya tiene el juicio N° {op.numero_juicio}."])
             elif op.id in con_demanda:
                 caso.update(color="rojo", notas=["Ya tiene una demanda generada."])
+            elif bloqueo_demanda(op):
+                caso.update(color="rojo", notas=[bloqueo_demanda(op)])
             vistas.add(op.id)
             if caso["color"] == "rojo":
                 casos.append(caso)
@@ -313,7 +316,7 @@ def candidatos():
     con_demanda = {x for (x,) in db.session.query(Demanda.operacion_id)}
     filas = []
     for op in q.join(Socio).order_by(Socio.nombre):
-        if not es_demandable(op) or op.id in con_demanda:
+        if not es_demandable(op) or op.id in con_demanda or bloqueo_demanda(op):
             continue
         sugerido, motivo = sugerir_procedimiento(op.fecha_vencimiento, True, op.saldo_total)
         filas.append([op.socio.cedula, op.socio.nombre, op.numero, op.producto or "", op.agencia or "",

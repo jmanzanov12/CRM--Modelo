@@ -255,6 +255,13 @@ def enviar_agenda_diaria(fecha=None, forzar=False):
     except Exception as exc:  # nunca detener la agenda por esto
         db.session.rollback()
         current_app.logger.error(f"Error en los avisos de alivios financieros: {exc}")
+    try:  # reclamos: recordatorios, plazos de cumplimiento y cuotas del acuerdo del reclamo
+        from .reclamos import enviar_avisos as avisos_de_reclamos
+
+        enviados += avisos_de_reclamos(fecha)["usuarios"]
+    except Exception as exc:  # nunca detener la agenda por esto
+        db.session.rollback()
+        current_app.logger.error(f"Error en los avisos de reclamos: {exc}")
     try:  # acuerdos: registrado, recordatorio, día del pago e incumplido
         from .avisos_acuerdo import enviar_automaticas as avisos_de_acuerdos
 

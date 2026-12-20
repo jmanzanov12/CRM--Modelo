@@ -105,6 +105,29 @@ POR_DEFECTO = {
         "cuota de su crédito será el {{alivio_ultima_cuota}}. Pagar a tiempo mantiene su buen historial. "
         "{{institucion}}. Si ya pagó, por favor no considere este mensaje."),
     "notif_meta_plantilla_alivio": "",
+    # Acuerdo de un reclamo (aparte de los saldos del CRM): cuota por vencer y cuota vencida. Ver crm/reclamos.py
+    "notif_reclamo_canales": "correo,whatsapp,sms",
+    "notif_reclamo_cuota_activa": "1",
+    "notif_reclamo_cuota_asunto": "Recordatorio: el {{cuota_fecha}} vence su pago de {{cuota_valor}}",
+    "notif_reclamo_cuota_texto": (
+        "Estimado(a) {{nombre}}: le recordamos que el {{cuota_fecha}} vence el pago de {{cuota_valor}} según el "
+        "{{acuerdo_tipo}} alcanzado en la atención de su reclamo. {{institucion}}. Si ya pagó, por favor no considere "
+        "este mensaje."),
+    "notif_reclamo_cuota_guion": (
+        "Buenos días. Le saluda el asistente virtual de {{institucion}}. Este mensaje es para {{nombre}}. Le "
+        "recordamos que el {{cuota_fecha}} vence el pago de {{cuota_valor}} según el acuerdo alcanzado en la atención "
+        "de su reclamo. Si ya pagó, por favor no considere esta llamada."),
+    "notif_reclamo_incumplido_activa": "1",
+    "notif_reclamo_incumplido_asunto": "No registramos su pago de {{cuota_valor}} del {{cuota_fecha}}",
+    "notif_reclamo_incumplido_texto": (
+        "Estimado(a) {{nombre}}: no registramos el pago de {{cuota_valor}} que vencía el {{cuota_fecha}}, según el "
+        "{{acuerdo_tipo}} alcanzado en la atención de su reclamo. Comuníquese al {{institucion_telefono}} para "
+        "mantener vigente lo acordado. {{institucion}}. Si ya pagó, por favor no considere este mensaje."),
+    "notif_reclamo_incumplido_guion": (
+        "Buenos días. Le saluda el asistente virtual de {{institucion}}. Este mensaje es para {{nombre}}. No "
+        "registramos el pago de {{cuota_valor}} que vencía el {{cuota_fecha}}, según el acuerdo alcanzado en la "
+        "atención de su reclamo. Comuníquese al {{institucion_telefono}}. Si ya pagó, por favor no considere esta "
+        "llamada."),
     "notif_sms_proveedor": "ninguno",
     "notif_whatsapp_proveedor": "ninguno",
     "notif_twilio_sid": "",
@@ -426,7 +449,7 @@ def casos_del_dia(tipo, fecha=None, c=None):
 
 def enviar_automaticas(fecha=None):
     """Avisos del día (lo llama la agenda diaria). Devuelve {tipo: enviados}."""
-    from .reclamos import reclamo_del_caso
+    from .reclamos import frena_automaticos
 
     c = config()
     fecha = fecha or hoy()
@@ -437,9 +460,8 @@ def enviar_automaticas(fecha=None):
         canales = _canales(c[f"notif_{tipo}_canales"])
         enviados = 0
         for op in casos_del_dia(tipo, fecha, c):
-            r = reclamo_del_caso(op)
-            if r and r.solo_administracion and r.calificacion != "infundado":
-                continue  # con reclamo en trámite solo la administración contacta al socio
+            if frena_automaticos(op):
+                continue  # reclamo con cobranza suspendida o «solo según lo establecido»: no salen avisos automáticos
             marca = op.fecha_proximo_pago.isoformat() if tipo == "preventiva" and op.fecha_proximo_pago else f"m{op.dias_mora}"
             clave = f"aviso:{tipo}:{op.id}:{marca}:{fecha.isoformat()}"
             enviados += sum(n.estado in ("enviado", "simulado") for n in notificar(op, tipo, canales, clave=clave, c=c))
@@ -543,7 +565,7 @@ def notificar_manual(op_id):
     if tipo not in TIPOS or not canales:
         flash("Elija el aviso y al menos un canal.", "danger")
     elif caso_reservado(current_user, op):
-        flash("Este caso tiene un reclamo: solo la administración puede contactar al socio.", "danger")
+        flash("Este socio tiene un reclamo con la cobranza suspendida: solo el administrador puede contactarlo.", "danger")
     else:
         creadas = notificar(op, tipo, canales, usuario=current_user)
         db.session.commit()

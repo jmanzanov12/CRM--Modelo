@@ -8,20 +8,9 @@
   <span class="d-flex gap-2"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('lideres.siguiente', saltar=socio.id) }}">Saltar este socio</a>
   <a class="btn btn-sm btn-primary" href="{{ url_for('lideres.siguiente') }}">Siguiente socio <i class="bi bi-arrow-right"></i></a></span></div>{% endif %}
 
-{# ---------- Aviso de reclamo ante el ente de control ---------- #}
-{% set rec_abiertos = reclamos|rejectattr('cerrado')|list %}
-{% for r in rec_abiertos if r.calificacion != 'infundado' %}
-<div class="alert mb-3 d-flex gap-3 align-items-start" style="{{ 'background:#f3ecfd;border:2px solid #6f42c1' if r.calificacion == 'fundado' else 'background:#fff8e1;border:2px solid #ffc107' }}">
-  <i class="bi bi-shield-exclamation fs-2" style="color:{{ '#6f42c1' if r.calificacion == 'fundado' else '#b58100' }}"></i>
-  <div class="flex-grow-1">
-    <div class="fw-bold">{{ r.tipo_nombre }} ante {{ r.origen or 'el ente de control' }}{% if r.numero_tramite %} · Trámite {{ r.numero_tramite }}{% endif %} — {{ r.calificacion_nombre }}</div>
-    {% if r.calificacion == 'fundado' %}<div>Caso de <strong>negociación especial</strong>: el socio tiene la razón. {% else %}<div>Reclamo en trámite: trate el caso con cuidado hasta que se califique. {% endif %}
-    {% if r.solo_administracion %}<strong>Solo la administración gestiona este caso.</strong>{% endif %}</div>
-    {% if r.instrucciones %}<div class="mt-1"><i class="bi bi-info-circle"></i> {{ r.instrucciones }}</div>{% endif %}
-  </div>
-  {% if current_user.rol in ('admin', 'lider') %}<a class="btn btn-sm btn-outline-dark no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Ver / calificar</a>{% endif %}
-</div>
-{% endfor %}
+{# ---------- Aviso de reclamo: lo primero que ve todo el que atiende al socio ---------- #}
+{% set rec_abiertos = reclamos_abiertos %}
+{% include "reclamos/_aviso.html" %}
 
 {# ---------- Cabecera del socio ---------- #}
 <div class="card mb-3 ficha-cabecera">
@@ -38,7 +27,7 @@
         {% if alivio and alivio.estado in ('vigente', 'por_iniciar') %}<a href="#alivios" class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal text-decoration-none" title="{{ alivio.tipo_nombre }}"><i class="bi bi-umbrella"></i> Alivio financiero {{ 'hasta' if alivio.estado == 'vigente' else 'desde ' ~ (alivio.fecha_inicio|fecha) ~ ' hasta' }} {{ alivio.fecha_fin|fecha }}{% if alivio.id not in alivios_sustento %} · <span class="text-danger">sin sustento</span>{% endif %}</a>
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-umbrella"></i> Sin alivio financiero{% if alivio %} vigente{% endif %}</span>{% endif %}
         {% if socio.origen == 'manual' %}<span class="badge bg-secondary-subtle text-secondary-emphasis fs-6 fw-normal" title="Registrado a mano; la carga masiva completará los datos que falten"><i class="bi bi-pencil-square"></i> Registrado a mano{% if operaciones|selectattr('provisional')|list %} · operación provisional{% endif %}</span>{% endif %}
-        {% for r in rec_abiertos if r.calificacion == 'infundado' %}<span class="fs-6">{{ badge_reclamo(r) }}</span>{% endfor %}
+        {% for r in rec_abiertos %}<a href="#aviso-reclamo-{{ r.id }}" class="fs-6 text-decoration-none">{{ badge_reclamo(r) }}</a>{% endfor %}
         {% if socio.fecha_actualizacion_datos %}<span class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal"><i class="bi bi-person-check"></i> Datos actualizados {{ socio.fecha_actualizacion_datos|fecha }}</span>{% endif %}
       </div>
       <div class="mt-2 d-flex flex-wrap gap-3 small">
@@ -66,17 +55,18 @@
     </div>
     <div class="d-flex flex-wrap gap-2 no-imprimir">
       <a href="#form-gestion" class="btn btn-primary"><i class="bi bi-plus-circle"></i> Registrar gestión</a>
-      <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }}><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
+      <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }} {% if bloqueo_acuerdo %}title="{{ bloqueo_acuerdo }}"{% endif %}><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
       <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
       {% if activas %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Registrar alivio / diferimiento</button>{% endif %}
-      {% if demandables %}<a class="btn btn-danger" href="{{ url_for('demandas.generar', op_id=demandables[0].id) if demandables|length == 1 else url_for('demandas.inicio', cedula=socio.cedula) }}" title="La operación está vencida o castigada"><i class="bi bi-hammer"></i> Generar demanda</a>{% endif %}
+      {% if demandables and bloqueo_demanda %}<button class="btn btn-outline-danger" disabled title="{{ bloqueo_demanda }}"><i class="bi bi-shield-lock"></i> Demanda en pausa por reclamo</button>
+      {% elif demandables %}<a class="btn btn-danger" href="{{ url_for('demandas.generar', op_id=demandables[0].id) if demandables|length == 1 else url_for('demandas.inicio', cedula=socio.cedula) }}" title="La operación está vencida o castigada"><i class="bi bi-hammer"></i> Generar demanda</a>{% endif %}
       <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
       <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
       {% set op_wa = (operaciones|selectattr('estado', 'equalto', 'activa')|list or [none])[0] %}
       {% if op_wa and socio.celular %}<a class="btn btn-outline-success" href="{{ url_for('lideres.whatsapp', op_id=op_wa.id) }}"><i class="bi bi-whatsapp"></i> WhatsApp</a>{% endif %}
       {% if op_wa %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAviso" {{ 'disabled' if reservado }}><i class="bi bi-bell"></i> Aviso de pago o mora</button>{% endif %}
-      {% if current_user.rol in ('admin', 'lider') %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
+      {% if puede_reclamos %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
       {% if socio.origen == 'manual' %}<a class="btn btn-outline-secondary" href="{{ url_for('main.completar_socio', socio_id=socio.id) }}"><i class="bi bi-pencil-square"></i> Completar datos</a>{% endif %}
       <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
       {% if current_user.rol in ('admin', 'lider') %}<div class="btn-group"><a class="btn btn-outline-dark" href="{{ url_for('normativa.informe', socio_id=socio.id) }}" title="Informe de gestiones histórico y actual, enmarcado en la norma, para responder a la SEPS"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</a>
@@ -372,18 +362,17 @@
       </div>
     </div>
 
-    {# ---------- Reclamos ---------- #}
+    {# ---------- Reclamos (abiertos y cerrados) ---------- #}
     {% if reclamos %}
     <div class="card mb-3" id="reclamos">
-      <div class="card-header"><i class="bi bi-shield-exclamation"></i> Reclamos y denuncias ({{ reclamos|length }})</div>
+      <div class="card-header"><i class="bi bi-shield-exclamation"></i> Reclamos ({{ reclamos|length }}{% if rec_abiertos %}, {{ rec_abiertos|length }} abierto{{ 's' if rec_abiertos|length != 1 }}{% endif %})</div>
       <ul class="list-group list-group-flush">{% for r in reclamos %}
         <li class="list-group-item d-flex justify-content-between align-items-start gap-2">
-          <div>{{ badge_reclamo(r) }} {% if r.cerrado %}<span class="badge bg-secondary">Cerrado</span>{% endif %}
+          <div>{{ badge_reclamo(r) }} <span class="badge text-bg-light border">{{ r.estado_nombre }}</span>
             <span class="small text-muted">{{ r.fecha|fecha }} · {{ r.origen or '' }}{% if r.numero_tramite %} · Trámite {{ r.numero_tramite }}{% endif %} · Op. {{ r.operacion.numero if r.operacion else 'todas' }}</span>
-            {% if r.motivo %}<div class="small mt-1"><strong>Motivo:</strong> {{ r.motivo }}</div>{% endif %}
-            {% if r.resolucion %}<div class="small"><strong>Resolución:</strong> {{ r.resolucion }}</div>{% endif %}
-            {% if r.instrucciones %}<div class="small"><strong>Trato a seguir:</strong> {{ r.instrucciones }}</div>{% endif %}</div>
-          {% if current_user.rol in ('admin', 'lider') %}<a class="btn btn-sm btn-outline-secondary no-imprimir" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Editar</a>{% endif %}
+            {% if r.instrucciones %}<div class="small mt-1"><strong>Lo establecido:</strong> {{ r.instrucciones }}</div>{% endif %}
+            {% if r.resolucion %}<div class="small"><strong>Resolución u orden:</strong> {{ r.resolucion }}</div>{% endif %}</div>
+          <a class="btn btn-sm btn-outline-secondary no-imprimir" href="{{ url_for('reclamos.ver', reclamo_id=r.id) }}">Ver reclamo</a>
         </li>{% endfor %}</ul>
     </div>
     {% endif %}
@@ -515,7 +504,7 @@
         <span class="d-flex gap-1"><button type="button" class="btn btn-sm btn-light py-0" id="btnExpandir" title="Ampliar el registro a toda la pantalla"><i class="bi bi-arrows-fullscreen"></i> <span class="d-none d-xl-inline">Ampliar</span></button>
         <a class="btn btn-sm btn-light py-0" href="{{ url_for('main.registrar', socio_id=socio.id) }}" target="_blank" rel="noopener" title="Abrir el registro en otra pestaña, con todas las acciones"><i class="bi bi-box-arrow-up-right"></i> <span class="d-none d-xl-inline">Otra pestaña</span></a></span></div>
       <div class="card-body">
-      {% if reservado %}<p class="mb-0"><i class="bi bi-shield-lock fs-4" style="color:#6f42c1"></i><br>Este caso tiene un reclamo ante el ente de control y <strong>solo la administración lo gestiona</strong>. No registre gestiones ni acuerdos; si el socio lo contacta, avise al administrador.</p>
+      {% if reservado %}<p class="mb-0"><i class="bi bi-shield-lock fs-4" style="color:#b00020"></i><br>Este socio tiene un reclamo con la <strong>cobranza suspendida</strong>: solo el administrador gestiona. No registre gestiones ni acuerdos; si el socio lo contacta, avise al administrador y agregue la novedad en el reclamo.</p>
       {% elif not activas %}<p class="text-muted mb-0">Este socio no tiene operaciones activas.</p>{% else %}
         {% include "socios/_registro_gestion.html" %}
       {% endif %}

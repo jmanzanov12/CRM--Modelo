@@ -134,7 +134,7 @@ def avisar_registro(acuerdo, momento=None):
 
 def enviar_automaticas(fecha=None):
     """Avisos del día de todos los acuerdos vigentes (lo llama la agenda diaria). Devuelve {tipo: enviados}."""
-    from .reclamos import reclamo_del_caso
+    from .reclamos import frena_automaticos
 
     c = config()
     fecha = fecha or hoy()
@@ -143,9 +143,8 @@ def enviar_automaticas(fecha=None):
     atrasos = _lista_numeros(c["notif_acuerdo_incumplido_dias"])
     for a in Acuerdo.query.filter(Acuerdo.estado.in_(("vigente", "incumplido"))):
         op = _operacion(a)
-        r = reclamo_del_caso(op) if op else None
-        if r and r.solo_administracion and r.calificacion != "infundado":
-            continue
+        if op and frena_automaticos(op):
+            continue  # el reclamo manda: solo rige lo acordado en el reclamo
         if a.estado == "vigente" and a.creado and a.creado.date() >= fecha - timedelta(days=5):
             resumen["acuerdo_registro"] += _enviar(a, "acuerdo_registro", f"acuerdo:registro:{a.id}:", fecha, c)
         pendientes = [x for x in a.cuotas if not x.pagada]

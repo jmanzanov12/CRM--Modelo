@@ -6,6 +6,7 @@ from .models import Catalogo, User, db
 from .utils import hoy
 
 CATALOGOS = {
+    "tipo_reclamo": [],  # se llena con CAUSAS_RECLAMO en cargar_catalogos
     "gestion_prejudicial": [
         "Llamada telefónica", "Mensaje de WhatsApp", "Mensaje de texto (SMS)", "Correo electrónico",
         "Visita domiciliaria", "Visita al lugar de trabajo", "Notificación escrita", "Atención en oficina",
@@ -179,10 +180,13 @@ def cargar_arbol_gestion():
 def cargar_catalogos():
     """Crea los valores iniciales solo si el grupo está vacío (no pisa los cambios del administrador)."""
     db.create_all()
+    from .models import CAUSAS_RECLAMO
+
     for grupo, valores in CATALOGOS.items():
+        valores = valores or (CAUSAS_RECLAMO if grupo == "tipo_reclamo" else [])
         if Catalogo.query.filter_by(grupo=grupo).count() == 0:
             for i, v in enumerate(valores):
-                db.session.add(Catalogo(grupo=grupo, valor=v, orden=i))
+                db.session.add(Catalogo(grupo=grupo, valor=v, orden=i, fijo=grupo == "tipo_reclamo"))
     db.session.commit()
     cargar_etapas_procesales()
     cargar_arbol_gestion()

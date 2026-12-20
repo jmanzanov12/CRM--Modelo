@@ -3,6 +3,7 @@
    procesal y un avance procesal no pide con quién se habló. #}
 {% set activas = activas if activas is defined else operaciones|selectattr('estado', 'equalto', 'activa')|list %}
 {% set amplio = amplio if amplio is defined else false %}
+{% from "macros.html" import confirmar_reclamo %}
 <form method="post" action="{{ url_for('main.nueva_gestion') }}" enctype="multipart/form-data" id="formGestion">{{ csrf() }}{% if en_lista %}<input type="hidden" name="lista" value="1">{% endif %}
   <div class="row g-2">
     <div class="{{ 'col-md-6' if amplio else 'col-12' }}"><label class="form-label">Operación</label>
@@ -113,6 +114,7 @@
         <button type="button" class="btn btn-outline-secondary w-100" data-tomar><i class="bi bi-camera"></i> Fotos de la visita</button>
         <div class="small mt-1 text-success" data-cuenta></div><div class="miniaturas d-flex flex-wrap gap-2 mt-1"></div></div>
     </div>
+    {{ confirmar_reclamo(reclamos_abiertos|default([]), 'guardar la gestión') }}
     <button class="btn btn-primary w-100 btn-lg"><i class="bi bi-check2-circle"></i> Guardar gestión</button>
   </div>
   <p class="small text-muted mt-2 mb-0">Las gestiones quedan registradas con fecha, hora y usuario y no se pueden borrar.</p>
