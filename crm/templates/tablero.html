@@ -12,6 +12,12 @@
   .matriz-transicion td { min-width: 3.6rem; }
   .mt-mejor { background: #dbeafb; } .mt-igual { background: #eef0f2; outline: 2px solid #9aa5b1; outline-offset: -2px; }
   .mt-peor { background: #fde3d3; } .mt-salio { background: #e3f1e6; }
+  .ec-barra { display: flex; height: 26px; border-radius: 6px; overflow: hidden; font-size: .75rem; color: #fff; font-weight: 600; }
+  .ec-barra > div { display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+  .ec-punto { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; vertical-align: middle; }
+    .flujo-barra { display: flex; height: 22px; border-radius: 5px; overflow: hidden; font-size: .72rem; color: #fff; font-weight: 600; background: #f1f3f5; }
+  .flujo-barra > div { display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+  .fl-salio { background: #3a9d5d; } .fl-mejor { background: #257de0; } .fl-igual { background: #adb5bd; } .fl-peor { background: #f47230; } .fl-nuevo { background: #6c757d; }
   .mt-leyenda { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: middle; }
   @media print { .no-imprimir { display: none !important; } .tab-pane { display: block !important; opacity: 1 !important; } .grafico { height: 220px; } }
 </style>
@@ -54,7 +60,7 @@
 {# Indicadores principales #}
 <div class="row g-3 mb-3">
   {% set tiles = [
-    ('Cartera vigente cargada', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ d.en_mora ~ ' en mora (' ~ (d.saldo_en_mora|dinero) ~ ')', 'Todas las operaciones que vinieron en la última carga del core y no se han retirado: al día y en mora, judiciales y extrajudiciales. Las retiradas (pagadas, canceladas o que ya no vienen) no se cuentan. «En mora» = con 1 o más días de mora.'),
+    ('Cartera total cargada', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ (d.activas - d.en_mora) ~ ' al día · ' ~ d.en_mora ~ ' en mora (' ~ (d.saldo_en_mora|dinero) ~ ')', 'Todo lo que vino en la última carga del core y no se ha retirado, en todos los estados (preventiva, vigente, en resolución, vencida y castigada), con y sin juicio. Las operaciones que ya no vienen (pagadas o canceladas) no se cuentan. «En mora» = 1 o más días de mora.'),
     ('Recuperación', d.recuperado|dinero, d.tasa_recuperacion ~ '% recuperado de la cartera asignada · pagos registrados ' ~ (d.pagos|dinero), 'Recuperado = baja de saldo entre cargas + saldo de las operaciones que salieron. % recuperado = recuperado ÷ (saldo que aún queda + recuperado). Ej.: de $100.000 asignados se recuperan $15.000 → 15%.'),
     ('Casos con acuerdo vigente', d.casos_con_acuerdo, d.vigentes_en_riesgo ~ ' con cuotas vencidas', 'Operaciones con un acuerdo de pago vigente.'),
     ('% de promesas cumplidas', d.tasa_promesas ~ '%', d.promesas_cumplidas ~ ' de ' ~ (d.promesas_cumplidas + d.promesas_incumplidas) ~ ' vencidas', 'Promesas de pago cumplidas ÷ promesas cuya fecha ya pasó (cumplidas + incumplidas).'),
@@ -66,11 +72,46 @@
   {% endfor %}
 </div>
 
+{# Estado de la cartera: la forma en que la cooperativa mira su cartera. El juicio va en paralelo. #}
+{% set est = d.estados_cartera %}
+{% set total_est = est|sum(attribute='saldo') %}
+<div class="card mb-3 estado-cartera">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span class="fw-semibold"><i class="bi bi-layers"></i> ¿Cómo está la cartera hoy? <span class="text-muted fw-normal small">por estado, de menor a mayor riesgo</span></span>
+    <a class="small no-imprimir" data-bs-toggle="collapse" href="#guiaEstados" role="button"><i class="bi bi-question-circle"></i> ¿Qué significa cada estado?</a>
+  </div>
+  <div class="card-body">
+    <div class="collapse mb-3" id="guiaEstados"><div class="alert alert-light border small mb-0">
+      <ul class="mb-2">{% for x in est %}<li><span class="ec-punto" style="background: {{ x.color }}"></span> <strong>{{ x.nombre }}</strong>: {{ x.detalle }}</li>{% endfor %}</ul>
+      <strong>El juicio no es un estado:</strong> va aparte. Un caso puede estar <em>vencido y con juicio</em>, <em>castigado y con juicio</em> o, por excepción, <em>en resolución y con juicio</em>. Demandar no cambia el estado en el core; por eso cada tarjeta dice cuántos casos de ese estado tienen juicio.
+      <br><strong>Calificación (A1 a E)</strong> es la medida técnica de la SEPS; el estado es la forma sencilla de leerla. Vigente / temprana equivale a A1–A3.
+    </div></div>
+    {% if total_est %}
+    <div class="ec-barra mb-3" role="img" aria-label="Composición del saldo por estado de la cartera">
+      {% for x in est if x.saldo %}<div style="width: {{ x.pct }}%; background: {{ x.color }}" title="{{ x.nombre }}: {{ x.saldo|dinero }} ({{ x.pct }}%)">{% if x.pct >= 7 %}{{ x.pct }}%{% endif %}</div>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="row g-2">
+      {% for x in est %}
+      <div class="col-6 col-md-4 col-xl"><div class="border rounded p-2 h-100 ec-tarjeta" style="border-top: 4px solid {{ x.color }} !important">
+        <div class="small fw-semibold">{{ x.nombre }}</div>
+        <div class="text-muted" style="font-size: .72rem">{{ x.detalle }}</div>
+        <div class="fs-5 fw-bold mt-1">{{ x.saldo|dinero }}</div>
+        <div class="small text-muted">{{ x.casos }} caso{{ '' if x.casos == 1 else 's' }} · {{ x.pct }}% del saldo</div>
+        <div class="small mt-1"><i class="bi bi-bank2"></i> Con juicio: <strong>{{ x.con_juicio }}</strong>{% if x.con_juicio %} <span class="text-muted">({{ x.saldo_juicio|dinero }})</span>{% endif %}</div>
+        {% if x.con_acuerdo %}<div class="small"><i class="bi bi-hand-thumbs-up"></i> Con acuerdo: <strong>{{ x.con_acuerdo }}</strong></div>{% endif %}
+      </div></div>
+      {% endfor %}
+    </div>
+    {% if not (est|selectattr('estado', 'equalto', 'castigada')|first).casos %}<p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle"></i> Castigada sale del core: el corte debe traer una columna de castigo (p. ej. «castigado» SI/NO o «fecha_castigo»). Mientras no venga, esos casos aparecen como Vencida.</p>{% endif %}
+  </div>
+</div>
+
 <ul class="nav nav-tabs nav-tablero mb-3 no-imprimir" role="tablist">
   <li class="nav-item"><button class="nav-link {{ 'active' if seccion not in ('gestion', 'casos', 'riesgo') }}" data-bs-toggle="tab" data-bs-target="#recuperacion" data-seccion="recuperacion"><i class="bi bi-graph-down-arrow"></i> Recuperación</button></li>
   <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'gestion' }}" data-bs-toggle="tab" data-bs-target="#gestion" data-seccion="gestion"><i class="bi bi-telephone"></i> Gestión</button></li>
   <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'casos' }}" data-bs-toggle="tab" data-bs-target="#casos" data-seccion="casos"><i class="bi bi-folder2-open"></i> Casos</button></li>
-  <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'riesgo' }}" data-bs-toggle="tab" data-bs-target="#riesgo" data-seccion="riesgo"><i class="bi bi-shield-check"></i> Calificación de riesgo</button></li>
+  <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'riesgo' }}" data-bs-toggle="tab" data-bs-target="#riesgo" data-seccion="riesgo"><i class="bi bi-shield-check"></i> Evolución y calificación</button></li>
 </ul>
 
 <div class="tab-content">
@@ -262,6 +303,18 @@ let califHecho = false;
 function graficosRiesgo() {
   if (califHecho) return; califHecho = true;
   barras('gCalif', dims.calificacion.map(x => x[0]), dims.calificacion.map(x => x[1]), {dinero: true});
+  const ee = {{ d.evolucion_estados|map(attribute='fecha_txt')|list|tojson }}.map((f, i) => ({fecha: f, tipo: {{ d.evolucion_estados|map(attribute='tipo')|list|tojson }}[i], saldos: {{ d.evolucion_estados|map(attribute='saldos_num')|list|tojson }}[i]}));
+  if (document.getElementById('gEvolEstado') && ee.length) {
+    const EST = {{ ESTADOS_JS|tojson }};
+    new Chart(document.getElementById('gEvolEstado'), {type: 'bar',
+      data: {labels: ee.map(x => x.fecha + (new Set(ee.map(y => y.tipo)).size > 1 ? ' ' + x.tipo.slice(0, 5) : '')),
+        datasets: EST.map(([k, nombre, color]) => ({label: nombre, data: ee.map(x => Number(x.saldos[k])), backgroundColor: color, borderColor: '#fff', borderWidth: 1}))
+          .filter(ds => ds.data.some(v => v > 0))},
+      options: {maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+        plugins: {legend: {position: 'top', align: 'start', labels: {boxWidth: 10, boxHeight: 10}},
+          tooltip: {callbacks: {label: c => `${c.dataset.label}: ${dinero(c.raw)}`}}},
+        scales: {x: {stacked: true, grid: {display: false}}, y: {stacked: true, beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {callback: v => dinero(v).replace(',00', '')}}}}});
+  }
   const ec = {{ d.evolucion_calificacion|map(attribute='fecha_txt')|list|tojson }}.map((f, i) => ({fecha: f, tipo: {{ d.evolucion_calificacion|map(attribute='tipo')|list|tojson }}[i], saldos: {{ d.evolucion_calificacion|map(attribute='saldos_num')|list|tojson }}[i]}));
   if (document.getElementById('gEvolCalif') && ec.length) {
     // Escala secuencial de azul (A1, menos riesgo) a naranja oscuro (E, pérdida): las calificaciones tienen orden.

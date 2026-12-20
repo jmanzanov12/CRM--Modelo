@@ -1,6 +1,6 @@
 {# ======================= CASOS (conteos y cortes de la cartera activa) ======================= #}
 <div class="tab-pane fade {{ 'show active' if seccion == 'casos' }}" id="casos">
-  <p class="small text-muted">Cartera vigente cargada (al día y en mora, sin las retiradas), con los filtros de cartera, responsable y agencia (las fechas no aplican a estos conteos).</p>
+  <p class="small text-muted">Cartera total cargada (todos los estados, con y sin juicio; sin las que ya no vienen en el corte), con los filtros de cartera, responsable y agencia (las fechas no aplican a estos conteos).</p>
   <div class="row g-2 mb-3">
     {% for etiqueta, n in d.conteos_casos %}
     <div class="col-6 col-md-4 col-xl-3"><div class="card kpi h-100"><div class="card-body py-2">
@@ -35,7 +35,7 @@
 <div class="tab-pane fade {{ 'show active' if seccion == 'riesgo' }}" id="riesgo">
   <p class="small text-muted">La calificación es la que envía el core; si no la envía, el CRM la calcula con los días de mora y el segmento del crédito (tabla de la SEPS para cooperativas). Cada pago guarda la calificación que tenía el socio el día que pagó.</p>
   <div class="row g-3 mb-3">
-    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Cartera vigente por calificación</div><div class="card-body">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Cartera total por calificación (A1 a E)</div><div class="card-body">
       {% set cal = d.dimensiones.calificacion[1] %}
       <div class="grafico"><canvas id="gCalif" role="img" aria-label="Saldo de la cartera por calificación de riesgo"></canvas></div>
       <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">
@@ -54,6 +54,39 @@
       {% else %}<p class="text-muted mb-0">No hay pagos registrados en el periodo.</p>{% endif %}
     </div></div></div>
   </div>
+  {# ---------- Cómo se movió la cartera (por estado, en lenguaje sencillo) ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-arrow-left-right"></i> ¿Cómo se movió la cartera del {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}?</div><div class="card-body">
+    {% if d.flujo_estados %}
+    <p class="small text-muted mb-2">Cada fila toma los casos que estaban en ese estado al inicio del periodo y muestra dónde terminaron.
+      <span class="text-nowrap"><span class="mt-leyenda fl-salio"></span> pagaron o salieron</span> ·
+      <span class="text-nowrap"><span class="mt-leyenda fl-mejor"></span> mejoraron (bajó su mora)</span> ·
+      <span class="text-nowrap"><span class="mt-leyenda fl-igual"></span> siguen igual</span> ·
+      <span class="text-nowrap"><span class="mt-leyenda fl-peor"></span> empeoraron (subió su mora)</span></p>
+    {% for x in d.flujo_estados %}
+    <div class="border rounded p-2 mb-2">
+      <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
+        <div><span class="ec-punto" style="background: {{ x.color }}"></span> <strong>{{ x.nombre }}</strong>
+          <span class="text-muted small">· {{ x.operaciones }} caso{{ '' if x.operaciones == 1 else 's' }} al inicio · saldo {{ x.saldo|dinero }}</span></div>
+        <div class="small">Recuperado: <strong>{{ x.recuperado|dinero }}</strong> <span class="text-muted">({{ x.pct_recuperado }}% de su saldo)</span></div>
+      </div>
+      <div class="flujo-barra" role="img" aria-label="Dónde terminaron los casos que empezaron en {{ x.nombre }}">
+        {% for y in x.destinos %}<div class="fl-{{ y.mov }}" style="width: {{ y.pct }}%" title="{{ y.n }} a {{ y.hacia }} ({{ y.pct }}%)">{% if y.pct >= 9 %}{{ y.n }}{% endif %}</div>{% endfor %}
+      </div>
+      <div class="small mt-1">
+        {% if x.estado == 'Ingresó' %}Llegaron en el periodo y hoy están en: {% else %}De cada 100, <strong>{{ x.pct_salieron|round|int }}</strong> pagaron o salieron, <strong>{{ x.pct_mejoraron|round|int }}</strong> mejoraron, <strong>{{ x.pct_igual|round|int }}</strong> siguen igual y <strong class="{{ 'text-danger' if x.empeoraron }}">{{ x.pct_empeoraron|round|int }}</strong> empeoraron. Detalle: {% endif %}
+        {% for y in x.destinos %}<span class="text-nowrap">{{ y.n }} {{ 'a ' if y.clave != 'Salió' }}{{ y.hacia if y.clave != 'Salió' else 'pagaron o salieron' }}</span>{{ ' · ' if not loop.last }}{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    {% else %}<p class="text-muted mb-0">No hay cargas de cartera en el periodo. Este cuadro compara los cortes que se cargan (idealmente uno por día).</p>{% endif %}
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">Evolución del saldo por estado de la cartera (cargas completas) <i class="bi bi-info-circle small" title="Saldo de la cartera en cada carga completa, separado por estado. Si crecen En resolución, Vencida y Castigada, la cartera se está deteriorando; si crece Preventiva, mejora."></i></div><div class="card-body">
+    {% if d.evolucion_estados %}<div class="grafico"><canvas id="gEvolEstado" role="img" aria-label="Saldo de la cartera por estado en cada carga"></canvas></div>
+    {% else %}<p class="text-muted mb-0">Aún no hay cargas completas.</p>{% endif %}
+  </div></div>
+
+  <details class="card mb-3 detalle-tecnico"><summary class="card-header" style="cursor: pointer"><i class="bi bi-sliders"></i> Detalle técnico por calificación A1 a E (para el área de riesgos)</summary><div class="card-body">
   {# ---------- Evolución: transición entre calificaciones ---------- #}
   {% set ayuda_mig = 'Se compara la calificación de cada operación al inicio del periodo (la del corte anterior a su primera carga del periodo) con la del último corte del periodo. «Salió» = dejó de venir en la carga (normalmente pagó o canceló). «Ingresó» = llegó por primera vez en el periodo.' %}
   <div class="card mb-3"><div class="card-header">Evolución de la calificación en el periodo <i class="bi bi-info-circle small" title="{{ ayuda_mig }}"></i></div><div class="card-body">
@@ -96,6 +129,7 @@
     {% if d.evolucion_calificacion %}<div class="grafico"><canvas id="gEvolCalif" role="img" aria-label="Saldo de la cartera por calificación en cada carga"></canvas></div>
     {% else %}<p class="text-muted mb-0">Aún no hay cargas completas.</p>{% endif %}
   </div></div>
+  </div></details>
 
   <div class="row g-3 mb-3">
     <div class="col-12"><div class="card h-100"><div class="card-header">Recuperación según la calificación en que pagó <i class="bi bi-info-circle small" title="Cada baja de saldo y cada salida de cartera se cuenta en la calificación que tenía la operación en el corte anterior, es decir, la calificación en la que el socio pagó."></i></div><div class="card-body">

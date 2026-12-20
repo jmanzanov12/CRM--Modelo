@@ -277,6 +277,7 @@ def indicadores(flt):
     r.update(_casos(activas, nombres))
     r.update(_riesgo(flt, en_scope, activas, acuerdos))
     r["evolucion_calificacion"] = _evolucion_calificacion(r["evolucion"], en_scope)
+    r["evolucion_estados"] = _evolucion_estados(r["evolucion"], en_scope)
     return r
 
 
@@ -320,7 +321,7 @@ def _casos(activas, nombres):
                                    Operacion.tipo_proceso, Operacion.estado_procesal, Operacion.agencia,
                                    Operacion.producto, Operacion.asignado_a_id, Operacion.saldo_total,
                                    Operacion.saldo_vencido, Operacion.dias_mora, Operacion.cuotas_vencidas,
-                                   Operacion.calificacion):
+                                   Operacion.calificacion, Operacion.estado_cartera):
         ac = vig.get(o.id)
         filas.append({
             "id": o.id, "socio_id": o.socio_id, "tipo_cartera": o.tipo_cartera, "juicio": bool(o.numero_juicio),
@@ -328,6 +329,7 @@ def _casos(activas, nombres):
             "producto": o.producto, "responsable": nombres.get(o.asignado_a_id, "Sin asignar"),
             "saldo": o.saldo_total or CERO, "vencido": o.saldo_vencido or CERO, "dias": o.dias_mora or 0,
             "cuotas": o.cuotas_vencidas or 0, "calif": riesgo.calificacion(o.dias_mora, o.producto, o.calificacion),
+            "estado": riesgo.estado_cartera(o.dias_mora, o.estado_cartera),
             "acuerdo": ac[0] if ac else None, "acta": bool(ac and ac[1] == "acta"),
             "promesa": o.id in promesas, "reclamo": o.socio_id in reclamos_socio,
         })
@@ -356,7 +358,13 @@ def _casos(activas, nombres):
     ]
     situacion = lambda f: ("Con juicio" if f["juicio"] else ("Judicial sin número" if f["tipo_cartera"] == "judicial"  # noqa: E731
                            else "Extrajudicial")) + (" · con acuerdo" if f["acuerdo"] else " · sin acuerdo")
+    nombre_estado = lambda f: riesgo.NOMBRES_ESTADO[f["estado"]]  # noqa: E731
+    orden_estados = [riesgo.NOMBRES_ESTADO[e] for e in riesgo.ESTADOS_CARTERA]
     dimensiones = {
+        "estado": ("Estado de la cartera", _distribucion(filas, nombre_estado, orden_estados)),
+        "estado_juicio": ("Estado de la cartera y juicio", _distribucion(
+            filas, lambda f: nombre_estado(f) + (" · con juicio" if f["juicio"] else " · sin juicio"),
+            [n + j for n in orden_estados for j in (" · sin juicio", " · con juicio")])),
         "situacion": ("Situación (juicio y acuerdo)", _distribucion(filas, situacion)),
         "acuerdo": ("Forma del acuerdo vigente", _distribucion(
             filas, lambda f: FORMALIDADES.get(f["acuerdo"], "Sin acuerdo").split(" (")[0] if f["acuerdo"] else "Sin acuerdo")),
@@ -370,7 +378,26 @@ def _casos(activas, nombres):
         "producto": ("Producto", _distribucion(filas, lambda f: f["producto"])),
         "responsable": ("Responsable", _distribucion(filas, lambda f: f["responsable"])),
     }
-    return {"conteos_casos": conteos, "dimensiones": dimensiones}
+    return {"conteos_casos": conteos, "dimensiones": dimensiones, "estados_cartera": _estados(filas)}
+
+
+def _estados(filas):
+    """Foto de la cartera por estado (preventiva → castigada), con el juicio como dato paralelo."""
+    g = {e: {"casos": 0, "saldo": CERO, "vencido": CERO, "con_juicio": 0, "saldo_juicio": CERO, "con_acuerdo": 0}
+         for e in riesgo.ESTADOS_CARTERA}
+    for f in filas:
+        x = g[f["estado"]]
+        x["casos"] += 1
+        x["saldo"] += f["saldo"]
+        x["vencido"] += f["vencido"]
+        x["con_acuerdo"] += bool(f["acuerdo"])
+        if f["juicio"]:
+            x["con_juicio"] += 1
+            x["saldo_juicio"] += f["saldo"]
+    total = sum((x["saldo"] for x in g.values()), CERO)
+    return [{"estado": e, "nombre": riesgo.NOMBRES_ESTADO[e], "detalle": riesgo.DETALLE_ESTADO[e],
+             "color": riesgo.COLOR_ESTADO[e], **g[e], "pct": _pct(g[e]["saldo"], total),
+             "sin_juicio": g[e]["casos"] - g[e]["con_juicio"]} for e in riesgo.ESTADOS_CARTERA]
 
 
 def _riesgo(flt, en_scope, activas, acuerdos):
@@ -483,6 +510,7 @@ def _migracion(flt, en_scope):
     filas = db.session.query(
         por_op.c.baja, por_op.c.salida, d1.resultado, d1.calificacion_anterior, d1.dias_mora_anterior,
         d1.saldo_anterior, d1.saldo_total, d2.resultado, d2.calificacion, d2.dias_mora, d2.saldo_total, Operacion.producto,
+        d1.estado_cartera_anterior, d2.estado_cartera, d1.carga_id, d1.dias_mora, d1.estado_cartera,
     ).join(d1, d1.id == por_op.c.primero).join(d2, d2.id == por_op.c.ultimo) \
         .join(Operacion, Operacion.id == por_op.c.op).all()
 
@@ -492,7 +520,29 @@ def _migracion(flt, en_scope):
     cohorte = defaultdict(lambda: {"operaciones": 0, "saldo_inicial": CERO, "recuperado": CERO, "salieron": 0,
                                    "mejoraron": 0, "se mantuvo": 0, "empeoraron": 0, "saldo_final": CERO})
     mov = {k: {"operaciones": 0, "saldo": CERO} for k in ("mejoraron", "se mantuvieron", "empeoraron", "salieron", "ingresaron")}
-    for (baja_op, salida_op, r1, c1_ant, m1_ant, s1_ant, s1, r2, c2, m2, s2, producto) in filas:
+    flujo = {e: {"operaciones": 0, "saldo": CERO, "recuperado": CERO, "salieron": 0, "mejoraron": 0, "igual": 0,
+                 "empeoraron": 0, "destinos": Counter()} for e in riesgo.ESTADOS_CARTERA + (NUEVA,)}
+    # Las operaciones que llegaron en la PRIMERA carga del periodo (p. ej. la primera carga de todas) no son
+    # «ingresos» para el flujo: su punto de partida es el estado que traían en ese corte.
+    primera_carga = db.session.get(Carga, min(f[14] for f in filas)) if filas else None
+    cargas_iniciales = {c.id for c in Carga.query.filter(func.date(Carga.fecha) == func.date(primera_carga.fecha))} \
+        if primera_carga else set()
+    for (baja_op, salida_op, r1, c1_ant, m1_ant, s1_ant, s1, r2, c2, m2, s2, producto, e1_ant, e2, carga1, m1, e1) in filas:
+        # Movimiento entre estados de la cartera (lo que se muestra primero, en lenguaje sencillo)
+        if r1 == "nuevo":
+            e_ini = riesgo.estado_cartera(m1, e1) if carga1 in cargas_iniciales else NUEVA
+        else:
+            e_ini = riesgo.estado_cartera(m1_ant, e1_ant)
+        e_fin = SALIO if r2 == "retirado" else riesgo.estado_cartera(m2, e2)
+        fx = flujo[e_ini]
+        fx["operaciones"] += 1
+        fx["saldo"] += (s1 or CERO) if r1 == "nuevo" else (s1_ant or CERO)
+        fx["recuperado"] += (baja_op or 0) + (salida_op or 0)
+        fx["destinos"][e_fin] += 1
+        if e_fin == SALIO:
+            fx["salieron"] += 1
+        elif e_ini != NUEVA:
+            fx[{"mejoró": "mejoraron", "empeoró": "empeoraron"}.get(riesgo.movimiento_estado(e_ini, e_fin), "igual")] += 1
         if r1 == "nuevo":
             ini, saldo_ini = NUEVA, s1 or CERO
         else:
@@ -532,8 +582,27 @@ def _migracion(flt, en_scope):
                          for f in usadas_f]
     total_ops = sum(v["operaciones"] for v in mov.values())
     resumen = [{"movimiento": k, **v, "pct": _pct(v["operaciones"], total_ops)} for k, v in mov.items() if v["operaciones"]]
+    flujo_estados = []
+    orden_fin = riesgo.ESTADOS_CARTERA + (SALIO,)
+    for e, fx in flujo.items():
+        if not fx["operaciones"]:
+            continue
+        n = fx["operaciones"]
+        destinos = [{"hacia": riesgo.NOMBRES_ESTADO.get(k, "Pagaron o salieron de la cartera"), "clave": k, "n": v,
+                     "pct": _pct(v, n), "mov": "salio" if k == SALIO else (
+                         "nuevo" if e == NUEVA else {"mejoró": "mejor", "empeoró": "peor"}.get(
+                             riesgo.movimiento_estado(e, k), "igual"))}
+                    for k, v in sorted(fx["destinos"].items(), key=lambda kv: orden_fin.index(kv[0]))]
+        flujo_estados.append({"estado": e, "nombre": riesgo.NOMBRES_ESTADO.get(e, "Ingresaron en el periodo"),
+                              "color": riesgo.COLOR_ESTADO.get(e, "#9aa5b1"),
+                              "operaciones": n, "saldo": fx["saldo"], "recuperado": fx["recuperado"],
+                              "pct_recuperado": _pct(fx["recuperado"], fx["saldo"]),
+                              "salieron": fx["salieron"], "mejoraron": fx["mejoraron"], "igual": fx["igual"],
+                              "empeoraron": fx["empeoraron"], "destinos": destinos,
+                              "pct_salieron": _pct(fx["salieron"], n), "pct_mejoraron": _pct(fx["mejoraron"], n),
+                              "pct_igual": _pct(fx["igual"], n), "pct_empeoraron": _pct(fx["empeoraron"], n)})
     return {"matriz_transicion": matriz, "matriz_columnas": usadas_c, "migracion_cohorte": migracion_cohorte,
-            "migracion_resumen": resumen, "migracion_operaciones": total_ops}
+            "migracion_resumen": resumen, "migracion_operaciones": total_ops, "flujo_estados": flujo_estados}
 
 
 def _clase_celda(desde, hacia):
@@ -566,6 +635,36 @@ def _evolucion_calificacion(cargas, en_scope):
              "saldos_num": {k: float(suma[c["carga"]].get(k, CERO)) for k in riesgo.CALIFICACIONES}} for c in cargas]
 
 
+def _evolucion_estados(cargas, en_scope):
+    """Saldo de la cartera por estado (preventiva … castigada) en cada carga completa."""
+    ids = [c["carga"] for c in cargas]
+    if not ids:
+        return []
+    suma = defaultdict(lambda: defaultdict(lambda: CERO))
+    for carga_id, guardado, dias, saldo in db.session.query(
+            CargaDetalle.carga_id, CargaDetalle.estado_cartera, CargaDetalle.dias_mora, func.sum(CargaDetalle.saldo_total)) \
+            .filter(CargaDetalle.carga_id.in_(ids), CargaDetalle.operacion_id.in_(en_scope),
+                    CargaDetalle.resultado.notin_(["retirado", "error", "excluido"])) \
+            .group_by(CargaDetalle.carga_id, CargaDetalle.estado_cartera, CargaDetalle.dias_mora):
+        suma[carga_id][riesgo.estado_cartera(dias, guardado)] += saldo or 0
+    # Judicial y extrajudicial del mismo día se suman: el estado de la cartera es uno solo (el juicio va aparte).
+    por_dia = {}
+    for c in cargas:
+        dia = c["fecha"].date()
+        x = por_dia.setdefault(dia, {"fecha": dia, "fecha_txt": f"{dia:%d/%m/%Y}", "cargas": [], "tipo": "",
+                                     "saldos": defaultdict(lambda: CERO)})
+        x["cargas"].append(c["carga"])
+        for e in riesgo.ESTADOS_CARTERA:
+            x["saldos"][e] += suma[c["carga"]].get(e, CERO)
+    salida = []
+    for x in por_dia.values():
+        x["carga"] = ", ".join(str(i) for i in x.pop("cargas"))
+        x["saldos"] = {e: x["saldos"][e] for e in riesgo.ESTADOS_CARTERA}
+        x["saldos_num"] = {e: float(v) for e, v in x["saldos"].items()}
+        salida.append(x)
+    return salida
+
+
 # --------------------------------------------------------------------------
 # Vistas
 # --------------------------------------------------------------------------
@@ -581,7 +680,9 @@ def tablero():
                for k, (_, filas) in datos["dimensiones"].items()}
     return render_template("tablero.html", d=datos, flt=flt, usuarios=usuarios, agencias=agencias,
                            seccion=request.args.get("seccion", "recuperacion"), dims_js=dims_js,
-                           color_calif=riesgo.color, NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO)
+                           color_calif=riesgo.color, NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO,
+                           NOMBRES_ESTADO=riesgo.NOMBRES_ESTADO, COLOR_ESTADO=riesgo.COLOR_ESTADO,
+                           ESTADOS_JS=[[e, riesgo.NOMBRES_ESTADO[e], riesgo.COLOR_ESTADO[e]] for e in riesgo.ESTADOS_CARTERA])
 
 
 @bp.route("/tablero/exportar")
@@ -592,7 +693,7 @@ def exportar_tablero():
     periodo = f"{flt['desde']:%d/%m/%Y} al {flt['hasta']:%d/%m/%Y}"
     resumen = [
         ["Periodo", periodo], ["Operaciones activas", d["activas"]], ["Socios activos", d["socios_activos"]],
-        ["Saldo de la cartera vigente cargada", d["saldo_activo"]], ["Operaciones en mora", d["en_mora"]], ["Saldo en mora", d["saldo_en_mora"]], ["Operaciones judiciales", d["judicial"]],
+        ["Saldo de la cartera total cargada", d["saldo_activo"]], ["Operaciones en mora", d["en_mora"]], ["Saldo en mora", d["saldo_en_mora"]], ["Operaciones judiciales", d["judicial"]],
         ["Operaciones extrajudiciales", d["extrajudicial"]],
         ["Recuperación total (baja de saldo + salidas)", d["recuperado"]], ["Baja de saldo", d["reduccion"]],
         ["Saldo de operaciones que salieron", d["retirado"]], ["Operaciones que bajaron saldo", d["n_bajaron"]],
@@ -637,6 +738,18 @@ def exportar_tablero():
         ("Resultados", ["Resultado", "Gestiones"], [[x["resultado"], x["gestiones"]] for x in d["gestiones_resultado"]]),
         ("Etapas procesales", ["Estado procesal", "Operaciones"],
          [[x["estado"], x["operaciones"]] for x in d["etapas_procesales"]]),
+        ("Estado de la cartera", ["Estado", "Qué incluye", "Casos", "Saldo total", "Saldo vencido", "% del saldo",
+                                  "Con juicio", "Saldo con juicio", "Sin juicio", "Con acuerdo vigente"],
+         [[x["nombre"], x["detalle"], x["casos"], x["saldo"], x["vencido"], x["pct"], x["con_juicio"], x["saldo_juicio"],
+           x["sin_juicio"], x["con_acuerdo"]] for x in d["estados_cartera"]]),
+        ("Movimiento entre estados", ["Estado al inicio", "Operaciones", "Saldo al inicio", "Recuperado", "% recuperado",
+                                      "Pagaron o salieron", "Mejoraron", "Siguen igual", "Empeoraron", "Detalle"],
+         [[x["nombre"], x["operaciones"], x["saldo"], x["recuperado"], x["pct_recuperado"], x["salieron"], x["mejoraron"],
+           x["igual"], x["empeoraron"], "; ".join(f"{y['n']} a {y['hacia']}" for y in x["destinos"])]
+          for x in d["flujo_estados"]]),
+        ("Evolución por estado", ["Fecha carga", "Carga", "Tipo"] + [riesgo.NOMBRES_ESTADO[e] for e in riesgo.ESTADOS_CARTERA],
+         [[x["fecha"], x["carga"], x["tipo"]] + [x["saldos"][e] for e in riesgo.ESTADOS_CARTERA]
+          for x in d["evolucion_estados"]]),
         ("Casos", ["Indicador", "Casos"], [list(x) for x in d["conteos_casos"]]),
     ] + [
         (titulo[:31], [titulo, "Casos", "Socios", "Saldo total", "Saldo vencido", "% del saldo"],

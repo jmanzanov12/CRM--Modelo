@@ -59,6 +59,8 @@ COLUMNAS = {
                         "cuotas_capital_atrasadas"],
     "calificacion": ["calificacion", "calificacion_riesgo", "calificacion_de_riesgo", "categoria_riesgo",
                      "calif", "calificacion_requerida"],
+    # Castigo (el resto del estado de la cartera sale de los días de mora).
+    "estado_cartera": ["estado_cartera", "estado_de_cartera", "situacion_cartera", "condicion_cartera", "castigado", "castigada", "castigo", "cartera_castigada", "fecha_castigo"],
     "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento", "fecha_liquidacion"],
     "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
     "fecha_proximo_pago": ["fecha_proximo_pago", "proximo_pago", "fecha_proxima_cuota", "proxima_cuota",
@@ -396,6 +398,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         saldo_previo = op.saldo_total if resultado != "nuevo" else None
         mora_previa = op.dias_mora if resultado != "nuevo" else None
         calif_previa = riesgo.de_operacion(op) if resultado != "nuevo" else None
+        estado_previo = riesgo.estado_de_operacion(op) if resultado != "nuevo" else None
         op.tipo_cartera = tipo_cartera
         op.estado = "activa"
         op.fecha_retiro = None
@@ -403,7 +406,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         for campo, valor in datos.items():
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
                 "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante",
-                "fecha_proximo_pago", "calificacion"
+                "fecha_proximo_pago", "calificacion", "estado_cartera"
             ):
                 if valor is None:
                     continue
@@ -430,6 +433,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         det.saldo_total, det.saldo_anterior = saldo_actual, saldo_previo
         det.dias_mora, det.dias_mora_anterior = op.dias_mora, mora_previa
         det.calificacion, det.calificacion_anterior = riesgo.de_operacion(op), calif_previa
+        det.estado_cartera, det.estado_cartera_anterior = riesgo.estado_de_operacion(op), estado_previo
 
         # Asignación
         forzado = datos.get("asignar_a")
@@ -535,6 +539,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                     mensaje="No vino en esta carga", saldo_total=0, saldo_anterior=op.saldo_total,
                     dias_mora=op.dias_mora, dias_mora_anterior=op.dias_mora,
                     calificacion=riesgo.de_operacion(op), calificacion_anterior=riesgo.de_operacion(op),
+                    estado_cartera=riesgo.estado_de_operacion(op), estado_cartera_anterior=riesgo.estado_de_operacion(op),
                 ))
 
     db.session.add_all(detalles)
@@ -573,6 +578,9 @@ def _convertir(fila):
     if "calificacion" in fila:
         from .riesgo import normalizar_calificacion
         datos["calificacion"] = normalizar_calificacion(fila.get("calificacion"))
+    if "estado_cartera" in fila:
+        # Si el core deja de marcarla (p. ej. se levantó el castigo), se limpia: por eso se guarda también el vacío.
+        datos["estado_cartera"] = riesgo.normalizar_estado_cartera(fila.get("estado_cartera")) or ""
     if "cedula_garante" in fila and fila.get("cedula_garante"):
         datos["cedula_garante"] = limpiar_cedula(fila.get("cedula_garante"))
     if datos.get("saldo_total") is None and datos.get("saldo_capital") is not None:

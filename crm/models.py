@@ -182,6 +182,9 @@ class Operacion(db.Model):
     tipo_proceso = db.Column(db.String(20))  # ver TIPOS_PROCESO
     # Calificación de riesgo enviada por el core (A1…E). Si no viene, se calcula (ver crm/riesgo.py).
     calificacion = db.Column(db.String(3))
+    # Marca del core: «castigada». Si no viene, el estado de la cartera
+    # (preventiva, vigente, en resolución, vencida) se calcula con los días de mora (ver crm/riesgo.py).
+    estado_cartera = db.Column(db.String(12))
     # Control de cartera
     estado = db.Column(db.String(15), default="activa", index=True)  # activa | retirada
     asignado_a_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), index=True)
@@ -278,6 +281,9 @@ class CargaDetalle(db.Model):
     # evolutivo de cada socio y de la matriz de transición entre calificaciones.
     calificacion = db.Column(db.String(3))
     calificacion_anterior = db.Column(db.String(3))
+    # Estado de la cartera en este corte y en el anterior (preventiva … castigada): base del «cómo se movió».
+    estado_cartera = db.Column(db.String(12))
+    estado_cartera_anterior = db.Column(db.String(12))
 
     carga = db.relationship("Carga", back_populates="detalles")
     operacion = db.relationship("Operacion")

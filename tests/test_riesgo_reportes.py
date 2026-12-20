@@ -170,3 +170,44 @@ def test_evolucion_y_transicion_de_calificacion(app):
     hist = load_workbook(BytesIO(c.get(f"/socio/{socio1}/exportar").data))
     filas = list(hist["Saldos y calificación por carga"].iter_rows(min_row=2, values_only=True))
     assert [f[10:13] for f in filas] == [(None, "B1", None), ("B1", "A2", "mejoró")]
+
+
+def test_estado_de_cartera_por_dias_y_castigo():
+    from crm.riesgo import estado_cartera, normalizar_estado_cartera
+    assert [estado_cartera(d) for d in (0, 1, 30, 31, 180, 181, 900)] == \
+        ["preventiva", "vigente", "vigente", "resolucion", "resolucion", "vencida", "vencida"]
+    # El castigo lo marca el core y manda sobre los días de mora; un «VENCIDO» del core no se toma.
+    assert estado_cartera(400, normalizar_estado_cartera("CASTIGADO")) == "castigada"
+    assert estado_cartera(400, normalizar_estado_cartera("SI")) == "castigada"
+    assert normalizar_estado_cartera("NO") is None and normalizar_estado_cartera("VENCIDO") is None
+
+
+def test_tablero_por_estado_de_cartera_con_juicio_paralelo(app):
+    c = app.test_client()
+    login(c, "admin")
+    archivo = excel([
+        ("0401234567", "PEREZ JUAN", "OP1", 1000, 0, "", ""),
+        ("0402222222", "LOPEZ ANA", "OP2", 800, 12, "", ""),
+        ("0403333333", "RUIZ LUIS", "OP3", 5000, 200, "17230-2026-00123", ""),
+        ("0404444444", "MORA EVA", "OP4", 3000, 700, "17230-2025-00999", "CASTIGADO"),
+        ("0405555555", "SOLIS PIA", "OP5", 2000, 90, "", ""),
+    ], encabezado=("Identificación", "nombreCompleto", "Operación", "TotalaCancelar", "diasMoraCapital",
+                   "Número de juicio", "Castigado"))
+    r = c.post("/cargas", data={"tipo_cartera": "extrajudicial", "modo": "completa",
+                                "archivo": (archivo, "cartera.xlsx")}, content_type="multipart/form-data",
+               follow_redirects=True)
+    assert "Carga aplicada" in r.get_data(as_text=True)
+    html = c.get("/tablero?seccion=riesgo").get_data(as_text=True)
+    assert "Cartera total cargada" in html and "Cartera vigente cargada" not in html
+    assert "¿Cómo está la cartera hoy?" in html and "¿Cómo se movió la cartera" in html
+    from crm.tablero import indicadores, _filtros
+    with app.test_request_context("/tablero"):
+        from flask_login import login_user
+        from crm.models import User
+        login_user(User.query.filter_by(usuario="admin").one())
+        est = {x["estado"]: x for x in indicadores(_filtros())["estados_cartera"]}
+    assert [est[e]["casos"] for e in ("preventiva", "vigente", "resolucion", "vencida", "castigada")] == [1, 1, 1, 1, 1]
+    # El juicio va en paralelo: la vencida y la castigada tienen juicio, las demás no.
+    assert est["vencida"]["con_juicio"] == 1 and est["castigada"]["con_juicio"] == 1 and est["resolucion"]["con_juicio"] == 0
+    wb = load_workbook(BytesIO(c.get("/tablero/exportar").data))
+    assert "Estado de la cartera" in wb.sheetnames and "Movimiento entre estados" in wb.sheetnames

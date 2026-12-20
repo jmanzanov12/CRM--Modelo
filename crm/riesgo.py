@@ -114,3 +114,70 @@ def tramo_pago(dias):
         if d >= desde and (hasta is None or d <= hasta):
             return nombre
     return TRAMOS_PAGO[-1][2]
+
+
+# --------------------------------------------------------------------------
+# Estado de la cartera (preventiva, vigente, en resolución, vencida, castigada)
+# --------------------------------------------------------------------------
+# Es la forma en que la cooperativa habla de su cartera. Sale de los días de mora, salvo el castigo, que lo
+# marca el core. El juicio NO es un estado: va en paralelo
+# (una operación vencida o castigada puede tener juicio, y excepcionalmente una en resolución).
+ESTADOS_CARTERA = ("preventiva", "vigente", "resolucion", "vencida", "castigada")
+NOMBRES_ESTADO = {
+    "preventiva": "Preventiva", "vigente": "Vigente / temprana", "resolucion": "En resolución",
+    "vencida": "Vencida", "castigada": "Castigada",
+}
+DETALLE_ESTADO = {
+    "preventiva": "Al día (0 días de mora): se gestiona antes de que venza la cuota.",
+    "vigente": "1 a 30 días de mora (hasta A3): mora temprana.",
+    "resolucion": "31 a 180 días de mora.",
+    "vencida": "181 días o más: declarada de plazo vencido.",
+    "castigada": "El core la marcó como castigada (sale del balance, pero se sigue cobrando).",
+}
+# Colores en orden de menor a mayor riesgo (azul → naranja → café); sin rojo, que es de las alertas.
+COLOR_ESTADO = {"preventiva": "#5f9fdf", "vigente": "#2f6fb0", "resolucion": "#f4a06a", "vencida": "#c8642a",
+                "castigada": "#5b3a29"}
+LIMITES_ESTADO = (("preventiva", 0), ("vigente", 30), ("resolucion", 180))
+
+
+def normalizar_estado_cartera(valor):
+    """Lee lo que envía el core (columna de estado o de castigo) y devuelve 'castigada' o None.
+
+    Solo el castigo manda sobre los días de mora: lo demás se calcula (un «VENCIDO» del core puede significar
+    cualquier atraso, por eso no se toma). Acepta «CASTIGADO», marcas («SI», «S», «X», «1») o una fecha de castigo.
+    """
+    if valor is None:
+        return None
+    if hasattr(valor, "year"):  # fecha de castigo
+        return "castigada"
+    v = normalizar(str(valor)).strip()
+    if not v or v in ("no", "n", "0", "false", "falso", "-", "ninguno"):
+        return None
+    if "castig" in v:
+        return "castigada"
+    if v in ("si", "s", "x", "1", "true", "verdadero"):
+        return "castigada"
+    if any(ch.isdigit() for ch in v) and ("/" in v or "-" in v):  # fecha escrita como texto
+        return "castigada"
+    return None
+
+
+def estado_cartera(dias_mora, del_core=None):
+    """Estado de la cartera de una operación: el que marca el core (castigo/plazo vencido) o el de sus días de mora."""
+    marcado = del_core if del_core in ESTADOS_CARTERA else normalizar_estado_cartera(del_core)
+    dias = max(int(dias_mora or 0), 0)
+    por_dias = next((e for e, tope in LIMITES_ESTADO if dias <= tope), "vencida")
+    if marcado and ESTADOS_CARTERA.index(marcado) > ESTADOS_CARTERA.index(por_dias):
+        return marcado
+    return por_dias
+
+
+def estado_de_operacion(op):
+    return estado_cartera(op.dias_mora, getattr(op, "estado_cartera", None))
+
+
+def movimiento_estado(antes, despues):
+    if antes not in ESTADOS_CARTERA or despues not in ESTADOS_CARTERA:
+        return None
+    a, d = ESTADOS_CARTERA.index(antes), ESTADOS_CARTERA.index(despues)
+    return "mejoró" if d < a else ("empeoró" if d > a else "se mantuvo")
