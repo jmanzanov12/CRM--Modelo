@@ -77,8 +77,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
-<script src="{{ url_for('static', filename='fotos.js') }}"></script>
+<script src="{{ estatico('plan_pagos.js') }}"></script>
+<script src="{{ estatico('fotos.js') }}"></script>
 {% include "socios/_scripts_ficha.html" %}
 <script>
 // Cada formulario de esta pestaña vuelve a esta misma pantalla al guardar

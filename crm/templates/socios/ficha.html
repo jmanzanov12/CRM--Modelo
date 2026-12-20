@@ -526,7 +526,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
+<script src="{{ estatico('plan_pagos.js') }}"></script>
 {% if evolucion %}<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
 <script>
 (function () {
@@ -542,7 +542,7 @@
   });
 })();
 </script>{% endif %}
-<script src="{{ url_for('static', filename='fotos.js') }}"></script>
+<script src="{{ estatico('fotos.js') }}"></script>
 {% if puntos_mapa %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
 <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
 <script>
@@ -580,9 +580,11 @@
     if (capa) return;
     cargas = 0;
     capa = document.createElement('div'); capa.className = 'registro-ampliado';
-    capa.innerHTML = `<div class="barra"><i class="bi bi-arrows-fullscreen"></i><strong class="flex-grow-1">Registro de gestión ampliado</strong>
-      <button type="button" class="btn btn-sm btn-light" id="cerrarAmpliado"><i class="bi bi-fullscreen-exit"></i> Cerrar y volver a la ficha</button></div>
-      <iframe title="Registro de gestión" src="{{ url_for('main.registrar', socio_id=socio.id, embebido=1) }}"></iframe>`;
+    // Estilos también aquí: si el celular aún tiene una copia antigua de estilo.css, la vista ampliada igual se ve
+    capa.style.cssText = 'position:fixed;inset:0;z-index:1045;background:#f4f6f9;display:flex;flex-direction:column;';
+    capa.innerHTML = `<div class="barra" style="background:#1b2a41;color:#fff;padding:.5rem 1rem;display:flex;align-items:center;gap:.75rem;flex:0 0 auto"><i class="bi bi-arrows-fullscreen"></i><strong class="flex-grow-1">Registro ampliado</strong>
+      <button type="button" class="btn btn-sm btn-light" id="cerrarAmpliado"><i class="bi bi-fullscreen-exit"></i> <span class="d-none d-sm-inline">Cerrar y volver a la ficha</span><span class="d-sm-none">Cerrar</span></button></div>
+      <iframe title="Registro de gestión" style="flex:1 1 auto;min-height:0;width:100%;border:0;background:#f4f6f9" src="{{ url_for('main.registrar', socio_id=socio.id, embebido=1) }}"></iframe>`;
     document.body.appendChild(capa); document.body.classList.add('overflow-hidden');
     capa.querySelector('iframe').addEventListener('load', () => { cargas++; });
     capa.querySelector('#cerrarAmpliado').addEventListener('click', cerrar);
