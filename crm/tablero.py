@@ -10,7 +10,7 @@ Para agregar un indicador: calcúlelo en `indicadores()`, muéstrelo en template
 y agréguelo a la exportación en `exportar_tablero()`.
 """
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from flask import Blueprint, abort, current_app, render_template, request
@@ -18,7 +18,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import and_, case, func
 from sqlalchemy.orm import aliased, joinedload
 
-from . import exportar, riesgo
+from . import exportar, historico, riesgo
 from .auth import operaciones_visibles, puede_ver_socio
 from .models import (FORMALIDADES, TIPOS_CARTERA, TIPOS_PROCESO, Reclamo, Acuerdo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      HistorialAsignacion, Operacion, Pago, Socio, User, db)
@@ -35,18 +35,60 @@ CERO = Decimal("0")
 # --------------------------------------------------------------------------
 # Filtros comunes
 # --------------------------------------------------------------------------
+VISTAS = {"hoy": "Hoy", "dia": "Un día", "mes": "Un mes", "anio": "Un año", "comparar": "Comparar"}
+
+
+def _periodo(valor):
+    """'2026-11' → noviembre 2026; '2026' → año 2026. Devuelve {desde, hasta, etiqueta} o None.
+    El periodo en curso termina hoy."""
+    h = hoy()
+    try:
+        if valor and len(valor) == 7:
+            anio, mes = int(valor[:4]), int(valor[5:7])
+            desde, hasta, etiqueta = date(anio, mes, 1), historico.fin_de_mes(anio, mes), historico.nombre_mes(anio, mes)
+        elif valor and len(valor) == 4:
+            anio = int(valor)
+            desde, hasta, etiqueta = date(anio, 1, 1), date(anio, 12, 31), f"Año {anio}"
+        else:
+            return None
+    except ValueError:
+        return None
+    if desde > h:
+        return None
+    return {"desde": desde, "hasta": min(hasta, h), "etiqueta": etiqueta, "valor": valor}
+
+
 def _filtros():
     h = hoy()
     f = request.args
+    vista = f.get("vista") if f.get("vista") in VISTAS else "hoy"
     try:
         desde = a_fecha(f.get("desde")) or h - timedelta(days=30)
         hasta = a_fecha(f.get("hasta")) or h
     except ValueError:
         desde, hasta = h - timedelta(days=30), h
-    return {
+    flt = {
         "desde": desde, "hasta": hasta, "tipo": f.get("tipo") or "",
         "responsable": f.get("responsable", type=int), "agencia": f.get("agencia") or "",
+        "vista": vista, "foto": None, "etiqueta": None, "comparar_con": None,
     }
+    mes_actual, mes_anterior = f"{h:%Y-%m}", f"{(h.replace(day=1) - timedelta(days=1)):%Y-%m}"
+    if vista == "dia":
+        try:
+            dia = min(a_fecha(f.get("fecha")) or h, h)
+        except ValueError:
+            dia = h
+        flt.update(desde=dia, hasta=dia, foto=dia, etiqueta=f"{dia:%d/%m/%Y}", fecha=dia)
+    elif vista in ("mes", "anio", "comparar"):
+        defecto = mes_actual if vista != "anio" else str(h.year)
+        p = _periodo(f.get("periodo") or defecto) or _periodo(defecto)
+        flt.update(desde=p["desde"], hasta=p["hasta"], foto=p["hasta"], etiqueta=p["etiqueta"], periodo=p["valor"])
+        if vista == "comparar":
+            defecto_b = mes_anterior if len(p["valor"]) == 7 else str(int(p["valor"]) - 1)
+            b = _periodo(f.get("periodo_b") or defecto_b) or _periodo(defecto_b)
+            flt["comparar_con"] = {**flt, **b, "foto": b["hasta"], "etiqueta": b["etiqueta"], "periodo": b["valor"],
+                                   "vista": "mes", "comparar_con": None}
+    return flt
 
 
 def _operaciones(flt):
@@ -275,6 +317,9 @@ def indicadores(flt):
         .filter(Operacion.tipo_cartera == "judicial").count()
 
     r.update(_casos(activas, nombres))
+    if flt.get("foto"):
+        _aplicar_foto(r, historico.foto(flt["foto"], en_scope, flt["tipo"]))
+    r["tendencia"] = _tendencia(flt, en_scope)
     r.update(_riesgo(flt, en_scope, activas, acuerdos))
     r["evolucion_calificacion"] = _evolucion_calificacion(r["evolucion"], en_scope)
     r["evolucion_estados"] = _evolucion_estados(r["evolucion"], en_scope)
@@ -379,6 +424,69 @@ def _casos(activas, nombres):
         "responsable": ("Responsable", _distribucion(filas, lambda f: f["responsable"])),
     }
     return {"conteos_casos": conteos, "dimensiones": dimensiones, "estados_cartera": _estados(filas)}
+
+
+def _aplicar_foto(r, f):
+    """Reemplaza la «foto» de la cartera (estado, mora, calificación) por la de una fecha pasada."""
+    r["foto"] = f
+    r["estados_cartera"] = f["estados"]
+    r["saldo_activo"], r["activas"] = f["saldo"], f["casos"]
+    r["en_mora"], r["saldo_en_mora"] = f["en_mora"], f["saldo_en_mora"]
+    r["dimensiones"]["calificacion"] = ("Calificación de riesgo", [
+        {"grupo": c["calificacion"], "casos": c["casos"], "socios": c["casos"], "saldo": c["saldo"], "vencido": CERO,
+         "pct": c["pct"]} for c in f["calificaciones"]])
+
+
+def _tendencia(flt, en_scope):
+    """Últimos 12 meses al cierre de cada mes: saldo por estado, % en mora y casos con juicio."""
+    filas = []
+    for t in historico.tendencia(flt["foto"] or hoy(), en_scope, flt["tipo"]):
+        f = t["foto"]
+        filas.append({"etiqueta": t["etiqueta"], "periodo": f"{t['anio']}-{t['mes']:02d}", "saldo": f["saldo"],
+                      "casos": f["casos"], "pct_mora": f["pct_mora"], "con_juicio": f["con_juicio"],
+                      "fecha_corte": f["fecha_corte"],
+                      "saldos": {x["estado"]: x["saldo"] for x in f["estados"]},
+                      "saldos_num": {x["estado"]: float(x["saldo"]) for x in f["estados"]}})
+    return filas
+
+
+# (etiqueta, clave, formato, ¿es mejor que suba?)
+COMPARABLES = [
+    ("Cartera total", "saldo_activo", "dinero", None), ("Operaciones", "activas", "numero", None),
+    ("Saldo en mora", "saldo_en_mora", "dinero", False), ("Operaciones en mora", "en_mora", "numero", False),
+] + [(f"Saldo {riesgo.NOMBRES_ESTADO[e].lower()}", f"estado:{e}", "dinero", e == "preventiva" or None)
+     for e in riesgo.ESTADOS_CARTERA] + [
+    ("Casos con juicio", "con_juicio", "numero", None),
+    ("Recuperación (baja de saldo + salidas)", "recuperado", "dinero", True), ("Pagos registrados", "pagos", "dinero", True),
+    ("% recuperado", "tasa_recuperacion", "pct", True),
+    ("Gestiones", "gestiones", "numero", True), ("% de casos gestionados", "cobertura", "pct", True),
+    ("% de contacto efectivo", "contactabilidad", "pct", True),
+    ("Acuerdos y actas registrados", "acuerdos_periodo", "numero", True), ("Monto acordado", "acuerdos_monto", "dinero", True),
+    ("Actas transaccionales", "actas", "numero", True), ("% de acuerdos cumplidos", "tasa_cumplimiento_acuerdos", "pct", True),
+    ("Promesas de pago", "promesas", "numero", True), ("% de promesas cumplidas", "tasa_promesas", "pct", True),
+    ("Avances procesales registrados", "avances_procesales", "numero", True),
+]
+
+
+def _valor(d, clave):
+    if clave.startswith("estado:"):
+        return next(x["saldo"] for x in d["estados_cartera"] if x["estado"] == clave[7:])
+    if clave == "con_juicio":
+        return sum(x["con_juicio"] for x in d["estados_cartera"])
+    return d.get(clave) or 0
+
+
+def comparativo(a, b):
+    """Filas del comparativo: valor en el periodo base (b), en el elegido (a), diferencia y si es buena noticia."""
+    filas = []
+    for etiqueta, clave, formato, sube_bien in COMPARABLES:
+        va, vb = _valor(a, clave), _valor(b, clave)
+        dif = va - vb
+        pct = round(float(dif) * 100 / float(vb), 1) if vb else None
+        tono = "neutro" if not dif or sube_bien is None else ("bueno" if (dif > 0) == sube_bien else "malo")
+        filas.append({"indicador": etiqueta, "formato": formato, "a": va, "b": vb, "dif": dif, "pct": pct, "tono": tono,
+                      "flecha": "↑" if dif > 0 else ("↓" if dif < 0 else "=")})
+    return filas
 
 
 def _estados(filas):
@@ -673,6 +781,10 @@ def _evolucion_estados(cargas, en_scope):
 def tablero():
     flt = _filtros()
     datos = indicadores(flt)
+    if flt["comparar_con"]:
+        base = indicadores(flt["comparar_con"])
+        datos["comparativo"] = comparativo(datos, base)
+        datos["comparativo_estados"] = {"a": datos["estados_cartera"], "b": base["estados_cartera"]}
     usuarios = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre).all() \
         if current_user.rol in ("admin", "lider", "jefe_agencia") else []
     agencias = [a for (a,) in db.session.query(Operacion.agencia).distinct().order_by(Operacion.agencia) if a]
@@ -682,7 +794,8 @@ def tablero():
                            seccion=request.args.get("seccion", "recuperacion"), dims_js=dims_js,
                            color_calif=riesgo.color, NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO,
                            NOMBRES_ESTADO=riesgo.NOMBRES_ESTADO, COLOR_ESTADO=riesgo.COLOR_ESTADO,
-                           ESTADOS_JS=[[e, riesgo.NOMBRES_ESTADO[e], riesgo.COLOR_ESTADO[e]] for e in riesgo.ESTADOS_CARTERA])
+                           ESTADOS_JS=[[e, riesgo.NOMBRES_ESTADO[e], riesgo.COLOR_ESTADO[e]] for e in riesgo.ESTADOS_CARTERA],
+                           VISTAS=VISTAS, primera_fecha=historico.primera_fecha(), hoy_=hoy())
 
 
 @bp.route("/tablero/exportar")
@@ -691,6 +804,21 @@ def exportar_tablero():
     flt = _filtros()
     d = indicadores(flt)
     periodo = f"{flt['desde']:%d/%m/%Y} al {flt['hasta']:%d/%m/%Y}"
+    hojas_extra = []
+    if flt["comparar_con"]:
+        base = indicadores(flt["comparar_con"])
+        a, b = flt["etiqueta"], flt["comparar_con"]["etiqueta"]
+        hojas_extra.append(("Comparativo", ["Indicador", b, a, "Diferencia", "Variación %", "Lectura"],
+                            [[x["indicador"], x["b"], x["a"], x["dif"], x["pct"],
+                              {"bueno": "Mejoró", "malo": "Empeoró"}.get(x["tono"], "")]
+                             for x in comparativo(d, base)]))
+    if d.get("foto"):
+        periodo += f" · foto de la cartera al {flt['foto']:%d/%m/%Y} (corte del " + \
+            (f"{d['foto']['fecha_corte']:%d/%m/%Y})" if d["foto"]["fecha_corte"] else "sin cortes)")
+    hojas_extra.append(("Tendencia 12 meses", ["Mes", "Fecha del corte", "Cartera total", "Operaciones", "% en mora",
+                                               "Casos con juicio"] + [riesgo.NOMBRES_ESTADO[e] for e in riesgo.ESTADOS_CARTERA],
+                        [[x["etiqueta"], x["fecha_corte"], x["saldo"], x["casos"], x["pct_mora"], x["con_juicio"]]
+                         + [x["saldos"][e] for e in riesgo.ESTADOS_CARTERA] for x in d["tendencia"]]))
     resumen = [
         ["Periodo", periodo], ["Operaciones activas", d["activas"]], ["Socios activos", d["socios_activos"]],
         ["Saldo de la cartera total cargada", d["saldo_activo"]], ["Operaciones en mora", d["en_mora"]], ["Saldo en mora", d["saldo_en_mora"]], ["Operaciones judiciales", d["judicial"]],
@@ -719,7 +847,7 @@ def exportar_tablero():
     ]
     for estado, n in d["acuerdos_estado"].items():
         resumen.append([f"Acuerdos {estado}s", n])
-    return exportar.libro("tablero", [
+    return exportar.libro("tablero", hojas_extra + [
         ("Resumen", ["Indicador", "Valor"], resumen),
         ("Recuperación por responsable", ["Responsable", "Operaciones activas", "Saldo activo", "Baja de saldo",
                                           "Saldo de operaciones que salieron", "Recuperación total", "Pagos registrados", "% recuperado de su cartera"],

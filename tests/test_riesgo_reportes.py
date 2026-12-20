@@ -230,3 +230,49 @@ def test_reporte_de_castigados_y_corte_diario_no_se_retiran_entre_si(app):
         assert estados["N1"][0] == "activa" and estados["C1"] == ("activa", "castigada")
         procesar_carga(normal + castigo[:0] + [dict(castigo[0], numero_operacion="C2")], "extrajudicial", admin)
         assert Operacion.query.filter_by(numero="C1").one().estado == "retirada"  # el nuevo reporte ya no la trae
+
+
+def test_fecha_del_corte_desde_el_nombre_del_archivo():
+    from datetime import date
+    from crm.historico import fecha_de_nombre
+    assert fecha_de_nombre("Cartera 17 diciembre 2026 8 am.xlsx") == date(2026, 12, 17)
+    assert fecha_de_nombre("Cartera noviembre 2023.xlsx") == date(2023, 11, 30)
+    assert fecha_de_nombre("Cartera al 10 de agosto de 2023.xlsx") == date(2023, 8, 10)
+    assert fecha_de_nombre("corte_2026-03-05.csv") == date(2026, 3, 5)
+    assert fecha_de_nombre("cartera.xlsx") is None
+
+
+def test_carga_historica_y_tablero_por_fechas_y_comparativo(app):
+    from datetime import date, timedelta
+    from crm.historico import procesar_historica
+    from crm.importer import procesar_carga
+    from crm.models import Carga, User
+    from crm.utils import hoy
+    c = app.test_client()
+    login(c, "admin")
+    with app.app_context():
+        admin = User.query.filter_by(usuario="admin").one()
+        actual = [{"cedula": "0401234567", "nombre": "A", "numero_operacion": "N1", "saldo_total": 100, "dias_mora": 0}]
+        procesar_carga(actual, "extrajudicial", admin)
+        anterior = hoy().replace(day=1) - timedelta(days=3)
+        viejo = [{"cedula": "0401234567", "nombre": "A", "numero_operacion": "N1", "saldo_total": 500, "dias_mora": 45,
+                  "estado_cartera": "RESOLUCION"},
+                 {"cedula": "0402222222", "nombre": "B", "numero_operacion": "V9", "saldo_total": 900, "dias_mora": 300,
+                  "estado_cartera": "VENCIDA"}]
+        carga = procesar_historica(viejo, "extrajudicial", admin, anterior, "Cartera vieja.xlsx")
+        assert carga.modo == "historica" and carga.fecha.date() == anterior
+        # La cartera actual no cambió: N1 sigue activa con su saldo de hoy; V9 quedó como retirada (historia).
+        n1, v9 = Operacion.query.filter_by(numero="N1").one(), Operacion.query.filter_by(numero="V9").one()
+        assert n1.estado == "activa" and float(n1.saldo_total) == 100 and v9.estado == "retirada"
+        assert Carga.query.count() == 2
+    html = c.get(f"/tablero?vista=dia&fecha={anterior.isoformat()}").get_data(as_text=True)
+    assert "¿Cómo estaba la cartera" in html and "1,400.00" in html
+    mes_ant, mes_act = f"{anterior:%Y-%m}", f"{hoy():%Y-%m}"
+    html = c.get(f"/tablero?vista=comparar&periodo={mes_act}&periodo_b={mes_ant}").get_data(as_text=True)
+    assert "Comparativo:" in html and "Saldo en resolución" in html
+    html = c.get("/tablero?vista=anio&seccion=riesgo").get_data(as_text=True)
+    assert "Tendencia: saldo por estado" in html
+    wb = load_workbook(BytesIO(c.get(f"/tablero/exportar?vista=comparar&periodo={mes_act}&periodo_b={mes_ant}").data))
+    assert wb.sheetnames[0] == "Comparativo" and "Tendencia 12 meses" in wb.sheetnames
+    filas = {r[0]: r for r in wb["Comparativo"].iter_rows(values_only=True)}
+    assert filas["Cartera total"][1] == 1400 and filas["Cartera total"][2] == 100

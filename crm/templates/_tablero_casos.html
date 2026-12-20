@@ -54,6 +54,21 @@
       {% else %}<p class="text-muted mb-0">No hay pagos registrados en el periodo.</p>{% endif %}
     </div></div></div>
   </div>
+  {# ---------- Tendencia de los últimos 12 meses ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-graph-up"></i> Tendencia: saldo por estado al cierre de cada mes <span class="fw-normal text-muted small">(últimos 12 meses con cortes)</span></div><div class="card-body">
+    {% if d.tendencia %}
+    <div class="grafico"><canvas id="gTendencia" role="img" aria-label="Saldo por estado al cierre de cada mes"></canvas></div>
+    <div class="table-responsive mt-2"><table class="table table-sm tabla-compacta mb-0 text-end small">
+      <thead><tr><th class="text-start text-nowrap">Mes</th>{% for x in d.tendencia %}<th><a href="{{ url_for('tablero.tablero', vista='mes', periodo=x.periodo, seccion='riesgo') }}">{{ x.etiqueta }}</a></th>{% endfor %}</tr></thead>
+      <tbody>
+        <tr><td class="text-start text-nowrap">Cartera total</td>{% for x in d.tendencia %}<td class="text-nowrap" title="{{ x.saldo|dinero }}">$ {{ '%.2f'|format(x.saldo / 1000000) }} M</td>{% endfor %}</tr>
+        <tr><td class="text-start text-nowrap">% en mora</td>{% for x in d.tendencia %}<td>{{ x.pct_mora }}%</td>{% endfor %}</tr>
+        <tr><td class="text-start text-nowrap">Casos con juicio</td>{% for x in d.tendencia %}<td>{{ x.con_juicio }}</td>{% endfor %}</tr>
+        <tr class="small text-muted"><td class="text-start text-nowrap">Corte usado</td>{% for x in d.tendencia %}<td>{{ x.fecha_corte.strftime('%d/%m') if x.fecha_corte }}</td>{% endfor %}</tr>
+      </tbody></table></div>
+    {% else %}<p class="text-muted mb-0">Aún no hay cortes cargados. Para ver meses o años anteriores, suba cortes antiguos como <a href="{{ url_for('main.cargas') }}">carga histórica</a>.</p>{% endif %}
+  </div></div>
+
   {# ---------- Cómo se movió la cartera (por estado, en lenguaje sencillo) ---------- #}
   <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-arrow-left-right"></i> ¿Cómo se movió la cartera del {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}?</div><div class="card-body">
     {% if d.flujo_estados %}

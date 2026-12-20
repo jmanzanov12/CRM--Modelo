@@ -101,6 +101,7 @@ RESULTADOS = {
     "retirado": "Retirado",
     "excluido": "Excluido (doble asignación)",
     "error": "Error",
+    "historico": "Foto histórica",
 }
 
 
