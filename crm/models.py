@@ -117,6 +117,10 @@ class Socio(db.Model):
     fecha_actualizacion_datos = db.Column(db.DateTime)
     # Medios por los que el socio pidió no ser contactado (llamada,mensaje,correo,visita,escrito)
     no_contactar = db.Column(db.String(100))
+    # A qué dato se envían las notificaciones automáticas, elegido en la ficha (vacío = el principal).
+    aviso_correo = db.Column(db.String(150))
+    aviso_celular = db.Column(db.String(60))  # WhatsApp y SMS
+    aviso_llamada = db.Column(db.String(60))  # llamada con bot
     # "manual" = registrado a mano (p. ej. vino a la oficina y no estaba en la base). Cuando luego llega
     # en una carga masiva, la carga solo completa los datos que faltan y no cambia lo registrado a mano.
     origen = db.Column(db.String(10), default="carga")  # carga | manual

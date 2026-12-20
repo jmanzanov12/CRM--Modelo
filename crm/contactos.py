@@ -125,6 +125,50 @@ def para_avisos(socio, tipos):
     return resultado
 
 
+# Notificaciones automáticas: a qué dato van, por medio. Vacío = automático (el principal y, si no sirve, otro).
+AVISOS = {
+    "correo": ("aviso_correo", ["correo"], "Correo"),
+    "mensaje": ("aviso_celular", ["celular"], "WhatsApp y SMS"),
+    "llamada": ("aviso_llamada", ["celular", "telefono"], "Llamada (bot)"),
+}
+MEDIO_AVISO = {"correo": "correo", "whatsapp": "mensaje", "sms": "mensaje", "llamada": "llamada"}
+
+
+def _valido(tipo_aviso, valor):
+    if tipo_aviso == "correo":
+        return bool(valor and _CORREO.match(valor.strip()))
+    num = _solo_digitos(valor)
+    if tipo_aviso == "mensaje":  # celular: 09… de Ecuador o número internacional
+        return (len(num) == 10 and num.startswith("09")) or (len(num) >= 11 and not num.startswith("0"))
+    return len(num) >= 9
+
+
+def destino_aviso(socio, canal):
+    """(valor, elegido) al que se envía la notificación automática del canal; (None, False) si no hay."""
+    tipo_aviso = MEDIO_AVISO[canal]
+    campo, tipos, _ = AVISOS[tipo_aviso]
+    elegido = getattr(socio, campo)
+    if elegido:
+        baja = [v for t in tipos for v in dados_de_baja(socio, t)]
+        if not any(_mismo(tipos[0], elegido, b) for b in baja) and _valido(tipo_aviso, elegido):
+            return elegido, True
+    for _, valor in para_avisos(socio, tipos):
+        if _valido(tipo_aviso, valor):
+            return valor, False
+    return None, False
+
+
+def destinos_de_avisos(socio):
+    """Para la ficha: {medio: {"valor", "elegido", "nombre", "opciones"}}."""
+    filas = [f for f in lista(socio) if f["activo"] and f["pertenece"] == "titular"]
+    resultado = {}
+    for medio, (campo, tipos, nombre) in AVISOS.items():
+        valor, elegido = destino_aviso(socio, {"correo": "correo", "mensaje": "whatsapp", "llamada": "llamada"}[medio])
+        resultado[medio] = {"valor": valor, "elegido": elegido, "nombre": nombre, "campo": campo,
+                            "opciones": [f for f in filas if f["tipo"] in tipos and _valido(medio, f["valor"])]}
+    return resultado
+
+
 def agregar(socio, tipo, valor, causa, usuario, pertenece="titular", etiqueta=None, principal=False,
             autorizado_avisos=True, fuente="usuario", registrar=True):
     """Registra un dato nuevo del socio. Devuelve el ContactoSocio. Lanza ValueError si algo falta."""
@@ -177,6 +221,9 @@ def dar_de_baja(contacto, causa, usuario):
     socio = contacto.socio
     contacto.activo, contacto.fecha_baja, contacto.causa_baja = False, ahora(), causa[:500]
     contacto.usuario_baja_id = usuario.id if usuario else None
+    for campo_aviso, tipos_aviso, _ in AVISOS.values():
+        if contacto.tipo in tipos_aviso and _mismo(contacto.tipo, getattr(socio, campo_aviso), contacto.valor):
+            setattr(socio, campo_aviso, None)  # vuelve a automático
     campo = CAMPO_SOCIO[contacto.tipo]
     if contacto.pertenece == "titular" and _mismo(contacto.tipo, getattr(socio, campo), contacto.valor):
         # Pasa a principal el dato activo más reciente del mismo tipo (si hay).
@@ -285,4 +332,32 @@ def hacer_principal(socio_id, contacto_id):
     _gestion(socio, current_user, f"Principal: {TIPOS[c.tipo].lower()} {c.valor} (antes {anterior or 'vacío'})")
     db.session.commit()
     flash(f"{TIPOS[c.tipo]} principal actualizado.", "success")
+    return redirect(url_for("main.ficha", socio_id=socio.id) + "#contactos")
+
+
+@bp.route("/socio/<int:socio_id>/notificaciones", methods=["POST"])
+@login_required
+def elegir_destinos(socio_id):
+    """Elige a qué correo, celular (WhatsApp y SMS) y teléfono (llamada) van las notificaciones automáticas."""
+    socio = _socio(socio_id)
+    opciones = destinos_de_avisos(socio)
+    cambios = []
+    for medio, (campo, tipos, nombre) in AVISOS.items():
+        nuevo = (request.form.get(campo) or "").strip() or None
+        if nuevo and not any(f["valor"] == nuevo for f in opciones[medio]["opciones"]):
+            flash(f"{nombre}: elija uno de los datos registrados del socio.", "danger")
+            return redirect(url_for("main.ficha", socio_id=socio.id) + "#contactos")
+        if nuevo != getattr(socio, campo):
+            setattr(socio, campo, nuevo)
+            cambios.append(f"{nombre}: {nuevo or 'automático (el principal)'}")
+            if nuevo:  # elegido para avisos = entregado para avisos
+                for c in ContactoSocio.query.filter_by(socio_id=socio.id, activo=True, pertenece="titular"):
+                    if c.tipo in tipos and _mismo(c.tipo, c.valor, nuevo):
+                        c.autorizado_avisos = True
+    if cambios:
+        _gestion(socio, current_user, "Notificaciones automáticas al socio\n" + "\n".join(cambios))
+        db.session.commit()
+        flash("Datos para las notificaciones automáticas actualizados.", "success")
+    else:
+        flash("No hubo cambios.", "info")
     return redirect(url_for("main.ficha", socio_id=socio.id) + "#contactos")

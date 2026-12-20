@@ -72,6 +72,9 @@ def create_app(config_class=Config):
     from .gestion_automatica import bp as gestion_automatica_bp
 
     app.register_blueprint(contactos_bp)
+    from .avisos_acuerdo import bp as avisos_acuerdo_bp
+
+    app.register_blueprint(avisos_acuerdo_bp)
     app.register_blueprint(gestion_automatica_bp)
 
     app.register_blueprint(notificaciones_bp)

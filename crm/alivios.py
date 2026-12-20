@@ -246,16 +246,52 @@ def _gestor_elegido(f, op):
     return _gestor_por_defecto(op, current_user)
 
 
+def operaciones_de_busqueda(texto, usuario):
+    """«0401234567» → operaciones activas del socio; «OP1, OP2» → esas operaciones. Solo las que el usuario ve."""
+    partes = [p.strip() for p in re.split(r"[,;\s]+", texto or "") if p.strip()]
+    if not partes:
+        raise ValueError("Escriba la cédula del socio o el número de operación.")
+    ops = []
+    for p in partes:
+        op = Operacion.query.filter_by(numero=p).first()
+        if op:
+            ops.append(op)
+            continue
+        socio = Socio.query.filter_by(cedula=limpiar_cedula(p)).first()
+        if not socio:
+            raise ValueError(f"No se encontró ningún socio ni operación con «{p}».")
+        ops += socio.operaciones.filter_by(estado="activa").all()
+    ops = [o for o in dict.fromkeys(ops) if puede_ver_operacion(usuario, o)]
+    if not ops:
+        raise ValueError("Ese socio no tiene operaciones activas en su cartera.")
+    if len({o.socio_id for o in ops}) > 1:
+        raise ValueError("Las operaciones son de socios distintos: registre un alivio por socio.")
+    return ops
+
+
+@bp.route("/alivios/nuevo", methods=["POST"])
+@login_required
+def nuevo_desde_lista():
+    try:
+        ops = operaciones_de_busqueda(request.form.get("buscar"), current_user)
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("alivios.lista"))
+    return nuevo(ops[0].socio_id, ops, volver=url_for("alivios.lista"))
+
+
 @bp.route("/socio/<int:socio_id>/alivio", methods=["POST"])
 @login_required
-def nuevo(socio_id):
+def nuevo(socio_id, ops=None, volver=None):
     socio = db.get_or_404(Socio, socio_id)
     f = request.form
-    ops = [db.session.get(Operacion, i) for i in f.getlist("operacion_id", type=int)]
-    ops = [o for o in ops if o and o.socio_id == socio.id]
+    volver = volver or url_for("main.ficha", socio_id=socio.id) + "#alivios"
+    if ops is None:
+        ops = [db.session.get(Operacion, i) for i in f.getlist("operacion_id", type=int)]
+        ops = [o for o in ops if o and o.socio_id == socio.id]
     if not ops:
         flash("Elija al menos una operación del socio.", "danger")
-        return redirect(url_for("main.ficha", socio_id=socio.id) + "#alivios")
+        return redirect(volver)
     if not all(puede_ver_operacion(current_user, o) for o in ops):
         abort(403)
     archivos = [a for a in request.files.getlist("archivo") if a and a.filename]
@@ -274,12 +310,14 @@ def nuevo(socio_id):
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
-        return redirect(url_for("main.ficha", socio_id=socio.id) + "#alivios")
-    msg = (f"Alivio financiero registrado en {len(creados)} operación(es): concluye el {fecha_txt(datos['fecha_fin'])}.")
+        return redirect(volver)
+    msg = (f"Alivio financiero de {socio.nombre} registrado en {len(creados)} operación(es): concluye el "
+           f"{fecha_txt(datos['fecha_fin'])}." + (f" Documento de sustento guardado en su expediente ({len(archivos)})."
+                                                  if archivos else ""))
     if not archivos:
         msg += " Quedó SIN documento de sustento: súbalo cuando lo tenga (saldrá en alertas hasta entonces)."
     flash(" ".join([msg] + list(dict.fromkeys(avisos))), "warning" if avisos or not archivos else "success")
-    return redirect(url_for("main.ficha", socio_id=socio.id) + "#alivios")
+    return redirect(volver)
 
 
 @bp.route("/alivio/<int:alivio_id>", methods=["GET", "POST"])
@@ -451,7 +489,8 @@ def lista():
     todos = alivios_visibles(current_user).all()
     return render_template("alivios/lista.html", alivios=alivios, con_sustento=con,
                            R=resumen(todos, ids_con_sustento([a.id for a in todos])), TIPOS=TIPOS_ALIVIO,
-                           ESTADOS=ESTADOS_ALIVIO, gestores=_gestores(), c=config(),
+                           ESTADOS=ESTADOS_ALIVIO, gestores=_gestores(), c=config(), alivio_buscar=True,
+                           TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
                            puede_cargar=puede_cargar_cartera(current_user))
 
 
