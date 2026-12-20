@@ -16,7 +16,7 @@
   <link href="{{ url_for('static', filename='estilo.css') }}" rel="stylesheet">
   <style>:root { --crm-primario: {{ tema.color_menu }}; --crm-texto-menu: {{ tema.texto_menu }}; --crm-acento: {{ tema.color_acento }}; --crm-texto-acento: {{ tema.texto_acento }}; --crm-texto-marca: {{ tema.color_texto }}; }</style>
 </head>
-<body>
+<body class="{{ 'embebido' if request.args.get('embebido') }}">
 {% if current_user.is_authenticated %}
 {% set ep = request.endpoint or '' %}
 <div class="fondo-menu" onclick="document.body.classList.remove('menu-abierto')"></div>

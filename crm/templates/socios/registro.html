@@ -11,7 +11,7 @@
       {% for j in activas if j.numero_juicio or j.tipo_cartera == 'judicial' %} · <span class="badge bg-danger-subtle text-danger-emphasis fw-normal"><i class="bi bi-bank"></i> Juicio {{ j.numero_juicio or 'sin número' }}{% if j.tipo_proceso %} · {{ TIPOS_PROCESO.get(j.tipo_proceso, j.tipo_proceso).split(' (')[0] }}{% endif %} · {{ j.estado_procesal or 'sin etapa' }}</span>{% endfor %}
       {% if acuerdo_vigente %} · <span class="badge bg-success-subtle text-success-emphasis fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>{% endif %}</div>
   </div>
-  <a class="btn btn-outline-secondary" href="{{ url_for('main.ficha', socio_id=socio.id) }}"><i class="bi bi-person-vcard"></i> Ver la ficha completa</a>
+  {% if not request.args.get('embebido') %}<a class="btn btn-outline-secondary" href="{{ url_for('main.ficha', socio_id=socio.id) }}"><i class="bi bi-person-vcard"></i> Ver la ficha completa</a>{% endif %}
 </div>
 
 <div class="row g-3">
@@ -62,7 +62,7 @@
       <div class="card-body small">{{ acuerdo_vigente.tipo_nombre }} · {{ acuerdo_vigente.monto_total|dinero }} · saldo {{ acuerdo_vigente.saldo|dinero }}
         {% if acuerdo_vigente.cuotas_vencidas %}<div class="text-danger">{{ acuerdo_vigente.cuotas_vencidas|length }} cuota(s) vencida(s)</div>{% endif %}</div></div>{% endif %}
     <div class="card mb-3"><div class="card-header d-flex justify-content-between"><span><i class="bi bi-clock-history"></i> Últimas gestiones</span>
-      <a class="small" href="{{ url_for('main.ficha', socio_id=socio.id) }}#historial">Ver todo</a></div>
+      <a class="small" href="{{ url_for('main.ficha', socio_id=socio.id) }}#historial" target="_top">Ver todo</a></div>
       <ul class="list-group list-group-flush small">
         {% for item in linea[:12] %}{% set x = item.obj %}<li class="list-group-item">
           {% if item.tipo == 'gestion' %}<div class="d-flex justify-content-between"><strong>{{ 'Avance procesal' if x.categoria == 'judicial' else x.tipo }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>
@@ -83,7 +83,8 @@
 <script>
 // Cada formulario de esta pestaña vuelve a esta misma pantalla al guardar
 document.querySelectorAll('form[method=post]').forEach(f => {
-  const v = document.createElement('input'); v.type = 'hidden'; v.name = 'volver'; v.value = location.pathname; f.appendChild(v);
+  const v = document.createElement('input'); v.type = 'hidden'; v.name = 'volver';
+  v.value = location.pathname + (new URLSearchParams(location.search).get('embebido') ? '?embebido=1' : ''); f.appendChild(v);
 });
 </script>
 {% endblock %}

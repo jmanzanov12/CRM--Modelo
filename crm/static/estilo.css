@@ -115,9 +115,12 @@ main { padding: 1.5rem; }
 .texto-doc { white-space: pre-wrap; word-break: break-word; max-height: 70vh; overflow: auto; font-size: .85rem; font-family: inherit; }
 .hoja-word { max-height: 78vh; overflow: auto; font-family: "Times New Roman", Georgia, serif; font-size: 1rem; }
 
-/* Registro de gestión ampliado a toda la pantalla (botón «Ampliar» de la ficha) */
-.sticky-panel.panel-ampliado { position: fixed; inset: 0; z-index: 1040; margin: 0; border-radius: 0; overflow-y: auto; top: 0; }
-.sticky-panel.panel-ampliado .card-body { max-width: 1100px; margin: 0 auto; width: 100%; font-size: 1.05rem; }
-.sticky-panel.panel-ampliado textarea { min-height: 8rem; }
+/* Registro de gestión ampliado dentro de la misma pantalla (botón «Ampliar» de la ficha) */
+.registro-ampliado { position: fixed; inset: 0; z-index: 1045; background: #f4f6f9; display: flex; flex-direction: column; }
+.registro-ampliado .barra { background: var(--crm-menu, #1b2a41); color: #fff; padding: .5rem 1rem; display: flex; align-items: center; gap: .75rem; }
+.registro-ampliado iframe { flex: 1; width: 100%; border: 0; background: #f4f6f9; }
+/* La pantalla de registro mostrada dentro de la ficha: sin menú ni barra superior */
+body.embebido .lateral, body.embebido .barra-superior, body.embebido .barra-movil, body.embebido .fondo-menu { display: none !important; }
+body.embebido .contenido { margin-left: 0; padding-bottom: 0; }
 /* Pantalla de registro en otra pestaña */
 .registro-resumen .valor { font-size: 1.15rem; font-weight: 600; }
