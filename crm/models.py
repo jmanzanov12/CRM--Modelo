@@ -790,6 +790,7 @@ TIPOS_MODELO = {
     "notificacion": "Notificación / carta",
     "correo": "Correo al socio",
     "whatsapp": "Mensaje de WhatsApp",
+    "demanda": "Demanda (para demandas masivas)",
 }
 
 
@@ -1203,6 +1204,32 @@ class GaranteOperacion(db.Model):
     usuario = db.relationship("User")
 
 
+class LoteDemanda(db.Model):
+    """Demandas masivas: un Excel con los casos, un solo procedimiento y un solo modelo para todo el lote."""
+
+    __tablename__ = "lotes_demanda"
+    id = db.Column(db.Integer, primary_key=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    fecha = db.Column(db.DateTime, default=ahora, index=True)
+    procedimiento = db.Column(db.String(15), nullable=False)
+    base = db.Column(db.String(20))  # ordinario: pagare_prescrito | contrato
+    plantilla_id = db.Column(db.Integer, db.ForeignKey("plantillas.id"))  # vacío = modelo predeterminado
+    archivo_excel = db.Column(db.String(255))
+    filas = db.Column(db.Integer, default=0)
+    generadas = db.Column(db.Integer, default=0)
+    excluidas = db.Column(db.Integer, default=0)
+    con_pendientes = db.Column(db.Integer, default=0)
+    fecha_corte = db.Column(db.DateTime)  # última carga de cartera usada para los saldos
+    archivo_zip = db.Column(db.String(255))
+
+    usuario = db.relationship("User")
+    plantilla = db.relationship("Plantilla")
+
+    @property
+    def procedimiento_nombre(self):
+        return PROCEDIMIENTOS_DEMANDA.get(self.procedimiento, self.procedimiento).split(" (")[0]
+
+
 class Demanda(db.Model):
     """Demanda generada desde el CRM. El Word queda en los documentos del socio. Mientras no tenga número de
     juicio está «por presentar»."""
@@ -1224,6 +1251,7 @@ class Demanda(db.Model):
     campos_pendientes = db.Column(db.Integer, default=0)  # espacios resaltados para completar
     documento_id = db.Column(db.Integer, db.ForeignKey("documentos.id"))
     estado = db.Column(db.String(15), default="por_presentar")  # por_presentar | presentada
+    lote_id = db.Column(db.Integer, db.ForeignKey("lotes_demanda.id"), index=True)  # si salió de una demanda masiva
 
     operacion = db.relationship("Operacion")
     socio = db.relationship("Socio")
@@ -1245,7 +1273,7 @@ class Demanda(db.Model):
 
 HISTORIAL_PROTEGIDO = (Socio, Operacion, Carga, CargaDetalle, HistorialAsignacion, Gestion, Acuerdo, Pago, Documento,
                        Auditoria, EnvioCorreo, Reclamo, Notificacion, GastoJudicial, EventoIntegracion, ContactoSocio,
-                       GestionProgramada, AlivioFinanciero, CambioJuicio, GaranteOperacion, Demanda)
+                       GestionProgramada, AlivioFinanciero, CambioJuicio, GaranteOperacion, Demanda, LoteDemanda)
 
 
 class HistorialProtegido(Exception):

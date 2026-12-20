@@ -282,6 +282,23 @@ def redactar(d):
             "adjunta a la demanda, la obligación está declarada de plazo vencido, convirtiéndose en clara, determinada, "
             "líquida, pura y de plazo vencido, es decir, actualmente exigible.")
         numeral = 6
+    if proc == "ordinario":
+        if d["tiene_pagare"]:
+            w.p(f"5.{numeral}.- El pagaré a la orden venció el ", _dato(fecha_letras(d["ultima_cuota"]), "fecha de vencimiento del pagaré"),
+                ", por lo que la acción cambiaria derivada del título se encuentra prescrita, conforme el artículo 179 del "
+                "Código de Comercio, aplicable al pagaré por el artículo 189 del mismo cuerpo legal. Sin embargo, la "
+                "obligación de pago nacida del contrato de crédito subsiste y es exigible, razón por la cual se ejerce la "
+                "acción ordinaria de cobro.")
+        else:
+            w.p(f"5.{numeral}.- La obligación consta en el contrato de crédito suscrito entre las partes, en el que ",
+                socio["nombre"], " se obligó a pagar el préstamo recibido en las condiciones pactadas, obligación que a la "
+                "fecha se encuentra vencida e impaga.")
+        numeral += 1
+    elif proc == "monitorio":
+        w.p(f"5.{numeral}.- La deuda es de dinero, líquida, exigible y de plazo vencido, y su monto no excede de cincuenta "
+            "salarios básicos unificados; consta en los documentos del crédito que se acompañan, que no constituyen título "
+            "ejecutivo.")
+        numeral += 1
     garantes = [x for x in demandados if x["calidad"] != "deudor"]
     if garantes:
         w.p(f"5.{numeral}.- Para garantizar la obligación, ", ", ".join(x["nombre"] for x in garantes),
@@ -321,7 +338,11 @@ def redactar(d):
         "aplicación al Art. 159 y siguientes del Código Orgánico General de Procesos, anuncio como medio probatorio la "
         "siguiente prueba documental y testimonial, la misma que es útil, conducente y pertinente.")
     w.p("7.1.1.- Prueba Documental.", negrita=True)
-    if d["tiene_pagare"]:
+    if d["tiene_pagare"] and proc == "ordinario":
+        w.p("a) Pagaré a la Orden, por la cantidad de ", _dato(_usd(d["monto"]), "monto"), ", firmado por ", nombres_dem,
+            ", junto con la solicitud y el contrato de crédito y el comprobante de desembolso; documentos con los cuales "
+            "demuestro la existencia de la obligación.", sangria=True)
+    elif d["tiene_pagare"]:
         w.p("a) Pagaré a la Orden, por la cantidad de ", _dato(_usd(d["monto"]), "monto"), ", debidamente firmado por ",
             nombres_dem, "; título con el cual demuestro la existencia de la obligación.", sangria=True)
     else:
@@ -484,7 +505,7 @@ def datos_demanda(op, form, garantes_elegidos):
         "procedimiento": form.get("procedimiento"), "garantia": form.get("garantia") or "ninguna",
         "medida": form.get("medida") or "ninguna", "medida_detalle": f("medida_detalle"), "medida_oficio": f("medida_oficio"),
         "hipoteca_bien": f("hipoteca_bien"), "hipoteca_escritura": f("hipoteca_escritura"), "hipoteca_registro": f("hipoteca_registro"),
-        "tiene_pagare": form.get("tiene_pagare", "si") == "si", "citacion": form.get("citacion") or "electronica",
+        "tiene_pagare": form.get("tiene_pagare", "si") == "si" and form.get("procedimiento") != "monitorio", "citacion": form.get("citacion") or "electronica",
         "unidad_judicial": f("unidad_judicial"), "operacion": op.numero,
         "monto": a_decimal(form.get("monto")), "capital": a_decimal(form.get("capital")), "cuantia": a_decimal(form.get("cuantia")),
         "fecha_desembolso": a_fecha(form.get("fecha_desembolso")), "cuenta": f("cuenta"), "plazo_cuotas": f("plazo_cuotas"),
@@ -554,7 +575,14 @@ def inicio():
     candidatas = [o for o in base.filter(or_(Operacion.numero_juicio.is_(None), Operacion.numero_juicio == ""))
                   .filter(or_(Operacion.estado_cartera.in_(ESTADOS_DEMANDABLES), Operacion.dias_mora > 180)) if es_demandable(o)]
     demandas = _demandas_visibles().order_by(Demanda.fecha.desc()).limit(200).all()
-    return render_template("demandas/inicio.html", texto=texto, resultados=resultados, es_demandable=es_demandable,
+    from .models import LoteDemanda, Plantilla
+
+    lotes = LoteDemanda.query
+    if not current_user.ve_todo:
+        lotes = lotes.filter_by(usuario_id=current_user.id)
+    return render_template("demandas/inicio.html", lotes=lotes.order_by(LoteDemanda.fecha.desc()).limit(50).all(),
+                           modelos=Plantilla.query.filter_by(tipo="demanda", activo=True).order_by(Plantilla.nombre).all(),
+                           lote_nuevo=a_entero(request.args.get("lote")), PROCEDIMIENTOS=PROCEDIMIENTOS_DEMANDA, texto=texto, resultados=resultados, es_demandable=es_demandable,
                            estado_de=estado_de, NOMBRES_ESTADO=riesgo.NOMBRES_ESTADO, demandas=demandas,
                            sin_juicio=len(candidatas), saldo_sin_juicio=sum(float(o.saldo_total or 0) for o in candidatas),
                            por_estado={e: sum(1 for o in candidatas if estado_de(o) == e) for e in ESTADOS_DEMANDABLES})
@@ -715,3 +743,5 @@ def sugerencia():
 def demandables_de(operaciones):
     return [o for o in operaciones if es_demandable(o)]
 
+
+from . import demandas_masivas  # noqa: E402,F401  (rutas de las demandas masivas en este mismo módulo «demandas»)
