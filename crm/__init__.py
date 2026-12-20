@@ -104,6 +104,16 @@ def create_app(config_class=Config):
     app.register_blueprint(demandas_bp)
 
     # Filtros para las plantillas HTML
+    def estatico(nombre):
+        """URL de un archivo propio (estilos, scripts) con su versión: el celular, que guarda copia de estos
+        archivos, descarga la nueva en cuanto cambia."""
+        try:
+            v = int(os.path.getmtime(os.path.join(app.static_folder, nombre)))
+        except OSError:
+            v = 0
+        return url_for("static", filename=nombre, v=v)
+
+    app.jinja_env.globals["estatico"] = estatico
     app.jinja_env.filters["dinero"] = dinero
     app.jinja_env.filters["fecha"] = fecha_txt
     app.jinja_env.globals.update(ROLES=ROLES, TIPOS_CARTERA=TIPOS_CARTERA, hoy=hoy, csrf_token=_csrf_token,

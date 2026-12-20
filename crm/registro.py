@@ -83,7 +83,8 @@ def volver_al_registro(respuesta):
         return respuesta
     ficha = pedido.path[: -len("/registrar")] if pedido.path.endswith("/registrar") else None
     if ficha and destino.path == ficha:
-        respuesta.location = pedido.path + (f"?{destino.query}" if destino.query else "") + \
+        consulta = "&".join(q for q in (pedido.query, destino.query) if q)
+        respuesta.location = pedido.path + (f"?{consulta}" if consulta else "") + \
             (f"#{destino.fragment}" if destino.fragment else "")
     return respuesta
 

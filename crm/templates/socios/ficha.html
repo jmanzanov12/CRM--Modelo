@@ -528,7 +528,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='plan_pagos.js') }}"></script>
+<script src="{{ estatico('plan_pagos.js') }}"></script>
 {% if evolucion %}<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
 <script>
 (function () {
@@ -544,7 +544,7 @@
   });
 })();
 </script>{% endif %}
-<script src="{{ url_for('static', filename='fotos.js') }}"></script>
+<script src="{{ estatico('fotos.js') }}"></script>
 {% if puntos_mapa %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
 <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
 <script>
@@ -567,16 +567,31 @@
 </script>{% endif %}
 {% include "socios/_scripts_ficha.html" %}
 <script>
-// Ampliar el registro de gestión a toda la pantalla (Esc o el mismo botón lo devuelve al panel)
+// Ampliar: el registro completo (igual que en otra pestaña) se abre dentro de esta misma pantalla.
+// «Cerrar y volver» regresa a la ficha; si se guardó algo, la ficha se actualiza.
 (() => {
-  const b = document.getElementById('btnExpandir'), panel = document.getElementById('form-gestion'); if (!b || !panel) return;
-  const alternar = () => {
-    const ampliado = panel.classList.toggle('panel-ampliado');
-    b.innerHTML = ampliado ? '<i class="bi bi-fullscreen-exit"></i> <span class="d-none d-xl-inline">Reducir</span>' : '<i class="bi bi-arrows-fullscreen"></i> <span class="d-none d-xl-inline">Ampliar</span>';
-    document.body.classList.toggle('overflow-hidden', ampliado);
+  const b = document.getElementById('btnExpandir'); if (!b) return;
+  let capa = null, cargas = 0;
+  const cerrar = () => {
+    if (!capa) return;
+    const guardo = cargas > 1;
+    capa.remove(); capa = null; document.body.classList.remove('overflow-hidden');
+    if (guardo) location.reload();
   };
-  b.addEventListener('click', alternar);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && panel.classList.contains('panel-ampliado') && !document.querySelector('.modal.show')) alternar(); });
+  b.addEventListener('click', () => {
+    if (capa) return;
+    cargas = 0;
+    capa = document.createElement('div'); capa.className = 'registro-ampliado';
+    // Estilos también aquí: si el celular aún tiene una copia antigua de estilo.css, la vista ampliada igual se ve
+    capa.style.cssText = 'position:fixed;inset:0;z-index:1045;background:#f4f6f9;display:flex;flex-direction:column;';
+    capa.innerHTML = `<div class="barra" style="background:#1b2a41;color:#fff;padding:.5rem 1rem;display:flex;align-items:center;gap:.75rem;flex:0 0 auto"><i class="bi bi-arrows-fullscreen"></i><strong class="flex-grow-1">Registro ampliado</strong>
+      <button type="button" class="btn btn-sm btn-light" id="cerrarAmpliado"><i class="bi bi-fullscreen-exit"></i> <span class="d-none d-sm-inline">Cerrar y volver a la ficha</span><span class="d-sm-none">Cerrar</span></button></div>
+      <iframe title="Registro de gestión" style="flex:1 1 auto;min-height:0;width:100%;border:0;background:#f4f6f9" src="{{ url_for('main.registrar', socio_id=socio.id, embebido=1) }}"></iframe>`;
+    document.body.appendChild(capa); document.body.classList.add('overflow-hidden');
+    capa.querySelector('iframe').addEventListener('load', () => { cargas++; });
+    capa.querySelector('#cerrarAmpliado').addEventListener('click', cerrar);
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && capa) cerrar(); });
 })();
 </script>
 {% endblock %}

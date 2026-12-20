@@ -6,7 +6,7 @@ from flask import Blueprint, current_app, jsonify, make_response, render_templat
 
 bp = Blueprint("movil", __name__)
 
-VERSION_CACHE = "crm-v1"
+VERSION_CACHE = "crm-v2"
 
 
 @bp.route("/manifest.webmanifest")

@@ -127,6 +127,12 @@ def test_pantalla_de_registro_en_otra_pestana(app):
     assert r.status_code == 302 and r.location.startswith(f"/socio/{socio}/registrar")
     r = c.post("/pago/nuevo", data={"operacion_id": op, "monto": "50", "volver": f"/socio/{socio}/registrar"})
     assert r.location.startswith(f"/socio/{socio}/registrar")
+    # «Ampliar» abre el mismo registro dentro de la ficha (sin menú) y al guardar sigue ampliado
+    assert f"/socio/{socio}/registrar?embebido=1" in ficha and "Cerrar y volver a la ficha" in ficha
+    emb = c.get(f"/socio/{socio}/registrar?embebido=1").get_data(as_text=True)
+    assert 'class="embebido"' in emb and "Ver la ficha completa" not in emb and "Nueva gestión" in emb
+    r = c.post("/pago/nuevo", data={"operacion_id": op, "monto": "20", "volver": f"/socio/{socio}/registrar?embebido=1"})
+    assert r.location.startswith(f"/socio/{socio}/registrar?embebido=1")
     # Un «volver» a otro sitio se ignora
     r = c.post("/pago/nuevo", data={"operacion_id": op, "monto": "5", "volver": "//malo.com/socio/1/registrar"})
     assert "malo.com" not in r.location
