@@ -12,6 +12,7 @@ from sqlalchemy import func, or_
 from . import exportar
 from .auth import puede_administrar_usuario, rol_requerido
 from .importer import Repartidor, asignar
+from .reasignaciones import causal_del_formulario, causales as causales_reasignacion
 from .models import (CARTERA_POR_DEFECTO, CATEGORIAS_ETAPA, GRUPOS_CATALOGO, RECIBE_CARTERA, ROLES, ApiKey, Auditoria, Catalogo,
                      Operacion, User, db)
 from .utils import a_decimal, auditar, limpiar_texto, normalizar
@@ -76,7 +77,8 @@ def usuario(user_id=None):
             error = f"El usuario '{login}' ya existe."
         if error:
             flash(error, "danger")
-            return render_template("usuarios/form.html", u=u, roles=roles, form=f, RECIBE_CARTERA=RECIBE_CARTERA)
+            return render_template("usuarios/form.html", u=u, roles=roles, form=f, RECIBE_CARTERA=RECIBE_CARTERA,
+                           causales_reasignacion=causales_reasignacion())
         nuevo = u is None
         if nuevo:
             u = User(password_hash="")
@@ -112,13 +114,21 @@ def usuario(user_id=None):
                 flash("La clave debe tener al menos 8 caracteres.", "danger")
                 db.session.rollback()
                 return render_template("usuarios/form.html", u=None if nuevo else u, roles=roles, form=f,
-                                       RECIBE_CARTERA=RECIBE_CARTERA)
+                                       RECIBE_CARTERA=RECIBE_CARTERA,
+                           causales_reasignacion=causales_reasignacion())
             u.set_password(clave)
             u.debe_cambiar_clave = True
         db.session.flush()
         movidas = 0
         if estaba_activo and not u.activo and f.get("redistribuir"):
-            movidas = redistribuir_cartera(u)
+            causal, detalle, error = causal_del_formulario(f) if f.get("causal") else \
+                ("Desactivación del usuario", None, None)
+            if error:
+                flash(error, "danger")
+                db.session.rollback()
+                return render_template("usuarios/form.html", u=u, roles=roles, form=f, RECIBE_CARTERA=RECIBE_CARTERA,
+                                       causales_reasignacion=causales_reasignacion())
+            movidas = redistribuir_cartera(u, causal, detalle)
         auditar("usuario_" + ("creado" if nuevo else "editado"), f"{u.usuario} ({u.rol_nombre})")
         db.session.commit()
         msg = f"Usuario {u.usuario} {'creado' if nuevo else 'actualizado'}."
@@ -128,18 +138,22 @@ def usuario(user_id=None):
             msg += f" Se reasignaron {movidas} operaciones."
         flash(msg, "success")
         return redirect(url_for("admin.usuarios"))
-    return render_template("usuarios/form.html", u=u, roles=roles, form={}, RECIBE_CARTERA=RECIBE_CARTERA)
+    return render_template("usuarios/form.html", u=u, roles=roles, form={}, RECIBE_CARTERA=RECIBE_CARTERA,
+                           causales_reasignacion=causales_reasignacion())
 
 
-def redistribuir_cartera(usuario):
-    """Reparte la cartera activa de un usuario que se desactiva entre los demás."""
+def redistribuir_cartera(usuario, causal="Desactivación del usuario", detalle=None):
+    """Reparte la cartera activa de un usuario que se desactiva entre los demás (con la causal elegida:
+    renuncia, terminación del contrato, desactivación…)."""
     movidas = 0
     for tipo in ("judicial", "extrajudicial"):
         rep = Repartidor(tipo)
         for op in Operacion.query.filter_by(estado="activa", asignado_a_id=usuario.id, tipo_cartera=tipo):
             destino = rep.elegir(op.agencia)
             if destino and destino != usuario.id:
-                asignar(op, destino, f"Redistribución: {usuario.nombre} desactivado", current_user)
+                asignar(op, destino, detalle if detalle and detalle != causal else
+                        f"Redistribución: {usuario.nombre} desactivado", current_user, causal=causal,
+                        forma="redistribucion")
                 rep.sumar(destino)
                 movidas += 1
     return movidas

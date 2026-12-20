@@ -300,11 +300,48 @@ class HistorialAsignacion(db.Model):
     nuevo_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     motivo = db.Column(db.String(200))
     realizado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    # Causal de la reasignación (lista «Causales de reasignación»; obligatoria cuando una persona reasigna).
+    causal = db.Column(db.String(120), index=True)
+    # Cómo se hizo: carga | asignacion | manual | lote | redistribucion | registro | doble (ver FORMAS_ASIGNACION).
+    forma = db.Column(db.String(20))
+    # Saldo total de la operación en el momento del cambio: base de «cuánto se recuperó después».
+    saldo = db.Column(db.Numeric(14, 2))
 
     operacion = db.relationship("Operacion")
     anterior = db.relationship("User", foreign_keys=[anterior_id])
     nuevo = db.relationship("User", foreign_keys=[nuevo_id])
     realizado_por = db.relationship("User", foreign_keys=[realizado_por_id])
+
+    @property
+    def es_reasignacion(self):
+        """Pasa de un responsable a otro (la primera asignación de un caso no es reasignación)."""
+        return self.anterior_id is not None and self.nuevo_id is not None
+
+    @property
+    def forma_nombre(self):
+        return FORMAS_ASIGNACION.get(self.forma or "", "Registrada antes del control de causales")
+
+    @property
+    def causal_txt(self):
+        return self.causal or ("Asignación inicial" if not self.anterior_id else "Sin causal (registro antiguo)")
+
+
+FORMAS_ASIGNACION = {
+    "carga": "Carga de cartera (automática)",
+    "asignacion": "Asignar cartera (sin responsable)",
+    "manual": "Reasignación individual",
+    "lote": "Reasignación en lote",
+    "redistribucion": "Redistribución al desactivar un usuario",
+    "registro": "Registro manual del socio",
+    "doble": "Doble asignación resuelta por la administración",
+}
+CAUSAL_OTRA = "Otra (detallar)"
+CAUSALES_REASIGNACION = [
+    "Renuncia del abogado o usuario", "Terminación del contrato", "Desactivación del usuario",
+    "Redistribución de carga de trabajo", "Bajo desempeño o falta de gestión", "Conflicto de interés",
+    "Pedido del socio", "Paso de extrajudicial a judicial", "Error de carga o de asignación",
+    "Disposición de gerencia o jefatura", CAUSAL_OTRA,
+]
 
 
 # --------------------------------------------------------------------------
@@ -743,6 +780,7 @@ GRUPOS_CATALOGO = {
     "resultado": "Árbol de gestión: resultados",
     "estado_procesal": "Etapas procesales (por tipo de proceso)",
     "tipo_documento": "Tipos de documento",
+    "causal_reasignacion": "Causales de reasignación de cartera",
 }
 
 

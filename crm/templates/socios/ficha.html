@@ -194,11 +194,16 @@
               {% if op.corresponsable %}<div class="mt-1"><span class="badge text-bg-warning" title="Doble asignación autorizada por la administración"><i class="bi bi-people"></i> Corresponsable: {{ op.corresponsable.nombre }}</span>
                 {% if puede_reasignar %}<form method="post" action="{{ url_for('main.quitar_corresponsable', op_id=op.id) }}" class="d-inline no-imprimir">{{ csrf() }}<button class="btn btn-link btn-sm p-0 ms-1" data-confirmar="¿Quitar a {{ op.corresponsable.nombre }} como corresponsable? Dejará de ver esta operación.">quitar</button></form>{% endif %}</div>{% endif %}
               {% if puede_reasignar and op.estado == 'activa' %}
-              <form method="post" action="{{ url_for('main.reasignar', op_id=op.id) }}" class="d-flex gap-1 mt-1 no-imprimir">{{ csrf() }}
-                <select name="usuario_id" class="form-select form-select-sm" required>
+              <form method="post" action="{{ url_for('main.reasignar', op_id=op.id) }}" class="mt-1 no-imprimir form-reasignar">{{ csrf() }}
+                <div class="d-flex gap-1"><select name="usuario_id" class="form-select form-select-sm" required>
                   <option value="">Reasignar a…</option>
                   {% for u in usuarios_asignables %}<option value="{{ u.id }}">{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}
-                </select><button class="btn btn-sm btn-outline-primary">OK</button></form>
+                </select></div>
+                <div class="d-flex gap-1 mt-1"><select name="causal" class="form-select form-select-sm" required title="Causal de la reasignación (obligatoria; queda en el historial y no se borra)">
+                  <option value="">Causal…</option>
+                  {% for c in causales_reasignacion %}<option>{{ c }}</option>{% endfor %}
+                </select><button class="btn btn-sm btn-outline-primary">OK</button></div>
+                <input name="motivo" class="form-control form-control-sm mt-1" maxlength="200" placeholder="Detalle (obligatorio si la causal es «Otra»)"></form>
               {% endif %}</td>
           </tr>
         {% endfor %}
@@ -499,11 +504,19 @@
     </div>
 
     {% if historial_asig %}
-    <div class="card mb-3">
-      <div class="card-header"><a class="text-decoration-none" data-bs-toggle="collapse" href="#asig"><i class="bi bi-arrow-left-right"></i> Historial de asignación ({{ historial_asig|length }})</a></div>
-      <div class="collapse" id="asig"><table class="table table-sm tabla-compacta mb-0"><tbody>
-        {% for h in historial_asig %}<tr><td class="small">{{ h.fecha|fecha }}</td><td class="small">{{ h.anterior.nombre if h.anterior else '—' }} → <strong>{{ h.nuevo.nombre if h.nuevo else '—' }}</strong></td><td class="small text-muted">{{ h.motivo }}{% if h.realizado_por %} ({{ h.realizado_por.nombre }}){% endif %}</td></tr>{% endfor %}
-      </tbody></table></div>
+    <div class="card mb-3" id="historial-asignacion">
+      <div class="card-header"><a class="text-decoration-none" data-bs-toggle="collapse" href="#asig"><i class="bi bi-arrow-left-right"></i> Historial de asignación ({{ historial_asig|length }})</a>
+        <i class="bi bi-info-circle small" title="Cada asignación y reasignación con fecha y hora, quién la hizo, la causal y cuántos días tuvo el caso cada responsable. Este registro no se borra nunca."></i></div>
+      <div class="collapse" id="asig"><div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+        <thead><tr><th>Fecha y hora</th>{% if operaciones|length > 1 %}<th>Operación</th>{% endif %}<th>De → a</th><th>Causal</th><th>Forma</th><th>Hecho por</th><th class="text-end">Días con el caso</th></tr></thead><tbody>
+        {% for f in linea_asig %}{% set h = f.h %}<tr><td class="small text-nowrap">{{ h.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+          {% if operaciones|length > 1 %}<td class="small">{{ h.operacion.numero }}</td>{% endif %}
+          <td class="small">{{ h.anterior.nombre if h.anterior else 'Sin asignar' }} → <strong>{{ h.nuevo.nombre if h.nuevo else 'Sin asignar' }}</strong></td>
+          <td class="small">{{ h.causal_txt }}{% if h.motivo and h.motivo != h.causal_txt %}<div class="text-muted">{{ h.motivo }}</div>{% endif %}</td>
+          <td class="small text-muted">{{ h.forma_nombre }}</td>
+          <td class="small">{{ h.realizado_por.nombre if h.realizado_por else 'Sistema' }}</td>
+          <td class="small text-end">{% if f.dias is not none %}{{ f.dias }}{% if f.vigente %} <span class="badge text-bg-light">actual</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div></div>
     </div>
     {% endif %}
   </div>

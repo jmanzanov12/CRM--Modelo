@@ -2,7 +2,7 @@
 import random
 from datetime import timedelta
 
-from .models import Catalogo, User, db
+from .models import CAUSALES_REASIGNACION, Catalogo, User, db
 from .utils import hoy
 
 CATALOGOS = {
@@ -20,7 +20,7 @@ CATALOGOS = {
         "Demanda", "Providencia / auto", "Razón de citación", "Sentencia", "Acuerdo de pago firmado",
         "Acta transaccional", "Comprobante de pago", "Pagaré", "Notificación", "Fotografía de visita",
         "Cédula", "Reclamo / resolución SEPS", "Solicitud de alivio financiero", "Otro",
-    ],
+    ],    "causal_reasignacion": CAUSALES_REASIGNACION,
 }
 
 

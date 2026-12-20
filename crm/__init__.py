@@ -102,6 +102,9 @@ def create_app(config_class=Config):
     from .demandas import bp as demandas_bp
 
     app.register_blueprint(demandas_bp)
+    from .reasignaciones import bp as reasignaciones_bp
+
+    app.register_blueprint(reasignaciones_bp)
 
     # Filtros para las plantillas HTML
     def estatico(nombre):

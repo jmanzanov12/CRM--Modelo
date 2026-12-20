@@ -388,7 +388,7 @@ def aplicar(token):
         if o is None or o.estado != "activa" or o.asignado_a_id is not None or uid not in usuarios:
             omitidas += 1  # ya la asignó otra persona o salió de la cartera
             continue
-        asignar(o, uid, motivo, current_user)
+        asignar(o, uid, motivo, current_user, forma="asignacion")
         por_usuario[uid].append(o)
     asignadas = sum(len(v) for v in por_usuario.values())
     auditar("asignacion_cartera", f"{asignadas} caso(s) {TIPOS_CARTERA.get(datos['tipo'], '')}: {datos['detalle']}")
