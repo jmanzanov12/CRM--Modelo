@@ -182,7 +182,7 @@ class Operacion(db.Model):
     tipo_proceso = db.Column(db.String(20))  # ver TIPOS_PROCESO
     # Calificación de riesgo enviada por el core (A1…E). Si no viene, se calcula (ver crm/riesgo.py).
     calificacion = db.Column(db.String(3))
-    # Marca del core: «castigada». Si no viene, el estado de la cartera
+    # Estado que marca el core: «resolucion», «vencida» o «castigada» (VIGENTE no se guarda). Si no viene, el estado de la cartera
     # (preventiva, vigente, en resolución, vencida) se calcula con los días de mora (ver crm/riesgo.py).
     estado_cartera = db.Column(db.String(12))
     # Control de cartera

@@ -176,10 +176,11 @@ def test_estado_de_cartera_por_dias_y_castigo():
     from crm.riesgo import estado_cartera, normalizar_estado_cartera
     assert [estado_cartera(d) for d in (0, 1, 30, 31, 180, 181, 900)] == \
         ["preventiva", "vigente", "vigente", "resolucion", "resolucion", "vencida", "vencida"]
-    # El castigo lo marca el core y manda sobre los días de mora; un «VENCIDO» del core no se toma.
-    assert estado_cartera(400, normalizar_estado_cartera("CASTIGADO")) == "castigada"
-    assert estado_cartera(400, normalizar_estado_cartera("SI")) == "castigada"
-    assert normalizar_estado_cartera("NO") is None and normalizar_estado_cartera("VENCIDO") is None
+    # Lo que marca el core manda sobre los días de mora (columna «estado» del corte de Alianza).
+    assert estado_cartera(400, "CASTIGADO") == "castigada" and estado_cartera(400, "SI") == "castigada"
+    assert estado_cartera(250, "RESOLUCION") == "resolucion" and estado_cartera(120, "VENCIDA") == "vencida"
+    assert estado_cartera(0, "VIGENTE") == "preventiva" and estado_cartera(12, "VIGENTE") == "vigente"
+    assert normalizar_estado_cartera("NO") is None and normalizar_estado_cartera(0) is None
 
 
 def test_tablero_por_estado_de_cartera_con_juicio_paralelo(app):
