@@ -29,25 +29,25 @@ from sqlalchemy import func, or_
 
 from . import exportar, riesgo
 from .auth import operaciones_visibles, puede_ver_operacion
-from .demandas import (ESTADOS_DEMANDABLES, _exigir_rol, _valor_conf, bp, datos_demanda, es_demandable, estado_de,
-                       redactar, sugerir_procedimiento)
+from .demandas import (DOCUMENTOS_BASE, ESTADOS_DEMANDABLES, _exigir_rol, _valor_conf, bp, datos_demanda,
+                       es_demandable, estado_de, nombre_documento, redactar, sugerir_procedimiento)
 from .documentos import (CAMPO, CLAVES, datos_del_caso, fecha_letras, llenar_word, ruta_modelo, texto_del_modelo,
                          valor_en_letras)
 from .models import (PROCEDIMIENTOS_DEMANDA, Carga, Configuracion, Demanda, Documento, LoteDemanda, Operacion,
                      Plantilla, Socio, db)
 from .registro import aplicar_datos_juicio
 from .servicios import registrar_gestion
-from .utils import a_decimal, a_fecha, auditar, dinero, fecha_txt, hoy, limpiar_cedula, normalizar
+from .utils import a_decimal, a_fecha, auditar, dinero, fecha_txt, hoy, limpiar_cedula, limpiar_texto, normalizar
 
 MAX_FILAS = 500
-BASES_ORDINARIO = {"pagare_prescrito": "Pagaré prescrito (más de 5 años)", "contrato": "Contrato de crédito (sin pagaré)"}
+# Documento que sustenta el lote cuando no se elige uno (según el procedimiento).
+DOCUMENTO_POR_DEFECTO = {"ejecutivo": "pagare", "ordinario": "pagare_prescrito", "monitorio": "contrato"}
 
 # Encabezados del Excel que el sistema reconoce (normalizados) → campo de la demanda.
 ALIAS = {
     "cedula": ["cedula", "identificacion", "cedula_socio", "ci", "cedula_de_identidad", "cedula_ruc"],
     "operacion": ["operacion", "numero_de_operacion", "numero_operacion", "nro_operacion", "no_operacion", "credito",
                   "numero_de_credito"],
-    "pagare": ["pagare", "pagare_si_no", "tiene_pagare", "hay_pagare"],
     "cuenta": ["cuenta", "cuenta_de_ahorros", "numero_de_cuenta", "cuenta_ahorros"],
     "tasa": ["tasa", "tasa_de_interes", "tasa_efectiva", "tasa_de_interes_efectiva"],
     "plazo_cuotas": ["numero_de_cuotas", "plazo", "plazo_cuotas", "cuotas", "numero_cuotas"],
@@ -147,7 +147,7 @@ def leer_casos(archivo):
 # --------------------------------------------------------------------------
 # Datos de cada caso: CRM primero, el Excel completa
 # --------------------------------------------------------------------------
-def _formulario(op, fila, procedimiento, base):
+def _formulario(op, fila, procedimiento, base, otro=""):
     """Arma los datos de la demanda de una operación como si se llenara el formulario individual."""
     conf = Configuracion.valores()
     socio = op.socio
@@ -184,22 +184,8 @@ def _formulario(op, fila, procedimiento, base):
     form["citacion"] = "electronica" if form.get("email_citacion") else "domicilio"
     form["procedimiento"] = procedimiento
     form["garantia"], form["medida"] = "ninguna", "ninguna"
-    if procedimiento == "ejecutivo":
-        form["tiene_pagare"] = "si"
-    elif procedimiento == "ordinario":
-        form["tiene_pagare"] = "si" if base == "pagare_prescrito" else "no"
-    else:
-        form["tiene_pagare"] = "no"
+    form["documento"], form["documento_otro"] = base, otro or ""
     return form, avisos
-
-
-def _pagare_de_fila(fila, procedimiento, base):
-    v = normalizar(fila.get("pagare"))
-    if v in ("si", "s", "x", "1", "yes"):
-        return True
-    if v in ("no", "n", "0"):
-        return False
-    return procedimiento == "ejecutivo" or (procedimiento == "ordinario" and base == "pagare_prescrito")
 
 
 def datos_word_propio(op, form, fila, procedimiento):
@@ -256,7 +242,7 @@ def _buscar(fila, visibles):
     return mias, None
 
 
-def revisar_lote(filas, procedimiento, base, plantilla):
+def revisar_lote(filas, procedimiento, base, plantilla, otro=""):
     """Devuelve la lista de casos con su color (verde, amarillo, rojo) y sus notas."""
     campos_modelo = campos_del_modelo(plantilla) if plantilla else []
     con_demanda = {x for (x,) in db.session.query(Demanda.operacion_id)}
@@ -283,10 +269,9 @@ def revisar_lote(filas, procedimiento, base, plantilla):
             if caso["color"] == "rojo":
                 casos.append(caso)
                 continue
-            form, avisos = _formulario(op, fila, procedimiento, base)
+            form, avisos = _formulario(op, fila, procedimiento, base, otro)
             caso["notas"] += avisos
-            sugerido, motivo = sugerir_procedimiento(op.fecha_vencimiento, _pagare_de_fila(fila, procedimiento, base),
-                                                     op.saldo_total)
+            sugerido, motivo = sugerir_procedimiento(op.fecha_vencimiento, base, op.saldo_total)
             if sugerido != procedimiento:
                 caso["notas"].append(f"La regla sugiere {sugerido}: {motivo}")
             if plantilla:
@@ -333,10 +318,10 @@ def candidatos():
         sugerido, motivo = sugerir_procedimiento(op.fecha_vencimiento, True, op.saldo_total)
         filas.append([op.socio.cedula, op.socio.nombre, op.numero, op.producto or "", op.agencia or "",
                       riesgo.NOMBRES_ESTADO.get(estado_de(op), ""), op.dias_mora or 0, op.fecha_vencimiento,
-                      op.saldo_capital, op.saldo_total, sugerido, motivo, "", "", "", "", "", "", "", "", ""])
+                      op.saldo_capital, op.saldo_total, sugerido, motivo, "", "", "", "", "", "", "", ""])
     return exportar.excel("candidatos_demanda", "Candidatos", [
         "Cédula", "Nombre", "Operación", "Producto", "Agencia", "Estado", "Días mora", "Vencimiento plazo original",
-        "Saldo capital", "Saldo total", "Procedimiento sugerido", "Motivo", "Pagaré (SI/NO)", "Cuenta de ahorros",
+        "Saldo capital", "Saldo total", "Procedimiento sugerido (si hay pagaré)", "Motivo", "Cuenta de ahorros",
         "Tasa de interés", "Número de cuotas", "Cuotas pagadas", "Dividendo en mora", "Fecha primera cuota",
         "Fecha mora", "Unidad judicial"], filas)
 
@@ -346,9 +331,14 @@ def candidatos():
 def revisar():
     _exigir_rol()
     procedimiento = request.form.get("procedimiento")
-    base = request.form.get("base") if request.form.get("base") in BASES_ORDINARIO else "pagare_prescrito"
     if procedimiento not in PROCEDIMIENTOS_DEMANDA:
         flash("Elija el procedimiento del lote.", "danger")
+        return redirect(url_for("demandas.inicio", _anchor="masivas"))
+    base = request.form.get("documento") or request.form.get("base")
+    base = base if base in DOCUMENTOS_BASE else DOCUMENTO_POR_DEFECTO[procedimiento]
+    otro = (limpiar_texto(request.form.get("documento_otro")) or "")[:200] if base == "otro" else ""
+    if base == "otro" and not otro:
+        flash("Escriba cuál es el documento que sustenta las demandas del lote.", "danger")
         return redirect(url_for("demandas.inicio", _anchor="masivas"))
     try:
         plantilla = _modelo_del_formulario(procedimiento)
@@ -361,10 +351,10 @@ def revisar():
         flash(str(e), "danger")
         return redirect(url_for("demandas.inicio", _anchor="masivas"))
     db.session.commit()  # el modelo Word subido queda guardado aunque no se genere el lote
-    casos = revisar_lote(filas, procedimiento, base, plantilla)
+    casos = revisar_lote(filas, procedimiento, base, plantilla, otro)
     token = secrets.token_urlsafe(16)
     with open(os.path.join(_carpeta_lotes(), f"revision_{token}.json"), "w", encoding="utf-8") as fh:
-        json.dump({"usuario_id": current_user.id, "procedimiento": procedimiento, "base": base,
+        json.dump({"usuario_id": current_user.id, "procedimiento": procedimiento, "base": base, "otro": otro,
                    "plantilla_id": plantilla.id if plantilla else None, "archivo": request.files["excel"].filename,
                    "filas": filas}, fh, ensure_ascii=False)
     desconocidos = []
@@ -373,7 +363,7 @@ def revisar():
         desconocidos = [c for c in campos_del_modelo(plantilla) if c not in conocidos]
     cuenta = {c: sum(1 for x in casos if x["color"] == c) for c in ("verde", "amarillo", "rojo")}
     return render_template("demandas/revisar.html", casos=casos, cuenta=cuenta, token=token, procedimiento=procedimiento,
-                           PROCEDIMIENTOS=PROCEDIMIENTOS_DEMANDA, base=base, BASES=BASES_ORDINARIO, plantilla=plantilla,
+                           PROCEDIMIENTOS=PROCEDIMIENTOS_DEMANDA, base=base, documento=nombre_documento(base, otro), plantilla=plantilla,
                            extras=extras, desconocidos=desconocidos, fecha_corte=_fecha_corte())
 
 
@@ -424,13 +414,13 @@ def generar_lote(token):
         rev = json.load(fh)
     if rev["usuario_id"] != current_user.id:
         abort(403)
-    procedimiento, base = rev["procedimiento"], rev["base"]
+    procedimiento, base, otro = rev["procedimiento"], rev["base"], rev.get("otro", "")
     plantilla = db.session.get(Plantilla, rev["plantilla_id"]) if rev["plantilla_id"] else None
-    casos = [c for c in revisar_lote(rev["filas"], procedimiento, base, plantilla) if c["color"] != "rojo"]
+    casos = [c for c in revisar_lote(rev["filas"], procedimiento, base, plantilla, otro) if c["color"] != "rojo"]
     if not casos:
         flash("No hay casos para generar: todos quedaron fuera.", "warning")
         return redirect(url_for("demandas.inicio", _anchor="masivas"))
-    lote = LoteDemanda(usuario_id=current_user.id, procedimiento=procedimiento, base=base if procedimiento == "ordinario" else None,
+    lote = LoteDemanda(usuario_id=current_user.id, procedimiento=procedimiento, base=base, documento_otro=otro or None,
                        plantilla_id=plantilla.id if plantilla else None, archivo_excel=(rev["archivo"] or "")[:255],
                        filas=len(rev["filas"]), fecha_corte=_fecha_corte())
     db.session.add(lote)
@@ -441,7 +431,7 @@ def generar_lote(token):
     with zipfile.ZipFile(zip_mem, "w", zipfile.ZIP_DEFLATED) as zf:
         for caso in casos:
             op = db.session.get(Operacion, caso["op_id"])
-            form, _ = _formulario(op, caso["fila"], procedimiento, base)
+            form, _ = _formulario(op, caso["fila"], procedimiento, base, otro)
             if plantilla:
                 datos = datos_word_propio(op, form, caso["fila"], procedimiento)
                 pendientes = 0
@@ -470,9 +460,11 @@ def generar_lote(token):
             db.session.flush()
             db.session.add(Demanda(operacion_id=op.id, socio_id=op.socio_id, usuario_id=current_user.id,
                                    procedimiento=procedimiento, garantia="ninguna", medida="ninguna", demandados=1,
+                                   documento_base=base, documento_otro=otro or None,
                                    cuantia=cuantia, campos_pendientes=pendientes, documento_id=documento.id, lote_id=lote.id))
             registrar_gestion(op, current_user, categoria="judicial", tipo="Demanda generada", resultado="Por presentar",
-                              observacion=(f"Demanda masiva (lote {lote.id}) en procedimiento {procedimiento}, sin medida "
+                              observacion=(f"Demanda masiva (lote {lote.id}) en procedimiento {procedimiento}, con base en "
+                                           f"{nombre_documento(base, otro).lower()}, sin medida "
                                            f"cautelar, un solo demandado. Cuantía: {dinero(cuantia)}."
                                            + (f" Quedan {pendientes} dato(s) por completar." if pendientes else "")),
                               origen="web")

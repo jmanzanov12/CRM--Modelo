@@ -2,11 +2,13 @@
 
 Pedido de José (20-12-2026):
 - El botón «Generar demanda» solo aparece si la operación está vencida o castigada.
-- Se elige el procedimiento del COGEP (ejecutivo, monitorio u ordinario). El sistema sugiere uno:
-    · con pagaré y dentro de los 5 años desde el vencimiento del plazo original → ejecutivo
-      (Código de Comercio, art. 179, aplicable al pagaré por el art. 189);
-    · pasados los 5 años, o sin pagaré y con cuantía sobre el tope del monitorio → ordinario;
-    · sin pagaré y con cuantía dentro del tope del monitorio (50 SBU, COGEP art. 356) → monitorio.
+- Se elige el DOCUMENTO QUE SUSTENTA la demanda (pagaré, letra de cambio, escritura pública, documento reconocido,
+  pagaré prescrito, contrato de crédito, documentos del crédito u otro) y con él el sistema sugiere el procedimiento:
+    · título ejecutivo (COGEP art. 347) dentro de los 5 años desde el vencimiento del plazo original → ejecutivo
+      (Código Civil art. 2415; para pagaré y letra, Código de Comercio arts. 179 y 189);
+    · pasados los 5 años (la acción ejecutiva se vuelve ordinaria, CC art. 2415) o pagaré prescrito → ordinario;
+    · sin título ejecutivo: monitorio si la cuantía no supera 50 SBU (COGEP art. 356); si la supera, ordinario.
+    · pasados 10 años desde el vencimiento se avisa que revise la prescripción (CC art. 2415).
 - Luego la garantía (sin garantía, con garantes o con hipoteca) y la medida cautelar (embargo, prohibición
   de enajenar, secuestro o sin medida). Se elige una sola; los garantes se combinan con una medida.
 - Si la carga no trae los garantes, se agregan aquí y quedan guardados en la operación.
@@ -79,30 +81,82 @@ def _tiempo(desde, hasta):
     return " y ".join(partes)
 
 
-def sugerir_procedimiento(fecha_vencimiento, tiene_pagare=True, cuantia=None, tope=None, fecha=None):
-    """Devuelve (procedimiento, motivo) con la regla de José. El abogado puede elegir otro."""
+# Documento que sustenta la demanda. «titulo»: es título ejecutivo (COGEP art. 347, numeral indicado).
+DOCUMENTOS_BASE = {
+    "pagare": {"nombre": "Pagaré a la orden", "titulo": True, "numeral": "5", "texto": "el Pagaré a la Orden"},
+    "letra_cambio": {"nombre": "Letra de cambio", "titulo": True, "numeral": "4", "texto": "la Letra de Cambio"},
+    "escritura": {"nombre": "Escritura pública (mutuo o reconocimiento de deuda)", "titulo": True, "numeral": "2",
+                  "texto": "la escritura pública"},
+    "documento_reconocido": {"nombre": "Documento privado reconocido (judicial o notarialmente)", "titulo": True,
+                             "numeral": "3", "texto": "el documento privado legalmente reconocido"},
+    "pagare_prescrito": {"nombre": "Pagaré prescrito (más de 5 años)", "titulo": False,
+                         "texto": "el Pagaré a la Orden"},
+    "contrato": {"nombre": "Contrato de crédito o mutuo", "titulo": False, "texto": "el contrato de crédito"},
+    "documentos_credito": {"nombre": "Solicitud, estado de cuenta y tabla de amortización", "titulo": False,
+                           "texto": "los documentos del crédito (solicitud, estado de cuenta y tabla de amortización)"},
+    "otro": {"nombre": "Otro (indique cuál)", "titulo": False, "texto": ""},
+}
+CAMBIARIOS = ("pagare", "letra_cambio")  # prescripción del Código de Comercio, art. 179 (y 189 para el pagaré)
+
+
+def documento_base(valor):
+    """Clave del documento base. Acepta True/False de versiones anteriores (había pagaré / no había)."""
+    if valor is True or valor in ("si", "sí"):
+        return "pagare"
+    if valor is False or valor == "no":
+        return "contrato"
+    return valor if valor in DOCUMENTOS_BASE else "pagare"
+
+
+def nombre_documento(clave, otro=""):
+    if clave == "otro":
+        return (otro or "").strip() or "Otro documento"
+    return DOCUMENTOS_BASE[documento_base(clave)]["nombre"]
+
+
+def texto_documento(clave, otro=""):
+    """Cómo se nombra el documento dentro de la demanda («el Pagaré a la Orden», «el contrato de crédito»…)."""
+    clave = documento_base(clave)
+    if clave == "otro":
+        return f"el documento denominado «{otro.strip()}»" if (otro or "").strip() else "el documento que se adjunta"
+    return DOCUMENTOS_BASE[clave]["texto"]
+
+
+def sugerir_procedimiento(fecha_vencimiento, documento="pagare", cuantia=None, tope=None, fecha=None):
+    """Devuelve (procedimiento, motivo) según el documento que sustenta la demanda. El abogado puede elegir otro."""
     fecha = fecha or hoy()
     tope = tope if tope is not None else tope_monitorio()
-    if not tiene_pagare:
+    clave = documento_base(documento)
+    info = DOCUMENTOS_BASE[clave]
+    nombre = info["nombre"].split(" (")[0].lower() if clave != "otro" else "el documento indicado"
+    aviso = ""
+    if fecha_vencimiento and fecha >= _sumar_anios(fecha_vencimiento, 2 * ANIOS_EJECUTIVO):
+        aviso = (f" Atención: pasaron más de {2 * ANIOS_EJECUTIVO} años desde el vencimiento; revise la prescripción "
+                 "de la acción ordinaria (Código Civil, art. 2415).")
+    ley = "Código de Comercio, arts. 179 y 189; Código Civil, art. 2415" if clave in CAMBIARIOS else "Código Civil, art. 2415"
+    if clave == "pagare_prescrito":
+        return "ordinario", ("Pagaré prescrito: la acción ejecutiva se convierte en ordinaria (Código Civil, art. 2415)."
+                             + aviso)
+    if not info["titulo"]:
         if cuantia is not None and float(cuantia) <= float(tope):
-            return "monitorio", (f"Sin pagaré y la cuantía ({dinero(cuantia)}) no supera el tope del monitorio "
-                                 f"({SBU_MONITORIO} SBU = {dinero(tope)}, COGEP art. 356).")
-        return "ordinario", (f"Sin pagaré y la cuantía ({dinero(cuantia)}) supera el tope del monitorio "
-                             f"({SBU_MONITORIO} SBU = {dinero(tope)}).")
+            return "monitorio", (f"Con {nombre}, que no es título ejecutivo, y la cuantía ({dinero(cuantia)}) no supera "
+                                 f"el tope del monitorio ({SBU_MONITORIO} SBU = {dinero(tope)}, COGEP art. 356)." + aviso)
+        return "ordinario", (f"Con {nombre}, que no es título ejecutivo, y la cuantía ({dinero(cuantia)}) supera el tope "
+                             f"del monitorio ({SBU_MONITORIO} SBU = {dinero(tope)})." + aviso)
     if not fecha_vencimiento:
-        return "ejecutivo", ("La carga no trae la fecha de vencimiento del plazo original: revise que no hayan pasado "
-                             f"{ANIOS_EJECUTIVO} años (Código de Comercio, arts. 179 y 189).")
+        return "ejecutivo", (f"{info['nombre']} es título ejecutivo (COGEP art. 347). La carga no trae la fecha de "
+                             f"vencimiento del plazo original: revise que no hayan pasado {ANIOS_EJECUTIVO} años ({ley}).")
     limite = _sumar_anios(fecha_vencimiento, ANIOS_EJECUTIVO)
     if fecha >= limite:
         return "ordinario", (f"El plazo original venció el {fecha_txt(fecha_vencimiento)}, hace "
                              f"{_tiempo(fecha_vencimiento, fecha)}: pasaron los {ANIOS_EJECUTIVO} años de la acción "
-                             "del pagaré (Código de Comercio, arts. 179 y 189).")
+                             f"ejecutiva ({ley})." + aviso)
     if fecha_vencimiento > fecha:
         return "ejecutivo", (f"El plazo original vence el {fecha_txt(fecha_vencimiento)} y la operación ya está "
-                             "declarada de plazo vencido: va por ejecutivo con el pagaré.")
-    return "ejecutivo", (f"El plazo original venció el {fecha_txt(fecha_vencimiento)}, hace "
-                         f"{_tiempo(fecha_vencimiento, fecha)}: está dentro de los {ANIOS_EJECUTIVO} años "
-                         f"(hasta el {fecha_txt(limite)}).")
+                             f"declarada de plazo vencido: va por ejecutivo con {nombre}.")
+    return "ejecutivo", (f"{info['nombre']} es título ejecutivo (COGEP art. 347). El plazo original venció el "
+                         f"{fecha_txt(fecha_vencimiento)}, hace {_tiempo(fecha_vencimiento, fecha)}: está dentro de los "
+                         f"{ANIOS_EJECUTIVO} años (hasta el {fecha_txt(limite)}).")
 
 
 def garantes_de(op):
@@ -235,10 +289,12 @@ def redactar(d):
     for x in demandados:
         if x.get("email") and d["citacion"] == "electronica":
             literal = d["literal_citacion"]
+            fuente = (["citación, conforme consta en el literal ", _dato(literal, "literal del pagaré"),
+                       " del pagaré a la orden adjunto a la demanda"] if d["es_pagare"]
+                      else ["citación, conforme consta en ", d["documento_texto"], " que se adjunta a la demanda"])
             w.p(f"4.{n}.- LUGAR Y FORMA DE CITACIÓN.- A ", x["nombre"], " se le citará en su correo electrónico ",
-                x["email"], ", dirección electrónica que, de manera libre, voluntaria y expresa, estipuló como lugar de "
-                "citación, conforme consta en el literal ", _dato(literal, "literal del pagaré"),
-                " del pagaré a la orden adjunto a la demanda, mediante boletas en el domicilio electrónico de "
+                x["email"], ", dirección electrónica que, de manera libre, voluntaria y expresa, estipuló como lugar de ",
+                *fuente, ", mediante boletas en el domicilio electrónico de "
                 "conformidad con el Art. 55.1 del COGEP, en concordancia con los artículos 73 y 74 de la Ley Orgánica "
                 "para la Transformación Digital y Audiovisual.")
         else:
@@ -258,8 +314,7 @@ def redactar(d):
     w.p("5.1.- Es el caso Sr(a). Juez, que ", socio["nombre"], " solicitó y obtuvo un crédito en la ",
         _dato(d["institucion"], "nombre de la institución"), ", por la cantidad de ",
         _dato(_usd(d["monto"]), "monto concedido"), ", crédito signado con el número ", d["operacion"],
-        (", tal y como consta en el Pagaré a la Orden que adjunto a la demanda." if d["tiene_pagare"]
-         else ", tal y como consta en los documentos del crédito que adjunto a la demanda."))
+        ", tal y como consta en ", d["documento_texto"], " que adjunto a la demanda.")
     w.p("5.2.- Dicho valor fue desembolsado por parte de la Cooperativa el ", _dato(fecha_letras(d["fecha_desembolso"]), "fecha de desembolso"),
         ", en la cuenta de ahorros número ", _dato(d["cuenta"], "número de cuenta de ahorros"), ", a nombre de ", socio["nombre"], ".")
     w.p("5.3.- ", socio["nombre"], " se comprometió a cancelar dicha obligación en un plazo de ",
@@ -274,7 +329,7 @@ def redactar(d):
         ", quedando un saldo de capital vencido a la fecha de ", _dato(_usd(d["capital"]), "capital vencido"),
         ", tal como consta en el estado actual del crédito, mismo que se adjunta a la presente.")
     numeral = 5
-    if d["tiene_pagare"]:
+    if d["es_pagare"]:
         w.p("5.5.- Por lo tanto y conforme lo establece el literal ", _dato(d["literal_vencimiento"], "literal del pagaré"),
             f" del pagaré a la orden, suscrito por {'los demandados' if varios else 'el demandado'}, la Cooperativa está "
             "facultada para dar por vencida la totalidad del plazo del préstamo y exigir el pago total de la obligación "
@@ -282,28 +337,35 @@ def redactar(d):
             "adjunta a la demanda, la obligación está declarada de plazo vencido, convirtiéndose en clara, determinada, "
             "líquida, pura y de plazo vencido, es decir, actualmente exigible.")
         numeral = 6
+    else:
+        w.p("5.5.- Conforme lo pactado en ", d["documento_texto"], ", en caso de mora de una o más cuotas la "
+            "Cooperativa está facultada para dar por vencida la totalidad del plazo y exigir el pago total de la "
+            "obligación, la misma que, conforme la tabla de amortización actual que se adjunta, está declarada de plazo "
+            "vencido y es exigible en su totalidad.")
+        numeral = 6
     if proc == "ordinario":
-        if d["tiene_pagare"]:
+        if d["es_pagare"]:
             w.p(f"5.{numeral}.- El pagaré a la orden venció el ", _dato(fecha_letras(d["ultima_cuota"]), "fecha de vencimiento del pagaré"),
                 ", por lo que la acción cambiaria derivada del título se encuentra prescrita, conforme el artículo 179 del "
-                "Código de Comercio, aplicable al pagaré por el artículo 189 del mismo cuerpo legal. Sin embargo, la "
+                "Código de Comercio, aplicable al pagaré por el artículo 189 del mismo cuerpo legal, y el artículo 2415 "
+                "del Código Civil, según el cual la acción ejecutiva se convierte en ordinaria. Sin embargo, la "
                 "obligación de pago nacida del contrato de crédito subsiste y es exigible, razón por la cual se ejerce la "
                 "acción ordinaria de cobro.")
         else:
-            w.p(f"5.{numeral}.- La obligación consta en el contrato de crédito suscrito entre las partes, en el que ",
+            w.p(f"5.{numeral}.- La obligación consta en ", d["documento_texto"], ", en virtud del cual ",
                 socio["nombre"], " se obligó a pagar el préstamo recibido en las condiciones pactadas, obligación que a la "
                 "fecha se encuentra vencida e impaga.")
         numeral += 1
     elif proc == "monitorio":
         w.p(f"5.{numeral}.- La deuda es de dinero, líquida, exigible y de plazo vencido, y su monto no excede de cincuenta "
-            "salarios básicos unificados; consta en los documentos del crédito que se acompañan, que no constituyen título "
-            "ejecutivo.")
+            "salarios básicos unificados; consta en ", d["documento_texto"], ", que no constituye título "
+            "ejecutivo y se acompaña a la demanda.")
         numeral += 1
     garantes = [x for x in demandados if x["calidad"] != "deudor"]
     if garantes:
         w.p(f"5.{numeral}.- Para garantizar la obligación, ", ", ".join(x["nombre"] for x in garantes),
-            f" {'suscribieron' if len(garantes) > 1 else 'suscribió'} el "
-            f"{'pagaré a la orden' if d['tiene_pagare'] else 'documento de crédito'} en calidad de "
+            f" {'suscribieron' if len(garantes) > 1 else 'suscribió'} "
+            f"{d['documento_texto']} en calidad de "
             f"{'garantes solidarios' if len(garantes) > 1 else 'garante solidario'}, obligándose al pago en los mismos "
             "términos que el deudor principal.")
         numeral += 1
@@ -316,11 +378,14 @@ def redactar(d):
     w.titulo("-VI-")
     w.p("6.- Los fundamentos de derecho que justifican el ejercicio de la acción, expuestos con claridad y precisión.", negrita=True)
     if proc == "ejecutivo":
-        w.p("FUNDAMENTOS DE DERECHO.- La presente demanda se fundamenta en lo dispuesto en los Arts. 347, 348 y 349 del "
+        info = DOCUMENTOS_BASE[d["documento"]]
+        art = f"Art. 347 numeral {info['numeral']}, y en los Arts. 348 y 349" if info.get("numeral") else "Arts. 347, 348 y 349"
+        extra = {"pagare": "; así como lo establecido en los Arts. 186, 187, 188 y 189 del Código de Comercio",
+                 "letra_cambio": "; así como lo establecido en el Código de Comercio respecto de la letra de cambio"}.get(d["documento"], "")
+        w.p(f"FUNDAMENTOS DE DERECHO.- La presente demanda se fundamenta en lo dispuesto en el {art} del "
             "Código Orgánico General de Procesos, pues la obligación se encuentra contenida en título ejecutivo; es "
             "líquida, clara, pura, determinada y actualmente exigible, cumpliendo de esta manera con todos y cada uno de "
-            "los requisitos señalados en el COGEP; así como lo establecido en los Arts. 186, 187, 188 y 189 del Código "
-            "de Comercio.")
+            f"los requisitos señalados en el COGEP{extra}.")
     elif proc == "monitorio":
         w.p("FUNDAMENTOS DE DERECHO.- La presente demanda se fundamenta en lo dispuesto en los Arts. 356, 357 y "
             "siguientes del Código Orgánico General de Procesos, pues se trata de una deuda de dinero, líquida, exigible "
@@ -328,8 +393,8 @@ def redactar(d):
             "ejecutivo y se prueba con los documentos que se acompañan.")
     else:
         w.p("FUNDAMENTOS DE DERECHO.- La presente demanda se fundamenta en lo dispuesto en los Arts. 289 y siguientes "
-            "del Código Orgánico General de Procesos, y en los Arts. 1453, 1454, 1561 y 2415 del Código Civil, pues la "
-            "obligación nació del contrato de crédito celebrado entre las partes, que es ley para los contratantes, se "
+            "del Código Orgánico General de Procesos, y en los Arts. 1453, 1454, 1561, 2099 y 2415 del Código Civil, pues la "
+            "obligación nació del contrato de crédito (mutuo) celebrado entre las partes, que es ley para los contratantes, se "
             "encuentra vencida e impaga, y la acción ordinaria no se encuentra prescrita.")
 
     w.titulo("-VII-")
@@ -338,16 +403,17 @@ def redactar(d):
         "aplicación al Art. 159 y siguientes del Código Orgánico General de Procesos, anuncio como medio probatorio la "
         "siguiente prueba documental y testimonial, la misma que es útil, conducente y pertinente.")
     w.p("7.1.1.- Prueba Documental.", negrita=True)
-    if d["tiene_pagare"] and proc == "ordinario":
+    if d["es_pagare"] and proc == "ordinario":
         w.p("a) Pagaré a la Orden, por la cantidad de ", _dato(_usd(d["monto"]), "monto"), ", firmado por ", nombres_dem,
             ", junto con la solicitud y el contrato de crédito y el comprobante de desembolso; documentos con los cuales "
             "demuestro la existencia de la obligación.", sangria=True)
-    elif d["tiene_pagare"]:
+    elif d["es_pagare"]:
         w.p("a) Pagaré a la Orden, por la cantidad de ", _dato(_usd(d["monto"]), "monto"), ", debidamente firmado por ",
             nombres_dem, "; título con el cual demuestro la existencia de la obligación.", sangria=True)
     else:
-        w.p("a) Solicitud y contrato de crédito, y comprobante de desembolso de la operación número ", d["operacion"],
-            ", con los cuales demuestro la existencia de la obligación.", sangria=True)
+        w.p("a) ", d["documento_nombre"], " de la operación número ", d["operacion"], ", que suscribieron ", nombres_dem,
+            ", junto con el comprobante de desembolso; documentos con los cuales demuestro la existencia de la "
+            "obligación.", sangria=True)
     w.p("b) Copia certificada del estado de cuenta del préstamo, en el cual se reflejan todos los pagos realizados; con "
         "el cual reconozco pagos parciales.", sangria=True)
     w.p("c) Copia certificada de la Tabla de Amortización impresa a fecha actual, en la que se evidencian las cuotas "
@@ -409,11 +475,11 @@ def redactar(d):
     w.titulo("-XIII-")
     w.p("13. Los demás requisitos que las leyes de la materia determinen para cada caso.", negrita=True)
     anexos = []
-    if d["tiene_pagare"]:
+    if d["es_pagare"]:
         anexos.append(("Original y copia del pagaré a la orden suscrito por ", nombres_dem, " por la cantidad de ",
                        _dato(_usd(d["monto"]), "monto"), "."))
     else:
-        anexos.append(("Copia certificada de la solicitud y contrato de crédito, y del comprobante de desembolso.",))
+        anexos.append(("Original o copia certificada de: ", d["documento_nombre"], ", y del comprobante de desembolso.",))
     anexos += [("Copia certificada del estado de cuenta del préstamo signado con el número ", d["operacion"], "."),
                ("Copia certificada del estado actual del préstamo, donde constan los rubros adeudados a la fecha (liquidación).",),
                ("Copia certificada de la Tabla de amortización a fecha actual.",)]
@@ -501,11 +567,15 @@ def datos_demanda(op, form, garantes_elegidos):
               "email": limpiar_texto(form.get("email_citacion")) or "", "direccion": limpiar_texto(form.get("direccion_citacion")) or ""}
     demandados = [deudor] + garantes_elegidos
     f = lambda k: limpiar_texto(form.get(k)) or ""  # noqa: E731
+    documento = documento_base(form.get("documento") or form.get("tiene_pagare", "si"))
+    otro = f("documento_otro")
     d = {
         "procedimiento": form.get("procedimiento"), "garantia": form.get("garantia") or "ninguna",
         "medida": form.get("medida") or "ninguna", "medida_detalle": f("medida_detalle"), "medida_oficio": f("medida_oficio"),
         "hipoteca_bien": f("hipoteca_bien"), "hipoteca_escritura": f("hipoteca_escritura"), "hipoteca_registro": f("hipoteca_registro"),
-        "tiene_pagare": form.get("tiene_pagare", "si") == "si" and form.get("procedimiento") != "monitorio", "citacion": form.get("citacion") or "electronica",
+        "documento": documento, "documento_nombre": nombre_documento(documento, otro),
+        "documento_texto": texto_documento(documento, otro), "es_pagare": documento in ("pagare", "pagare_prescrito"),
+        "citacion": form.get("citacion") or "electronica",
         "unidad_judicial": f("unidad_judicial"), "operacion": op.numero,
         "monto": a_decimal(form.get("monto")), "capital": a_decimal(form.get("capital")), "cuantia": a_decimal(form.get("cuantia")),
         "fecha_desembolso": a_fecha(form.get("fecha_desembolso")), "cuenta": f("cuenta"), "plazo_cuotas": f("plazo_cuotas"),
@@ -582,7 +652,7 @@ def inicio():
         lotes = lotes.filter_by(usuario_id=current_user.id)
     return render_template("demandas/inicio.html", lotes=lotes.order_by(LoteDemanda.fecha.desc()).limit(50).all(),
                            modelos=Plantilla.query.filter_by(tipo="demanda", activo=True).order_by(Plantilla.nombre).all(),
-                           lote_nuevo=a_entero(request.args.get("lote")), PROCEDIMIENTOS=PROCEDIMIENTOS_DEMANDA, texto=texto, resultados=resultados, es_demandable=es_demandable,
+                           lote_nuevo=a_entero(request.args.get("lote")), PROCEDIMIENTOS=PROCEDIMIENTOS_DEMANDA, DOCUMENTOS=DOCUMENTOS_BASE, texto=texto, resultados=resultados, es_demandable=es_demandable,
                            estado_de=estado_de, NOMBRES_ESTADO=riesgo.NOMBRES_ESTADO, demandas=demandas,
                            sin_juicio=len(candidatas), saldo_sin_juicio=sum(float(o.saldo_total or 0) for o in candidatas),
                            por_estado={e: sum(1 for o in candidatas if estado_de(o) == e) for e in ESTADOS_DEMANDABLES})
@@ -630,7 +700,7 @@ def generar(op_id):
     anteriores = Demanda.query.filter_by(operacion_id=op.id).order_by(Demanda.fecha.desc()).all()
     return render_template("demandas/generar.html", op=op, socio=op.socio, garantes=garantes, inicial=inicial,
                            sugerido=sugerido, motivo=motivo, tope=tope, PROCEDIMIENTOS=PROCEDIMIENTOS_DEMANDA,
-                           GARANTIAS=GARANTIAS_DEMANDA, MEDIDAS=MEDIDAS_DEMANDA, anteriores=anteriores,
+                           GARANTIAS=GARANTIAS_DEMANDA, MEDIDAS=MEDIDAS_DEMANDA, anteriores=anteriores, DOCUMENTOS=DOCUMENTOS_BASE,
                            estado=riesgo.NOMBRES_ESTADO.get(estado_de(op), ""), anios=ANIOS_EJECUTIVO,
                            form=request.form if request.method == "POST" else {})
 
@@ -678,8 +748,11 @@ def _procesar(op, garantes, tope):
     elegidos = _garantes_del_formulario(op, garantes) if garantia == "garantes" else []
     if garantia == "garantes" and not elegidos:
         raise ValueError("Marque al menos un garante o agregue sus datos.")
+    documento = documento_base(form.get("documento"))
+    if documento == "otro" and not (form.get("documento_otro") or "").strip():
+        raise ValueError("Escriba cuál es el documento que sustenta la demanda.")
     sugerido, motivo = sugerir_procedimiento(a_fecha(form.get("fecha_vencimiento")) or op.fecha_vencimiento,
-                                             form.get("tiene_pagare", "si") == "si", a_decimal(form.get("cuantia")), tope)
+                                             documento, a_decimal(form.get("cuantia")), tope)
     d = datos_demanda(op, {**form.to_dict(), "garantia": garantia, "medida": medida}, elegidos)
     doc, pendientes = redactar(d)
     carpeta = os.path.join(current_app.config["UPLOAD_FOLDER"], str(op.socio_id))
@@ -697,6 +770,7 @@ def _procesar(op, garantes, tope):
     db.session.flush()
     demanda = Demanda(operacion_id=op.id, socio_id=op.socio_id, usuario_id=current_user.id, procedimiento=procedimiento,
                       procedimiento_sugerido=sugerido, motivo_sugerencia=motivo[:300], garantia=garantia, medida=medida,
+                      documento_base=d["documento"], documento_otro=(d["documento_nombre"] if d["documento"] == "otro" else None),
                       medida_detalle="\n".join(x for x in (d["medida_detalle"], d["medida_oficio"], d["hipoteca_bien"],
                                                            d["hipoteca_escritura"], d["hipoteca_registro"]) if x) or None,
                       demandados=len(d["demandados"]), cuantia=d["cuantia"], campos_pendientes=pendientes,
@@ -736,7 +810,7 @@ def sugerencia():
         fecha, cuantia = a_fecha(request.args.get("fecha")), a_decimal(request.args.get("cuantia"))
     except ValueError:
         return {"procedimiento": "", "motivo": "Revise la fecha o la cuantía."}
-    proc, motivo = sugerir_procedimiento(fecha, request.args.get("pagare", "si") == "si", cuantia)
+    proc, motivo = sugerir_procedimiento(fecha, request.args.get("documento") or request.args.get("pagare", "si"), cuantia)
     return {"procedimiento": proc, "motivo": motivo}
 
 

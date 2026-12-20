@@ -36,6 +36,13 @@ def test_regla_del_procedimiento(app):
         assert sugerir_procedimiento(date(2021, 12, 21), True, 3000, 24100, h)[0] == "ejecutivo"
         assert sugerir_procedimiento(None, False, 3000, 24100, h)[0] == "monitorio"
         assert sugerir_procedimiento(None, False, 30000, 24100, h)[0] == "ordinario"
+        # Documento que sustenta la demanda
+        assert sugerir_procedimiento(date(2023, 10, 10), "escritura", 3000, 24100, h)[0] == "ejecutivo"
+        assert sugerir_procedimiento(date(2023, 10, 10), "letra_cambio", 3000, 24100, h)[0] == "ejecutivo"
+        assert sugerir_procedimiento(date(2023, 10, 10), "pagare_prescrito", 3000, 24100, h)[0] == "ordinario"
+        assert sugerir_procedimiento(date(2023, 10, 10), "contrato", 3000, 24100, h)[0] == "monitorio"
+        assert sugerir_procedimiento(date(2023, 10, 10), "otro", 30000, 24100, h)[0] == "ordinario"
+        assert "2415" in sugerir_procedimiento(date(2015, 1, 1), "pagare", 3000, 24100, h)[1]  # aviso de 10 años
 
 
 def test_boton_solo_en_vencidas_y_castigadas(app):
@@ -65,8 +72,30 @@ def test_sugerencia_en_pantalla(app):
     op3, _ = _op(app, "D3")
     assert 'id="proc_ejecutivo" value="ejecutivo" required checked' in c.get(f"/demandas/operacion/{op1}").get_data(as_text=True)
     assert 'id="proc_ordinario" value="ordinario" required checked' in c.get(f"/demandas/operacion/{op3}").get_data(as_text=True)
-    j = c.get("/demandas/sugerencia?pagare=no&cuantia=800").get_json()
+    j = c.get("/demandas/sugerencia?documento=contrato&cuantia=800").get_json()
     assert j["procedimiento"] == "monitorio"
+    assert c.get("/demandas/sugerencia?pagare=no&cuantia=800").get_json()["procedimiento"] == "monitorio"
+    assert "Documento que sustenta la demanda" in c.get(f"/demandas/operacion/{op1}").get_data(as_text=True)
+
+
+def test_documento_otro_exige_cual_y_sale_en_el_word(app):
+    c = app.test_client()
+    login(c, "admin")
+    _cartera(c)
+    op1, _ = _op(app, "D1")
+    base = {"procedimiento": "monitorio", "garantia": "ninguna", "medida": "ninguna", "documento": "otro",
+            "documento_otro": "", "cuantia": "2500"}
+    html = c.post(f"/demandas/operacion/{op1}", data=base, follow_redirects=True).get_data(as_text=True)
+    assert "Escriba cuál es el documento" in html
+    with app.app_context():
+        assert Demanda.query.count() == 0
+    c.post(f"/demandas/operacion/{op1}", data={**base, "documento_otro": "Acta de reconocimiento de deuda"})
+    with app.app_context():
+        d = Demanda.query.one()
+        assert d.documento_base == "otro" and d.documento_otro == "Acta de reconocimiento de deuda"
+    w = Docx(BytesIO(c.get(f"/documento/{d.documento_id}").data))
+    texto = "\n".join(p.text for p in w.paragraphs)
+    assert "Acta de reconocimiento de deuda" in texto and "pagaré a la orden" not in texto.lower()
 
 
 def test_generar_con_garante_nuevo_y_medida(app):
@@ -77,7 +106,7 @@ def test_generar_con_garante_nuevo_y_medida(app):
     _cartera(c)
     op1, s1 = _op(app, "D1")
     r = c.post(f"/demandas/operacion/{op1}", data={
-        "procedimiento": "ejecutivo", "tiene_pagare": "si", "garantia": "garantes", "medida": "prohibicion",
+        "procedimiento": "ejecutivo", "documento": "pagare", "garantia": "garantes", "medida": "prohibicion",
         "medida_detalle": "", "medida_oficio": "Quito", "nuevo_nombre": ["torres mario", ""], "nuevo_cedula": ["0405555555", ""],
         "nuevo_calidad": ["garante", "garante"], "nuevo_email": ["mario@ejemplo.com", ""], "nuevo_direccion": ["", ""],
         "unidad_judicial": "Unidad Judicial Civil de Prueba", "citacion": "electronica", "email_citacion": "juan@ejemplo.com",

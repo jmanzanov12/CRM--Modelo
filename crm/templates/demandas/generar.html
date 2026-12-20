@@ -17,13 +17,17 @@
   {# ---------- Paso 1 ---------- #}
   <div class="card mb-3"><div class="card-header fw-semibold"><span class="badge text-bg-primary me-1">1</span> Procedimiento (COGEP)</div><div class="card-body">
     <div class="row g-2 mb-2">
-      <div class="col-sm-4"><label class="form-label small mb-1">¿Hay pagaré?</label>
-        <select name="tiene_pagare" id="tienePagare" class="form-select">
-          <option value="si" {{ 'selected' if form.get('tiene_pagare', 'si') == 'si' }}>Sí, hay pagaré</option>
-          <option value="no" {{ 'selected' if form.get('tiene_pagare') == 'no' }}>No hay pagaré</option></select></div>
-      <div class="col-sm-4"><label class="form-label small mb-1">Vencimiento del plazo original</label>
+      <div class="col-12"><label class="form-label small mb-1">Documento que sustenta la demanda</label>
+        <select name="documento" id="documento" class="form-select">
+          <optgroup label="Títulos ejecutivos (COGEP art. 347)">
+          {% for k, v in DOCUMENTOS.items() if v.titulo %}<option value="{{ k }}" {{ 'selected' if form.get('documento', 'pagare') == k }}>{{ v.nombre }}</option>{% endfor %}</optgroup>
+          <optgroup label="Otros documentos (monitorio u ordinario)">
+          {% for k, v in DOCUMENTOS.items() if not v.titulo %}<option value="{{ k }}" {{ 'selected' if form.get('documento') == k }}>{{ v.nombre }}</option>{% endfor %}</optgroup>
+        </select>
+        <input name="documento_otro" id="documentoOtro" maxlength="200" class="form-control mt-2" placeholder="Indique el documento (p. ej., acta de reconocimiento de deuda, factura aceptada…)" value="{{ form.get('documento_otro', '') }}" {{ '' if form.get('documento') == 'otro' else 'hidden' }}></div>
+      <div class="col-sm-6"><label class="form-label small mb-1">Vencimiento del plazo original</label>
         <input type="date" name="fecha_vencimiento" id="fechaVenc" class="form-control" value="{{ form.get('fecha_vencimiento') or (inicial.fecha_vencimiento.isoformat() if inicial.fecha_vencimiento else '') }}"></div>
-      <div class="col-sm-4"><label class="form-label small mb-1">Cuantía</label>
+      <div class="col-sm-6"><label class="form-label small mb-1">Cuantía</label>
         <input name="cuantia" id="cuantia" class="form-control" inputmode="decimal" value="{{ form.get('cuantia') or inicial.cuantia }}"></div>
     </div>
     <div class="alert alert-light border small py-2 mb-2" id="sugerencia"><i class="bi bi-lightbulb text-warning"></i> <strong>Sugerido: <span id="sugProc">{{ PROCEDIMIENTOS[sugerido].split(' (')[0] }}</span></strong>. <span id="sugMotivo">{{ motivo }}</span></div>
@@ -32,7 +36,7 @@
       <input class="form-check-input" type="radio" name="procedimiento" id="proc_{{ clave }}" value="{{ clave }}" required {{ 'checked' if (form.get('procedimiento') or sugerido) == clave }}>
       <label class="form-check-label" for="proc_{{ clave }}">{{ nombre }}</label></div>
     {% endfor %}
-    <div class="form-text">Regla: con pagaré y dentro de {{ anios }} años desde el vencimiento del plazo original → ejecutivo (Código de Comercio, arts. 179 y 189). Pasados los {{ anios }} años → ordinario. Sin pagaré: monitorio si la cuantía no supera {{ tope|dinero }} (50 SBU); si la supera, ordinario. Usted puede elegir otro.</div>
+    <div class="form-text">Regla: título ejecutivo dentro de {{ anios }} años desde el vencimiento del plazo original → ejecutivo (COGEP art. 347; Código Civil art. 2415; para pagaré y letra, Código de Comercio arts. 179 y 189). Pasados los {{ anios }} años, o pagaré prescrito → ordinario. Sin título ejecutivo: monitorio si la cuantía no supera {{ tope|dinero }} (50 SBU, COGEP art. 356); si la supera, ordinario. Usted puede elegir otro.</div>
   </div></div>
 
   {# ---------- Paso 2 ---------- #}
@@ -151,7 +155,9 @@
   {% if not garantes %}if (garantia.value === 'garantes') document.getElementById('btnAgregarGarante').click();
   garantia.addEventListener('change', () => { if (garantia.value === 'garantes' && !document.querySelector('#nuevosGarantes input')) document.getElementById('btnAgregarGarante').click(); });{% endif %}
   const sug = () => {
-    const p = new URLSearchParams({pagare: document.getElementById('tienePagare').value,
+    const doc = document.getElementById('documento'), otro = document.getElementById('documentoOtro');
+    otro.hidden = doc.value !== 'otro'; otro.required = doc.value === 'otro';
+    const p = new URLSearchParams({documento: doc.value,
       fecha: document.getElementById('fechaVenc').value, cuantia: document.getElementById('cuantia').value});
     fetch('{{ url_for('demandas.sugerencia') }}?' + p).then(r => r.json()).then(d => {
       if (!d.procedimiento) { document.getElementById('sugMotivo').textContent = d.motivo; return; }
@@ -160,7 +166,7 @@
       document.getElementById('proc_' + d.procedimiento).checked = true;
     }).catch(() => {});
   };
-  ['tienePagare', 'fechaVenc', 'cuantia'].forEach(id => document.getElementById(id).addEventListener('change', sug));
+  ['documento', 'fechaVenc', 'cuantia'].forEach(id => document.getElementById(id).addEventListener('change', sug));
 })();
 </script>
 {% endblock %}

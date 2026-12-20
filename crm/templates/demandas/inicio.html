@@ -58,8 +58,11 @@
         <div class="col-md-6"><label class="form-label small mb-0">Procedimiento de todo el lote</label>
           <select name="procedimiento" id="loteProc" class="form-select" required><option value="">Elija…</option>
             {% for k, v in PROCEDIMIENTOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-        <div class="col-md-6" id="loteBase" hidden><label class="form-label small mb-0">El ordinario es por…</label>
-          <select name="base" class="form-select"><option value="pagare_prescrito">Pagaré prescrito (más de 5 años)</option><option value="contrato">Contrato de crédito (sin pagaré)</option></select></div>
+        <div class="col-md-6"><label class="form-label small mb-0">Documento que sustenta las demandas</label>
+          <select name="documento" id="loteDoc" class="form-select">
+            {% for k, v in DOCUMENTOS.items() %}<option value="{{ k }}">{{ v.nombre }}{{ ' · título ejecutivo' if v.titulo }}</option>{% endfor %}</select></div>
+        <div class="col-md-6" id="loteOtro" hidden><label class="form-label small mb-0">¿Cuál documento?</label>
+          <input name="documento_otro" maxlength="200" class="form-control" placeholder="Ej.: acta de reconocimiento de deuda"></div>
         <div class="col-md-6"><label class="form-label small mb-0">Modelo de demanda</label>
           <select name="modelo" id="loteModelo" class="form-select">
             <option value="predeterminado">Predeterminado del sistema</option>
@@ -100,9 +103,11 @@
 </div></div>
 <script>
 (() => {
-  const p = document.getElementById('loteProc'), m = document.getElementById('loteModelo');
-  const act = () => { document.getElementById('loteBase').hidden = p.value !== 'ordinario'; document.getElementById('loteWord').hidden = m.value !== 'nuevo'; };
-  p.addEventListener('change', act); m.addEventListener('change', act); act();
+  const p = document.getElementById('loteProc'), m = document.getElementById('loteModelo'), d = document.getElementById('loteDoc');
+  const porDefecto = {ejecutivo: 'pagare', ordinario: 'pagare_prescrito', monitorio: 'contrato'};
+  const act = () => { document.getElementById('loteOtro').hidden = d.value !== 'otro'; document.getElementById('loteWord').hidden = m.value !== 'nuevo'; };
+  p.addEventListener('change', () => { if (porDefecto[p.value]) d.value = porDefecto[p.value]; act(); });
+  m.addEventListener('change', act); d.addEventListener('change', act); act();
 })();
 </script>
 <div class="card"><div class="card-header fw-semibold"><i class="bi bi-clock-history"></i> Demandas generadas</div>

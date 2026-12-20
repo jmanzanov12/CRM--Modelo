@@ -1212,7 +1212,8 @@ class LoteDemanda(db.Model):
     usuario_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
     fecha = db.Column(db.DateTime, default=ahora, index=True)
     procedimiento = db.Column(db.String(15), nullable=False)
-    base = db.Column(db.String(20))  # ordinario: pagare_prescrito | contrato
+    base = db.Column(db.String(20))  # documento que sustenta el lote (ver DOCUMENTOS_BASE en demandas.py)
+    documento_otro = db.Column(db.String(200))  # si el documento es «otro»: cuál
     plantilla_id = db.Column(db.Integer, db.ForeignKey("plantillas.id"))  # vacío = modelo predeterminado
     archivo_excel = db.Column(db.String(255))
     filas = db.Column(db.Integer, default=0)
@@ -1251,7 +1252,9 @@ class Demanda(db.Model):
     campos_pendientes = db.Column(db.Integer, default=0)  # espacios resaltados para completar
     documento_id = db.Column(db.Integer, db.ForeignKey("documentos.id"))
     estado = db.Column(db.String(15), default="por_presentar")  # por_presentar | presentada
-    lote_id = db.Column(db.Integer, db.ForeignKey("lotes_demanda.id"), index=True)  # si salió de una demanda masiva
+    lote_id = db.Column(db.Integer, db.ForeignKey("lotes_demanda.id"), index=True)
+    documento_base = db.Column(db.String(30))  # documento que sustenta la demanda (ver DOCUMENTOS_BASE)
+    documento_otro = db.Column(db.String(200))  # si es «otro»: cuál  # si salió de una demanda masiva
 
     operacion = db.relationship("Operacion")
     socio = db.relationship("Socio")
