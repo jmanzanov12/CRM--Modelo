@@ -181,16 +181,23 @@ class Repartidor:
             self.carga[usuario_id] += delta
 
 
-def asignar(operacion, nuevo_id, motivo, realizado_por=None):
+def asignar(operacion, nuevo_id, motivo, realizado_por=None, causal=None, forma="carga"):
+    """Cambia el responsable y deja el registro (quién, cuándo, de quién a quién, causal, forma y saldo).
+    El registro no se borra nunca. La primera asignación de un caso lleva la causal «Asignación inicial»."""
     if operacion.asignado_a_id == nuevo_id:
         return
+    if operacion.asignado_a_id is None:
+        causal = causal or "Asignación inicial"
     db.session.add(
         HistorialAsignacion(
             operacion=operacion,
             anterior_id=operacion.asignado_a_id,
             nuevo_id=nuevo_id,
-            motivo=motivo,
+            motivo=(motivo or "")[:200],
             realizado_por_id=realizado_por.id if realizado_por else None,
+            causal=(causal or motivo or "")[:120] or None,
+            forma=forma,
+            saldo=operacion.saldo_total,
         )
     )
     operacion.asignado_a_id = nuevo_id
@@ -467,7 +474,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                 motivo = "Doble asignación resuelta por la administración: " + texto_decision(conflicto, decision)
                 for o in otras:
                     if o.asignado_a_id == actual:
-                        asignar(o, nuevo, motivo, usuario)
+                        asignar(o, nuevo, motivo, usuario, causal="Doble asignación resuelta", forma="doble")
                     if o.corresponsable_id == nuevo:
                         o.corresponsable_id = None
                 if op.corresponsable_id == nuevo:
@@ -499,7 +506,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         if resultado != "continua" or destino != op.asignado_a_id:
             repartidor.sumar(destino)
         if destino != op.asignado_a_id:
-            asignar(op, destino, motivo, usuario)
+            asignar(op, destino, motivo, usuario,
+                    causal="Doble asignación resuelta" if conflicto and decision != "ambos" else None)
         if op.asignado_a_id:
             responsable_socio[cedula] = op.asignado_a_id
         det.resultado = resultado
@@ -534,7 +542,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                     continue
                 if op.corresponsable_id:
                     # El principal ya no lo trae, pero hay un corresponsable autorizado: queda con él.
-                    asignar(op, op.corresponsable_id, "El responsable principal ya no lo trae en su carga", usuario)
+                    asignar(op, op.corresponsable_id, "El responsable principal ya no lo trae en su carga", usuario,
+                           causal="Pasa al corresponsable")
                     op.corresponsable_id = None
                     continue
                 op.estado = "retirada"

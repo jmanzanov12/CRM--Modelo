@@ -22,6 +22,7 @@ from .alertas import alertas_de_socio, contar_alertas
 from .auth import (operaciones_visibles, puede_cargar_cartera, puede_reasignar, puede_ver_operacion,
                    puede_ver_socio, rol_requerido)
 from .conectores import EXTENSIONES, perfil as perfil_core, perfiles as perfiles_core
+from .reasignaciones import causal_del_formulario, causales as causales_reasignacion, linea_de_responsables
 from .importer import DECISIONES_DOBLE, RESULTADOS, CargaError, asignar, dobles_asignaciones, leer_excel, leer_plan_excel, procesar_carga
 from .lideres import AUDIENCIAS_SUGERIDAS, ESCRITOS_SUGERIDOS, ESTADOS_PLAZO, TIPOS_PLAZO
 from .cumplimiento import (INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medios_bloqueados,
@@ -224,7 +225,8 @@ def _contexto_ficha(socio_id):
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
         evolucion=evolutivo_socio(operaciones, pagos), NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
-        documentos=documentos_lista, historial_asig=historial_asig,
+        documentos=documentos_lista, historial_asig=historial_asig, linea_asig=linea_de_responsables(historial_asig),
+        causales_reasignacion=causales_reasignacion() if puede_reasignar(current_user) else [],
         puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
         **datos_reclamos(socio.id),
         bloqueo_acuerdo=next((m for m in (bloqueo_acuerdo(current_user, o) for o in operaciones if o.estado == "activa")
@@ -633,9 +635,12 @@ def nuevo_pago():
 def reasignar(op_id):
     op = db.get_or_404(Operacion, op_id)
     nuevo = db.get_or_404(User, request.form.get("usuario_id", type=int))
-    motivo = (request.form.get("motivo") or "Reasignación manual").strip()
-    asignar(op, nuevo.id, motivo, current_user)
-    auditar("reasignacion", f"Operación {op.numero} -> {nuevo.usuario}. {motivo}")
+    causal, motivo, error = causal_del_formulario(request.form)
+    if error:
+        flash(error, "danger")
+        return redirect(request.referrer or url_for("main.ficha", socio_id=op.socio_id))
+    asignar(op, nuevo.id, motivo, current_user, causal=causal, forma="manual")
+    auditar("reasignacion", f"Operación {op.numero} -> {nuevo.usuario}. Causal: {causal}. {motivo}")
     db.session.commit()
     notificar_reasignacion(nuevo, [op], current_user)
     flash(f"Operación {op.numero} asignada a {nuevo.nombre}.", "success")
@@ -647,10 +652,14 @@ def reasignar(op_id):
 def reasignar_lote():
     nuevo = db.get_or_404(User, request.form.get("usuario_id", type=int))
     ids = request.form.getlist("ids", type=int)
+    causal, motivo, error = causal_del_formulario(request.form)
+    if error:
+        flash(error, "danger")
+        return redirect(request.referrer or url_for("main.cartera"))
     ops = Operacion.query.filter(Operacion.id.in_(ids)).all()
     for op in ops:
-        asignar(op, nuevo.id, "Reasignación en lote", current_user)
-    auditar("reasignacion_lote", f"{len(ids)} operaciones -> {nuevo.usuario}")
+        asignar(op, nuevo.id, motivo or "Reasignación en lote", current_user, causal=causal, forma="lote")
+    auditar("reasignacion_lote", f"{len(ids)} operaciones -> {nuevo.usuario}. Causal: {causal}. {motivo}")
     db.session.commit()
     notificar_reasignacion(nuevo, ops, current_user)
     flash(f"{len(ids)} operación(es) asignadas a {nuevo.nombre}.", "success")
@@ -1007,6 +1016,7 @@ def cartera():
         "cartera/lista.html", pagina=pagina, agencias=agencias, totales=totales,
         usuarios=_usuarios_asignables() if current_user.rol in ("admin", "lider", "jefe_agencia") else [],
         estados_procesales=Catalogo.valores("estado_procesal"), puede_reasignar=puede_reasignar(current_user),
+        causales_reasignacion=causales_reasignacion() if puede_reasignar(current_user) else [],
     )
 
 
@@ -1426,7 +1436,7 @@ def nuevo_socio():
                 from .importer import Repartidor
                 destino = Repartidor(tipo).elegir(op.agencia)
             if destino:
-                asignar(op, destino, "Registro manual del socio", current_user)
+                asignar(op, destino, "Registro manual del socio", current_user, forma="registro")
             registrar_gestion(op, current_user, categoria="prejudicial", tipo=TIPO_ACTUALIZACION_DATOS,
                               resultado="Información nueva",
                               observacion="Socio registrado a mano"

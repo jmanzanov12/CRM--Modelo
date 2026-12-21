@@ -435,7 +435,7 @@ def test_alertas_por_correo_y_reasignacion(app):
     # Reasignación: aviso al nuevo y la agenda pasa a él
     with app.app_context():
         g2 = User.query.filter_by(usuario="g2").one().id
-    c.post(f"/operacion/{op_id}/reasignar", data={"usuario_id": g2})
+    c.post(f"/operacion/{op_id}/reasignar", data={"usuario_id": g2, "causal": "Terminación del contrato"})
     assert enviados[-1]["para"] == ["g2@coop.test"] and "asignados" in enviados[-1]["asunto"]
     with app.app_context():
         from crm.correo import pendientes_del_dia
