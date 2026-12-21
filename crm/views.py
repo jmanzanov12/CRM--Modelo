@@ -30,7 +30,8 @@ from .cumplimiento import (INTERLOCUTORES, MEDIOS, avisos_de_hoy, medio_de, medi
 from .models import (RAMAS_GESTION, CambioJuicio, TIPOS_CARTERA, TIPOS_PROCESO, Acuerdo, Auditoria, Plantilla, Reclamo, Carga, CargaDetalle, Catalogo, CuotaAcuerdo, Documento, Gestion,
                      GastoJudicial, HistorialAsignacion, TIPOS_GASTO, Operacion, Pago, Plazo, Socio, User, db)
 from .correo import notificar_acuerdo, notificar_reasignacion
-from .reclamos import caso_reservado, exigir_no_reservado
+from .reclamos import (bloqueo_acuerdo, bloqueo_demanda, caso_reservado, datos_ficha as datos_reclamos,
+                       exigir_no_reservado)
 from .registro import aplicar_datos_juicio, arbol_gestion, rama_de, rama_nombre, tipo_a_guardar
 from .servicios import TIPO_ACTUALIZACION_DATOS, aplicar_pago, crear_acuerdo, modificar_plan, registrar_gestion
 from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, cedula_valida, hoy, limpiar_cedula, limpiar_texto
@@ -203,6 +204,14 @@ def _contexto_ficha(socio_id):
     documentos_lista = documentos.all()
     linea = [{"tipo": "gestion", "fecha": g.fecha, "obj": g} for g in gestiones_lista]
     linea += [{"tipo": "pago", "fecha": datetime.combine(p.fecha, time()), "obj": p} for p in pagos]
+    # Reclamos: su registro y su resultado quedan en la línea de tiempo (no cuentan como gestión del asesor)
+    for r in Reclamo.query.filter_by(socio_id=socio.id):
+        linea.append({"tipo": "reclamo", "fecha": r.creado or datetime.combine(r.fecha, time()), "obj": r,
+                      "texto": f"{r.tipo_nombre} registrado: {r.causa_nombre}"})
+        if r.fecha_resultado and r.estado_efectivo != "en_tramite":
+            linea.append({"tipo": "reclamo", "fecha": datetime.combine(r.fecha_resultado, time(23, 59)), "obj": r,
+                          "texto": f"Resultado del reclamo: {r.estado_nombre}"
+                                   + (f". {r.comentario_cierre}" if r.comentario_cierre else "")})
     linea.sort(key=lambda x: x["fecha"], reverse=True)
 
     from .alivios import alivio_actual, alivios_del_socio, ids_con_sustento
@@ -219,7 +228,10 @@ def _contexto_ficha(socio_id):
         documentos=documentos_lista, historial_asig=historial_asig, linea_asig=linea_de_responsables(historial_asig),
         causales_reasignacion=causales_reasignacion() if puede_reasignar(current_user) else [],
         puntos_mapa=puntos_del_socio(socio, gestiones_lista, documentos_lista), geo=geo, ESTADOS_FIRMA=ESTADOS_FIRMA,
-        reclamos=Reclamo.query.filter_by(socio_id=socio.id).order_by(Reclamo.cerrado, Reclamo.fecha.desc()).all(),
+        **datos_reclamos(socio.id),
+        bloqueo_acuerdo=next((m for m in (bloqueo_acuerdo(current_user, o) for o in operaciones if o.estado == "activa")
+                              if m), None),
+        bloqueo_demanda=next((m for m in (bloqueo_demanda(o) for o in operaciones if o.estado == "activa") if m), None),
         contactos=contactos_mod.lista(socio), contactos_mod=contactos_mod,
         destinos_avisos=contactos_mod.destinos_de_avisos(socio),
         reservado=any(caso_reservado(current_user, o) for o in operaciones if o.estado == "activa"),
@@ -302,7 +314,7 @@ def _coordenada(valor, limite):
 def nueva_gestion():
     op = _operacion_permitida(request.form.get("operacion_id", type=int))
     if caso_reservado(current_user, op):
-        flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
+        flash("Este socio tiene un reclamo con la cobranza suspendida: solo el administrador puede gestionarlo.", "danger")
         return redirect(url_for("main.ficha", socio_id=op.socio_id))
     # El tipo de gestión elegido en el árbol decide qué se registra: contacto y negociación son gestión de cobranza
     # (también con el socio en juicio); la rama judicial es avance procesal. Si no viene un tipo del árbol, se
@@ -454,6 +466,8 @@ def nuevo_acuerdo():
     op = _operacion_permitida(request.form.get("operacion_id", type=int))
     try:
         exigir_no_reservado(op)
+        if bloqueo_acuerdo(current_user, op):
+            raise ValueError(bloqueo_acuerdo(current_user, op))
         reclamo = None
         if request.form.get("reclamo_id", type=int):
             reclamo = db.get_or_404(Reclamo, request.form.get("reclamo_id", type=int))
@@ -555,7 +569,7 @@ def editar_plan(acuerdo_id):
     acuerdo = db.get_or_404(Acuerdo, acuerdo_id)
     _operacion_permitida(acuerdo.operacion_id)
     if caso_reservado(current_user, acuerdo.operacion):
-        flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
+        flash("Este socio tiene un reclamo con la cobranza suspendida: solo el administrador puede gestionarlo.", "danger")
         return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
     if acuerdo.estado not in ("vigente", "incumplido"):
         flash("Solo se puede modificar el plan de acuerdos vigentes o incumplidos.", "warning")
@@ -586,7 +600,7 @@ def estado_acuerdo(acuerdo_id):
     acuerdo = db.get_or_404(Acuerdo, acuerdo_id)
     _operacion_permitida(acuerdo.operacion_id)
     if caso_reservado(current_user, acuerdo.operacion):
-        flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede gestionarlo.", "danger")
+        flash("Este socio tiene un reclamo con la cobranza suspendida: solo el administrador puede gestionarlo.", "danger")
         return redirect(url_for("main.ficha", socio_id=acuerdo.socio_id) + "#acuerdos")
     nuevo = request.form.get("estado")
     if nuevo not in ("vigente", "cumplido", "incumplido", "anulado"):
@@ -1328,7 +1342,7 @@ def exportar_acuerdos():
                       a.cuota_inicial, a.numero_cuotas, a.total_pagado, a.saldo, len(a.cuotas_vencidas),
                       prox.fecha_vencimiento if prox else None, prox.monto if prox else None, a.estado,
                       a.usuario.nombre, a.observacion, a.deuda_original, a.valor_condonado, a.motivo_condonacion,
-                      (f"{a.reclamo.tipo_nombre}: {a.reclamo.calificacion_nombre}") if a.reclamo else ""])
+                      (f"{a.reclamo.tipo_nombre}: {a.reclamo.causa_nombre}") if a.reclamo else ""])
     return exportar.excel("acuerdos", "Acuerdos", [
         "Fecha", "Tipo", "Cédula", "Socio", "Operación", "Monto total", "Cuota inicial", "N° cuotas", "Pagado",
         "Saldo", "Cuotas vencidas", "Próxima cuota", "Valor próxima cuota", "Estado", "Registrado por", "Observación",

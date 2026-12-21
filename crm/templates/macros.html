@@ -29,10 +29,19 @@
 {% endmacro %}
 
 {% macro badge_reclamo(r, acuerdo=False) %}
-{% set estilos = {'fundado': 'background:#6f42c1;color:#fff', 'en_tramite': 'background:#ffc107;color:#000', 'infundado': 'background:#e9ecef;color:#495057;border:1px solid #ced4da'} %}
-{% set textos = {'fundado': 'fundado', 'en_tramite': 'en trámite', 'infundado': 'sin fundamento'} %}
-<span class="badge" style="{{ estilos.get(r.calificacion) }}" title="{{ r.calificacion_nombre }}{% if r.instrucciones %}: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
-  {% if acuerdo %}Derivado de {{ r.tipo_nombre|lower }} ({{ textos.get(r.calificacion) }}){% else %}{{ r.tipo_nombre }} {{ textos.get(r.calificacion) }}{% endif %}{% if r.solo_administracion and r.calificacion != 'infundado' %} · solo administración{% endif %}</span>
+{% set estilos = {'suspendida': 'background:#b00020;color:#fff', 'segun_establecido': 'background:#6f42c1;color:#fff', 'precaucion': 'background:#ffc107;color:#000'} %}
+<span class="badge" style="{{ estilos.get(r.regla_efectiva, 'background:#c25e00;color:#fff') if r.activo else 'background:#e9ecef;color:#495057;border:1px solid #ced4da' }}" title="{{ r.causa_nombre }} · {{ r.estado_nombre }}{% if r.instrucciones %}. Lo establecido: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
+  {% if acuerdo %}Derivado de reclamo ({{ r.causa_nombre|truncate(30) }}){% else %}Reclamo: {{ r.causa_nombre|truncate(30) }} · {{ r.regla_corta if r.activo else r.estado_nombre|lower }}{% endif %}</span>
+{% endmacro %}
+
+{# Recordatorio de lo establecido antes de guardar (gestión, acuerdo o demanda). rs = reclamos abiertos #}
+{% macro confirmar_reclamo(rs, accion='guardar') %}
+{% if rs %}<div class="border border-2 rounded p-2 mb-2" style="border-color:#6f42c1 !important;background:#f3ecfd">
+  <div class="fw-semibold small"><i class="bi bi-shield-exclamation"></i> Este socio tiene {{ 'un reclamo abierto' if rs|length == 1 else rs|length ~ ' reclamos abiertos' }}. Antes de {{ accion }}, lea lo establecido:</div>
+  {% for r in rs %}<div class="small mt-1"><strong>{{ r.causa_nombre }}</strong> · {{ r.regla_corta }}: {{ r.instrucciones or 'sin indicación escrita' }}</div>{% endfor %}
+  <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="leido_reclamo" value="1" id="leido_{{ accion|replace(' ', '_') }}" required>
+    <label class="form-check-label small" for="leido_{{ accion|replace(' ', '_') }}">Leí lo establecido en el reclamo y lo respeto</label></div>
+</div>{% endif %}
 {% endmacro %}
 
 {# Firma física: soporte declarado, cómo se capturó y el indicio de la tinta #}

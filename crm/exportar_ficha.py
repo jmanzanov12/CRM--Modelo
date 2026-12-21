@@ -37,7 +37,7 @@ SECCIONES = [
     ("plazos", "Escritos, audiencias y plazos", False, "Plazos judiciales y si se cumplieron"),
     ("gastos", "Gastos judiciales", False, "Indicador interno (no se cobra al socio)"),
     ("documentos", "Documentos", False, "Lista de documentos cargados (sin los archivos)"),
-    ("reclamos", "Reclamos y denuncias", False, "Reclamos ante el ente de control"),
+    ("reclamos", "Reclamos", False, "Reclamos: lo establecido, novedades y acuerdos del reclamo"),
     ("avisos", "Avisos enviados al socio", False, "Correos, SMS y WhatsApp enviados"),
     ("asignaciones", "Historial de asignación", False, "Quién tuvo el caso y desde cuándo"),
 ]
@@ -259,10 +259,18 @@ def _tablas(clave, socio, d):
                    {"movil": "Celular", "generado": "Generado", "web": "Web"}.get(x.origen, x.origen or "")]
                   for x in d["documentos"]])]
     if clave == "reclamos":
-        return [("Reclamos y denuncias", ["Fecha", "Tipo", "Ante", "N° trámite", "Calificación", "Estado", "Motivo",
-                                          "Resolución", "Trato a seguir"],
-                 [[r.fecha, r.tipo_nombre, r.origen, r.numero_tramite, r.calificacion_nombre,
-                   "Cerrado" if r.cerrado else "Abierto", r.motivo, r.resolucion, r.instrucciones] for r in d["reclamos"]])]
+        filas_n = [[n.fecha, r.causa_nombre, n.texto, n.usuario.nombre if n.usuario else ""]
+                   for r in d["reclamos"] for n in r.novedades]
+        filas_a = [[a.fecha, r.causa_nombre, a.tipo_nombre, a.descripcion, a.monto_acordado, a.saldo_crm, a.total_pagado,
+                    a.saldo, a.estado_nombre] for r in d["reclamos"] for a in r.acuerdos_reclamo]
+        return [("Reclamos", ["Fecha", "Tipo", "Causa", "Origen", "N° trámite", "Estado", "Regla", "Lo establecido",
+                              "Detalle", "Respuesta", "Resolución u orden", "Plazo de cumplimiento", "Cumplido el"],
+                 [[r.fecha, r.tipo_nombre, r.causa_nombre, r.origen, r.numero_tramite, r.estado_nombre, r.regla_corta,
+                   r.instrucciones, r.motivo, r.respuesta, r.resolucion, r.plazo_cumplimiento, r.fecha_cumplimiento]
+                  for r in d["reclamos"]]),
+                ("Novedades del reclamo", ["Fecha", "Reclamo", "Novedad", "Usuario"], filas_n),
+                ("Acuerdos del reclamo", ["Fecha", "Reclamo", "Tipo", "Qué se acordó", "Monto acordado",
+                                          "Saldo CRM al registrar", "Pagado", "Saldo del acuerdo", "Estado"], filas_a)]
     if clave == "avisos":
         return [("Avisos enviados al socio", ["Fecha", "Tipo", "Canal", "Enviado a", "Estado", "Mensaje"],
                  [[n.fecha, n.tipo, n.canal, n.destino, n.estado, n.mensaje] for n in d["avisos"]])]

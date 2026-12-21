@@ -1,4 +1,4 @@
-{% from "macros.html" import csrf %}
+{% from "macros.html" import csrf, confirmar_reclamo %}
 {% set activas = activas if activas is defined else operaciones|selectattr('estado', 'equalto', 'activa')|list %}
 {% set op_wa = op_wa if op_wa is defined else (activas or [none])[0] %}
 {# ---------- Ventanas (modales) ---------- #}
@@ -6,7 +6,7 @@
   <form method="post" action="{{ url_for('main.nuevo_acuerdo') }}" enctype="multipart/form-data">{{ csrf() }}
   <div class="modal-header"><h5 class="modal-title">Nuevo acuerdo de pago / acta transaccional</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
-    {% if not activas %}<p class="text-muted">No hay operaciones activas.</p>{% else %}
+    {% if not activas %}<p class="text-muted">No hay operaciones activas.</p>{% elif bloqueo_acuerdo %}<div class="alert alert-danger mb-0"><i class="bi bi-shield-lock"></i> {{ bloqueo_acuerdo }}</div>{% else %}
     <div class="row g-3">
       <div class="col-md-3"><label class="form-label">Tipo</label><select name="tipo" class="form-select"><option value="acuerdo">Acuerdo de pago</option><option value="acta">Acta transaccional</option></select></div>
       <div class="col-md-3"><label class="form-label">Forma del acuerdo</label><select name="formalidad" class="form-select" title="Formal: escrito y firmado. Verbal: pactado por llamada o visita. El acta siempre es formal."><option value="formal">Formal (escrito y firmado)</option><option value="verbal">Verbal</option></select></div>
@@ -47,9 +47,10 @@
       <div class="col-md-6"><label class="form-label">Documento firmado (opcional)</label><input type="file" name="archivo" class="form-control"></div>
     </div>
     <p class="small text-muted mt-2 mb-0">El responsable del caso recibirá por correo un aviso antes de cada fecha de pago, el mismo día y si se vence. Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
+    <div class="mt-2">{{ confirmar_reclamo(reclamos_abiertos|default([]), 'guardar el acuerdo') }}</div>
     {% endif %}
   </div>
-  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Guardar acuerdo</button></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>{% if not bloqueo_acuerdo %}<button class="btn btn-success">Guardar acuerdo</button>{% endif %}</div>
   </form>
 </div></div></div>
 
@@ -88,11 +89,16 @@
   </form>
 </div></div></div>
 
-{% if current_user.rol in ('admin', 'lider') %}
-<div class="modal fade" id="modalReclamo" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
-  <form method="post" action="{{ url_for('reclamos.editar', socio_id=socio.id) }}" enctype="multipart/form-data">{{ csrf() }}
-  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-shield-exclamation"></i> Registrar reclamo o denuncia</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-  <div class="modal-body">{% set r = none %}{% include "reclamos/_campos.html" %}</div>
+{% if puede_reclamos %}
+<div class="modal fade" id="modalReclamo" tabindex="-1"><div class="modal-dialog modal-xl"><div class="modal-content">
+  <form method="post" action="{{ url_for('reclamos.nuevo', socio_id=socio.id) }}" enctype="multipart/form-data">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted">El trámite sigue en la plataforma de reclamos de la cooperativa. Aquí se registra lo que todos los que atienden al socio deben saber para no perjudicar el reclamo.</p>
+    {% set r = none %}{% include "reclamos/_campos.html" %}
+    <div class="fw-semibold mt-3 mb-1">Documentos (opcional; también se cargan después)</div>
+    <div class="row g-2">{% for k, v in DOCS_RECLAMO_FORM.items() %}<div class="col-md-4"><label class="form-label small">{{ v }}</label><input type="file" name="doc_{{ k }}" class="form-control form-control-sm" multiple></div>{% endfor %}</div>
+  </div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-dark">Guardar reclamo</button></div>
   </form>
 </div></div></div>

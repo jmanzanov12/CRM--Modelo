@@ -567,8 +567,10 @@ def test_modelos_documentos_y_correo_al_socio(app):
     assert c.get("/modelos/nuevo").status_code == 403
 
 
-def test_reclamos_ante_ente_de_control(app):
-    from crm.models import Reclamo
+def test_reclamos_aviso_y_lo_establecido(app):
+    """Reclamo = aviso con lo establecido para todos (decisión de José, 20-12-2026). Solo el administrador lo crea o
+    cambia; las reglas frenan gestiones, acuerdos, avisos y demandas; el acuerdo del reclamo va aparte del CRM."""
+    from crm.models import AcuerdoReclamo, Notificacion, Reclamo, ReclamoNovedad, ReclamoRecordatorio
 
     c = app.test_client()
     login(c, "admin")
@@ -577,56 +579,140 @@ def test_reclamos_ante_ente_de_control(app):
     with app.app_context():
         op = Operacion.query.filter_by(numero="OP1").one()
         op_id, socio_id, resp = op.id, op.socio_id, op.asignado_a.usuario
-        op2_id = Operacion.query.filter_by(numero="OP2").one().id
-    # Reclamo fundado, solo administración
-    r = c.post(f"/socio/{socio_id}/reclamo", data={
-        "tipo": "reclamo", "origen": "Superintendencia (SEPS)", "numero_tramite": "SEPS-1", "motivo": "Cobro indebido",
-        "calificacion": "fundado", "solo_administracion": "1", "instrucciones": "No cobrar mora"},
-        follow_redirects=True)
-    texto = r.get_data(as_text=True)
-    assert "negociación especial" in texto and "No cobrar mora" in texto
+        op.socio.email = "socio@correo.com"
+        db.session.commit()
+    # Sin lo establecido no se guarda
+    c.post(f"/socio/{socio_id}/reclamo", data={"causa": "Suplantación de identidad", "regla": "suspendida"})
     with app.app_context():
-        rid = Reclamo.query.one().id
-        assert Gestion.query.filter_by(tipo="Reclamo ante ente de control").count() == 1
-    # Acuerdo derivado del reclamo
+        assert Reclamo.query.count() == 0
+    r = c.post(f"/socio/{socio_id}/reclamo", data={
+        "tipo": "reclamo", "causa": "Suplantación de identidad", "origen": "Superintendencia (SEPS)",
+        "numero_tramite": "SEPS-1", "motivo": "El socio niega haber firmado el crédito", "regla": "suspendida",
+        "estado": "en_tramite", "instrucciones": "No cobrar la operación hasta la resolución"}, follow_redirects=True)
+    texto = r.get_data(as_text=True)
+    assert "Suplantación de identidad" in texto and "No cobrar la operación hasta la resolución" in texto
+    with app.app_context():
+        rec = Reclamo.query.one()
+        rid = rec.id
+        assert rec.regla_efectiva == "suspendida" and rec.estado_efectivo == "en_tramite"
+        assert Gestion.query.count() == 0  # no se mezcla con las gestiones del asesor
+        assert ReclamoNovedad.query.count() == 1
+    # La ficha muestra el aviso a todos y el líder no puede crearlo
+    login(c, "sup")
+    assert "Cobranza suspendida" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert c.post(f"/socio/{socio_id}/reclamo", data={"causa": "Otro"}).status_code == 403
+    assert c.get("/reclamos").status_code == 200
+    # El responsable ve el detalle, no puede gestionar ni acordar, pero sí agrega novedades
+    login(c, resp)
+    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "El socio niega haber firmado el crédito" in texto and "cobranza suspendida" in texto
+    assert c.get(f"/reclamo/{rid}").status_code == 200
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                   "tipo": "Llamada telefónica", "observacion": "x"})
+    c.post(f"/reclamo/{rid}/novedad", data={"texto": "El socio llamó; se le derivó a reclamos"})
+    with app.app_context():
+        assert Gestion.query.filter_by(operacion_id=op_id).count() == 0
+        assert ReclamoNovedad.query.filter_by(texto="El socio llamó; se le derivó a reclamos").count() == 1
+    assert c.post(f"/reclamo/{rid}", data={"causa": "Otro"}).status_code == 403
+    # «Solo según lo establecido»: se gestiona, pero no hay acuerdos normales
+    login(c, "admin")
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "regla": "segun_establecido",
+                                    "numero_tramite": "SEPS-1",
+                                    "estado": "con_acuerdo", "instrucciones": "Cobrar solo según el acuerdo del reclamo"})
+    login(c, resp)
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                   "tipo": "Llamada telefónica", "observacion": "x", "leido_reclamo": "1"})
     h = hoy()
     c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
                                    "plan_fecha": [(h + timedelta(days=5)).isoformat()], "plan_valor": ["800"],
-                                   "plan_desc": ["Cuota"], "reclamo_id": rid})
-    with app.app_context():
-        assert Acuerdo.query.one().reclamo_id == rid
-    assert "Derivado de reclamo (fundado)" in c.get("/acuerdos").get_data(as_text=True)
-    assert "Reclamo fundado" in c.get("/seguimiento?vista=reclamos").get_data(as_text=True)
-    assert "SEPS-1" in c.get("/reclamos").get_data(as_text=True)
-    assert c.get("/reclamos/exportar").status_code == 200
-    assert c.get(f"/reclamo/{rid}").status_code == 200
-    # Los masivos omiten el caso con reclamo
-    with app.app_context():
-        from crm.models import Plantilla, Socio
-        for s in Socio.query:
-            s.email = "x@correo.com"
-        db.session.commit()
-        correo_id = Plantilla.query.filter_by(tipo="correo").first().id
-    r = c.post("/seguimiento/notificar?vista=todos", data={"modelo_id": correo_id}, follow_redirects=True)
-    assert "1 omitido(s) por tener reclamo" in r.get_data(as_text=True)
-    # El responsable ve el aviso y no puede gestionar
-    login(c, resp)
-    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
-    assert "solo la administración lo gestiona" in texto
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
-                                   "observacion": "x"})
-    with app.app_context():
-        assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 0
-    assert c.get("/reclamos").status_code == 403
-    # Calificado sin fundamento: vuelve la gestión normal
-    login(c, "admin")
-    c.post(f"/reclamo/{rid}", data={"tipo": "reclamo", "calificacion": "infundado", "solo_administracion": "1"})
-    login(c, resp)
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
-                                   "observacion": "x"})
+                                   "plan_desc": ["Cuota"]})
     with app.app_context():
         assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 1
-    assert "Reclamo sin fundamento" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+        assert Acuerdo.query.count() == 0
+        assert ReclamoNovedad.query.filter(ReclamoNovedad.texto.like("Cambió%regla%")).count() == 1
+        from crm.reclamos import bloqueo_demanda, frena_automaticos
+        op = db.session.get(Operacion, op_id)
+        assert frena_automaticos(op) and bloqueo_demanda(op)
+    # Acuerdo del reclamo, aparte de los saldos del CRM, con cuotas iguales
+    login(c, "admin")
+    c.post(f"/reclamo/{rid}/acuerdo", data={"tipo": "acuerdo_pago", "descripcion": "Paga 2 cuotas sin mora",
+                                            "monto_acordado": "600", "modo_cuotas": "iguales", "numero_cuotas": "2",
+                                            "fecha_primera_cuota": (h + timedelta(days=3)).isoformat(),
+                                            "avisar_socio": "1"})
+    with app.app_context():
+        a = AcuerdoReclamo.query.one()
+        assert len(a.cuotas) == 2 and a.saldo_crm == 10000 and a.diferencia_crm == 9400
+        assert db.session.get(Operacion, op_id).saldo_total == 10000  # el CRM no cambia
+        from crm.reclamos import enviar_avisos
+        res = enviar_avisos(h)
+        assert res["socios"] >= 1
+        assert Notificacion.query.filter(Notificacion.tipo == "reclamo_cuota").count() >= 1
+        cuota_id = a.cuotas[0].id
+    c.post(f"/reclamo/acuerdo/{a.id}/pago", data={"cuota_id": cuota_id, "valor": "300"})
+    with app.app_context():
+        assert AcuerdoReclamo.query.one().total_pagado == 300
+    # Recordatorio para el responsable: aparece en sus alertas y lo marca como hecho
+    with app.app_context():
+        uid = User.query.filter_by(usuario=resp).one().id
+    c.post(f"/reclamo/{rid}/recordatorio", data={"texto": "Llamar al socio", "fecha": h.isoformat(), "hora": "10:00",
+                                                 "para_id": uid})
+    login(c, resp)
+    assert "Llamar al socio" in c.get("/alertas").get_data(as_text=True)
+    with app.app_context():
+        rec_id = ReclamoRecordatorio.query.one().id
+    c.post(f"/reclamo/recordatorio/{rec_id}/hecho", data={"nota": "Contestó"})
+    with app.app_context():
+        assert ReclamoRecordatorio.query.one().hecho
+    # Tablero y Excel con filtros por mes, año y día
+    login(c, "admin")
+    assert "SEPS-1" in c.get("/reclamos").get_data(as_text=True)
+    for filtro in ({"mes": f"{h.year}-{h.month:02d}"}, {"anio": str(h.year)}, {"dia": h.isoformat()},
+                   {"regla": "segun_establecido"}):
+        assert "PEREZ JUAN" in c.get("/reclamos", query_string=filtro).get_data(as_text=True), filtro
+    assert "PEREZ JUAN" not in c.get("/reclamos", query_string={"anio": str(h.year - 1)}).get_data(as_text=True)
+    r = c.get("/reclamos/exportar")
+    wb = load_workbook(BytesIO(r.data))
+    assert {"Resumen", "Reclamos", "Acuerdos del reclamo", "Cuotas", "Novedades", "Recordatorios"} <= set(wb.sheetnames)
+    # Atendido: exige el comentario de la causa; no se recomienda gestionar (sin avisos automáticos, sin bloqueo)
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "atendido_sin_resolucion",
+                                    "instrucciones": "No gestionar"})
+    with app.app_context():
+        assert db.session.get(Reclamo, rid).estado_efectivo == "con_acuerdo"
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "atendido_sin_resolucion",
+                                    "instrucciones": "No gestionar", "comentario_cierre": "Se entregó la explicación"})
+    with app.app_context():
+        r_ = db.session.get(Reclamo, rid)
+        op = db.session.get(Operacion, op_id)
+        assert r_.regla_efectiva == "no_recomendado" and frena_automaticos(op) and not bloqueo_demanda(op)
+    assert "Se entregó la explicación" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    # Improcedente: la cobranza sigue normal y queda en el historial
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "improcedente",
+                                    "instrucciones": "Reclamo atendido", "comentario_cierre": "Firma verificada"})
+    with app.app_context():
+        op = db.session.get(Operacion, op_id)
+        assert not frena_automaticos(op) and db.session.get(Reclamo, rid).cerrado
+    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Resultado del reclamo: Improcedente" in texto and "aviso-reclamo-" not in texto
+    login(c, resp)
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
+                                   "plan_fecha": [(h + timedelta(days=5)).isoformat()], "plan_valor": ["800"],
+                                   "plan_desc": ["Cuota"]})
+    with app.app_context():
+        assert Acuerdo.query.count() == 1
+
+
+def test_reclamo_version_anterior_mantiene_su_regla(app):
+    from crm.models import Reclamo, Socio
+
+    with app.app_context():
+        s = Socio(cedula="0401234567", nombre="X")
+        db.session.add(s)
+        db.session.flush()
+        r1 = Reclamo(socio_id=s.id, calificacion="fundado", solo_administracion=True)
+        r2 = Reclamo(socio_id=s.id, calificacion="infundado", solo_administracion=True)
+        r3 = Reclamo(socio_id=s.id, calificacion="fundado")
+        assert (r1.regla_efectiva, r2.regla_efectiva, r3.regla_efectiva) == ("suspendida", "precaucion",
+                                                                             "segun_establecido")
 
 
 def test_movil_gps_foto_y_api_de_gestiones(app):
@@ -2049,3 +2135,32 @@ def test_el_historial_nunca_se_borra(app):
             db.session.commit()
         db.session.rollback()
         assert Gestion.query.count() == 1 and Auditoria.query.count() >= 0
+
+
+def test_reclamo_con_acuerdo_cumplido_vuelve_a_cobranza_normal(app):
+    from crm.models import AcuerdoReclamo, Reclamo
+    from crm.reclamos import frena_automaticos
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1000, 40)])
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+    c.post(f"/socio/{socio_id}/reclamo", data={"causa": "Cobro indebido o doble cobro", "regla": "precaucion",
+                                               "instrucciones": "Revisar antes de cobrar"})
+    with app.app_context():
+        rid = Reclamo.query.one().id
+    c.post(f"/reclamo/{rid}/acuerdo", data={"tipo": "condiciones_originales", "descripcion": "Retorna a la tabla original",
+                                            "monto_acordado": "100", "modo_cuotas": "iguales", "numero_cuotas": "1",
+                                            "fecha_primera_cuota": hoy().isoformat()})
+    with app.app_context():
+        r = db.session.get(Reclamo, rid)
+        assert r.estado_efectivo == "con_acuerdo" and r.regla_efectiva == "segun_establecido"
+        assert frena_automaticos(db.session.get(Operacion, op_id))
+        a = AcuerdoReclamo.query.one()
+        aid, cid = a.id, a.cuotas[0].id
+    c.post(f"/reclamo/acuerdo/{aid}/pago", data={"cuota_id": cid})
+    with app.app_context():
+        assert not db.session.get(Reclamo, rid).activo
+        assert not frena_automaticos(db.session.get(Operacion, op_id))

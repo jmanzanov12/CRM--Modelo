@@ -4,6 +4,7 @@
 {% block contenido %}
 {% set activas = operaciones|selectattr('estado', 'equalto', 'activa')|list %}
 {% set op_wa = (activas or [none])[0] %}
+{% set rec_abiertos = reclamos_abiertos %}{% include "reclamos/_aviso.html" %}
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
   <div>
     <h1 class="h4 mb-0"><i class="bi bi-pencil-square"></i> Registrar gestión · {{ socio.nombre }}</h1>
@@ -18,7 +19,7 @@
   <div class="col-lg-8">
     <div class="card mb-3"><div class="card-header bg-primary text-white"><i class="bi bi-plus-circle"></i> Nueva gestión</div>
       <div class="card-body">
-      {% if reservado %}<p class="mb-0"><i class="bi bi-shield-lock fs-4" style="color:#6f42c1"></i><br>Este caso tiene un reclamo ante el ente de control y <strong>solo la administración lo gestiona</strong>.</p>
+      {% if reservado %}<p class="mb-0"><i class="bi bi-shield-lock fs-4" style="color:#6f42c1"></i><br>Este socio tiene un reclamo con la <strong>cobranza suspendida</strong>: solo el administrador gestiona.</p>
       {% elif not activas %}<p class="text-muted mb-0">Este socio no tiene operaciones activas.</p>
       {% else %}{% with amplio = true %}{% include "socios/_registro_gestion.html" %}{% endwith %}{% endif %}
       </div></div>
@@ -68,6 +69,7 @@
           {% if item.tipo == 'gestion' %}<div class="d-flex justify-content-between"><strong>{{ 'Avance procesal' if x.categoria == 'judicial' else x.tipo }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>
             <div>{{ x.resultado or x.estado_procesal or '' }}</div>{% if x.observacion %}<div class="text-muted">{{ x.observacion|truncate(140) }}</div>{% endif %}
             <div class="text-muted">{{ x.usuario.nombre if x.usuario else '' }}</div>
+          {% elif item.tipo == 'reclamo' %}<div class="d-flex justify-content-between"><strong style="color:#6f42c1">{{ item.texto }}</strong><span class="text-muted">{{ item.fecha|fecha }}</span></div>
           {% else %}<div class="d-flex justify-content-between"><strong class="text-success">Pago {{ x.monto|dinero }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>{% endif %}
         </li>{% else %}<li class="list-group-item text-muted">Sin gestiones.</li>{% endfor %}
       </ul></div>

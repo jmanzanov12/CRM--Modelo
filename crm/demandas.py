@@ -687,6 +687,12 @@ def generar(op_id):
         flash(f"La operación {op.numero} está {riesgo.NOMBRES_ESTADO.get(estado_de(op), estado_de(op)).lower()}: "
               "la demanda solo se genera para operaciones vencidas o castigadas.", "warning")
         return redirect(url_for("main.ficha", socio_id=op.socio_id))
+    from .reclamos import bloqueo_demanda
+
+    if bloqueo_demanda(op):
+        flash(f"No se genera la demanda: el socio {bloqueo_demanda(op)[0].lower()}{bloqueo_demanda(op)[1:]} "
+              "Lea lo establecido en el aviso del reclamo.", "danger")
+        return redirect(url_for("main.ficha", socio_id=op.socio_id))
     garantes = garantes_de(op)
     tope = tope_monitorio()
     if request.method == "POST":
@@ -698,7 +704,11 @@ def generar(op_id):
     inicial = _valor_inicial(op)
     sugerido, motivo = sugerir_procedimiento(op.fecha_vencimiento, True, op.saldo_total, tope)
     anteriores = Demanda.query.filter_by(operacion_id=op.id).order_by(Demanda.fecha.desc()).all()
+    from .reclamos import reclamos_abiertos
+
+    rec_abiertos = [r for r in reclamos_abiertos([op.socio_id]).get(op.socio_id, []) if r.afecta(op.id)]
     return render_template("demandas/generar.html", op=op, socio=op.socio, garantes=garantes, inicial=inicial,
+                           reclamos_abiertos=rec_abiertos,
                            sugerido=sugerido, motivo=motivo, tope=tope, PROCEDIMIENTOS=PROCEDIMIENTOS_DEMANDA,
                            GARANTIAS=GARANTIAS_DEMANDA, MEDIDAS=MEDIDAS_DEMANDA, anteriores=anteriores, DOCUMENTOS=DOCUMENTOS_BASE,
                            estado=riesgo.NOMBRES_ESTADO.get(estado_de(op), ""), anios=ANIOS_EJECUTIVO,

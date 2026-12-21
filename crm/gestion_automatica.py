@@ -11,7 +11,7 @@ Reglas que siempre se respetan:
   llamada y mensaje. Si un canal no se puede usar, se prueba con otro canal sorteado que quede libre.
 - Solo al titular y solo a los medios que él entregó (norma SPDP), nunca a terceros.
 - Si el asesor registra una gestión antes de que salga una automática, las pendientes se cancelan solas.
-- Socios con reclamo reservado a la administración no se contactan.
+- Socios con un reclamo abierto no se contactan (el bot no puede leer lo establecido en el reclamo).
 - Cada gestión automática queda en el historial del socio (nunca se borra) y en el historial de avisos.
 """
 import random
@@ -128,9 +128,8 @@ def candidatos(fecha, c=None):
     for socio_id, op in por_socio.items():
         if socio_id in excluir:
             continue
-        r = reclamo_del_caso(op)
-        if r and r.solo_administracion and r.calificacion != "infundado":
-            continue  # con reclamo en trámite solo la administración contacta al socio
+        if reclamo_del_caso(op):
+            continue  # con reclamo abierto no se hacen gestiones automáticas: el bot no puede leer lo establecido
         elegidos[socio_id] = op
     return elegidos
 

@@ -4,7 +4,7 @@
 {% block contenido %}
 <h1 class="h4 mb-3"><a href="{{ url_for('main.ficha', socio_id=socio.id) }}" class="text-decoration-none"><i class="bi bi-arrow-left"></i></a>
   <i class="bi bi-envelope"></i> Enviar correo a {{ socio.nombre }}</h1>
-{% if reclamo and reclamo.calificacion != 'infundado' %}<div class="alert alert-warning"><i class="bi bi-shield-exclamation"></i> <strong>Caso con {{ reclamo.tipo_nombre|lower }} ({{ reclamo.calificacion_nombre }}).</strong> {{ reclamo.instrucciones or 'Revise el trato acordado antes de escribir al socio.' }}</div>{% endif %}
+{% if reclamo %}<div class="alert alert-warning"><i class="bi bi-shield-exclamation"></i> <strong>Socio con reclamo: {{ reclamo.causa_nombre }} ({{ reclamo.regla_corta }}).</strong> Lo establecido: {{ reclamo.instrucciones or 'revise el reclamo antes de escribir al socio.' }}</div>{% endif %}
 <form method="get" class="card mb-3"><div class="card-body row g-2 align-items-end">
   <div class="col-md-4"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" onchange="this.form.submit()">{% for o in ops %}<option value="{{ o.id }}" {{ 'selected' if o.id == op.id }}>{{ o.numero }} · {{ o.tipo_nombre }} · {{ o.saldo_total|dinero }}</option>{% endfor %}</select></div>
   <div class="col-md-6"><label class="form-label">Modelo</label><select name="modelo_id" class="form-select" onchange="this.form.submit()">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if modelo and m.id == modelo.id }}>{{ m.nombre }}</option>{% else %}<option value="">No hay modelos de correo</option>{% endfor %}</select></div>

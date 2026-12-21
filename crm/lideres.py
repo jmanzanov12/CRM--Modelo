@@ -499,7 +499,7 @@ def whatsapp(op_id):
     if request.method == "POST":
         texto = (request.form.get("texto") or "").strip()
         if caso_reservado(current_user, op):
-            flash("Este caso tiene un reclamo: solo la administración puede contactar al socio.", "danger")
+            flash("Este socio tiene un reclamo con la cobranza suspendida: solo el administrador puede contactarlo.", "danger")
         elif problemas:
             flash("No se puede enviar ahora según la norma de contacto: " + " ".join(problemas), "danger")
         elif not numero:
