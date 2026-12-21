@@ -1048,6 +1048,7 @@ def cargas():
         archivo = request.files.get("archivo")
         tipo = request.form.get("tipo_cartera")
         retirar = request.form.get("modo", "completa") == "completa"
+        historica = request.form.get("modo") == "historica"
         sin_asignar = request.form.get("usuario_destino") == "pendiente"
         destino_id = None if sin_asignar else request.form.get("usuario_destino", type=int)
         try:
@@ -1067,6 +1068,18 @@ def cargas():
                 if not solo_usuario or not solo_usuario.activo:
                     raise CargaError("El usuario elegido no existe o está inactivo.")
             filas = leer_excel(archivo, archivo.filename, conf)
+            if historica:
+                if current_user.rol != "admin":
+                    raise CargaError("Solo la administración puede subir cortes históricos.")
+                from .historico import fecha_de_nombre, procesar_historica
+                try:
+                    fecha_corte = a_fecha(request.form.get("fecha_corte")) or fecha_de_nombre(archivo.filename)
+                except ValueError:
+                    fecha_corte = None
+                carga = procesar_historica(filas, tipo, current_user, fecha_corte, archivo.filename)
+                flash(f"Carga histórica guardada como foto del {carga.fecha:%d/%m/%Y}: {carga.continuan} operaciones. "
+                      "No se cambió la cartera actual.", "success")
+                return redirect(url_for("main.detalle_carga", carga_id=carga.id))
             conflictos = dobles_asignaciones(filas, tipo, solo_usuario)
             if conflictos:
                 # Nada se aplica hasta que la administración decida qué hacer con cada socio.

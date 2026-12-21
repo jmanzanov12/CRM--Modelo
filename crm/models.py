@@ -257,7 +257,8 @@ class Carga(db.Model):
 
     @property
     def modo_nombre(self):
-        return {"completa": "Completa", "parcial": "Parcial", "usuario": "Por usuario"}.get(self.modo, self.modo)
+        return {"completa": "Completa", "parcial": "Parcial", "usuario": "Por usuario",
+                "historica": "Histórica (solo foto)"}.get(self.modo, self.modo)
 
 
 class CargaDetalle(db.Model):

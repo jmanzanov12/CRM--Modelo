@@ -15,7 +15,8 @@
   .ec-barra { display: flex; height: 26px; border-radius: 6px; overflow: hidden; font-size: .75rem; color: #fff; font-weight: 600; }
   .ec-barra > div { display: flex; align-items: center; justify-content: center; white-space: nowrap; }
   .ec-punto { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; vertical-align: middle; }
-    .flujo-barra { display: flex; height: 22px; border-radius: 5px; overflow: hidden; font-size: .72rem; color: #fff; font-weight: 600; background: #f1f3f5; }
+    .cmp-bueno { color: #2b8a4b !important; font-weight: 600; } .cmp-malo { color: #d9622b !important; font-weight: 600; } .cmp-neutro { color: #6c757d !important; }
+  .flujo-barra { display: flex; height: 22px; border-radius: 5px; overflow: hidden; font-size: .72rem; color: #fff; font-weight: 600; background: #f1f3f5; }
   .flujo-barra > div { display: flex; align-items: center; justify-content: center; white-space: nowrap; }
   .fl-salio { background: #3a9d5d; } .fl-mejor { background: #257de0; } .fl-igual { background: #adb5bd; } .fl-peor { background: #f47230; } .fl-nuevo { background: #6c757d; }
   .mt-leyenda { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: middle; }
@@ -24,7 +25,7 @@
 <div class="viz-root">
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <h1 class="h4 mb-0"><i class="bi bi-speedometer2"></i> Tablero de indicadores
-    <small class="text-muted fs-6">{{ flt.desde|fecha }} al {{ flt.hasta|fecha }}</small></h1>
+    <small class="text-muted fs-6">{% if flt.etiqueta %}{{ flt.etiqueta }}{% if flt.comparar_con %} contra {{ flt.comparar_con.etiqueta }}{% endif %}{% else %}{{ flt.desde|fecha }} al {{ flt.hasta|fecha }}{% endif %}</small></h1>
   <div class="d-flex flex-wrap gap-2 no-imprimir">
     <a class="btn btn-success" href="{{ url_for('tablero.exportar_tablero', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
     <div class="btn-group">
@@ -38,24 +39,48 @@
   </div>
 </div>
 
-<form class="card card-body mb-3 py-2 no-imprimir"><div class="row g-2 align-items-end">
+{% set anios = range((primera_fecha or hoy_).year, hoy_.year + 1)|reverse|list %}
+<form class="card card-body mb-3 py-2 no-imprimir" id="formTablero"><div class="row g-2 align-items-end">
   <input type="hidden" name="seccion" value="{{ seccion }}" id="seccionInput">
-  <div class="col-md-2"><label class="form-label">Desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ flt.desde.isoformat() }}"></div>
-  <div class="col-md-2"><label class="form-label">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ flt.hasta.isoformat() }}"></div>
+  <div class="col-12">
+    <div class="btn-group flex-wrap" role="group" aria-label="Qué quiere ver">
+      {% for k, v in VISTAS.items() %}
+      <input type="radio" class="btn-check" name="vista" id="vista_{{ k }}" value="{{ k }}" {{ 'checked' if flt.vista == k }}>
+      <label class="btn btn-sm btn-outline-primary" for="vista_{{ k }}">{% if k == 'hoy' %}<i class="bi bi-lightning-charge"></i>{% elif k == 'dia' %}<i class="bi bi-calendar-day"></i>{% elif k == 'mes' %}<i class="bi bi-calendar-month"></i>{% elif k == 'anio' %}<i class="bi bi-calendar3"></i>{% else %}<i class="bi bi-arrow-left-right"></i>{% endif %} {{ v }}</label>
+      {% endfor %}
+    </div>
+    <span class="small text-muted ms-2">{% if primera_fecha %}Historia disponible desde el {{ primera_fecha|fecha }}.{% else %}Aún no hay cortes cargados.{% endif %}</span>
+  </div>
+  <div class="col-md-2 v-campo" data-vistas="hoy"><label class="form-label">Desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ flt.desde.isoformat() }}"></div>
+  <div class="col-md-2 v-campo" data-vistas="hoy"><label class="form-label">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ flt.hasta.isoformat() }}"></div>
+  <div class="col-md-2 v-campo" data-vistas="dia"><label class="form-label">Día</label><input type="date" name="fecha" class="form-control form-control-sm" max="{{ hoy_.isoformat() }}" {% if primera_fecha %}min="{{ primera_fecha.isoformat() }}"{% endif %} value="{{ (flt.fecha or hoy_).isoformat() }}"></div>
+  <div class="col-md-2 v-campo" data-vistas="mes"><label class="form-label">Mes</label><input type="month" name="periodo" class="form-control form-control-sm" max="{{ hoy_.strftime('%Y-%m') }}" value="{{ flt.periodo if flt.periodo and flt.periodo|length == 7 else hoy_.strftime('%Y-%m') }}"></div>
+  <div class="col-md-2 v-campo" data-vistas="anio"><label class="form-label">Año</label><select name="periodo" class="form-select form-select-sm">{% for y in anios %}<option {{ 'selected' if flt.periodo == y|string }}>{{ y }}</option>{% endfor %}</select></div>
+  <div class="col-md-2 v-campo" data-vistas="comparar"><label class="form-label">Comparar</label><select id="cmpTipo" class="form-select form-select-sm"><option value="mes" {{ 'selected' if not flt.periodo or flt.periodo|length == 7 }}>Mes contra mes</option><option value="anio" {{ 'selected' if flt.periodo and flt.periodo|length == 4 }}>Año contra año</option></select></div>
+  <div class="col-md-2 v-campo cmp-mes" data-vistas="comparar"><label class="form-label">Periodo</label><input type="month" name="periodo" class="form-control form-control-sm" max="{{ hoy_.strftime('%Y-%m') }}" value="{{ flt.periodo if flt.periodo and flt.periodo|length == 7 else hoy_.strftime('%Y-%m') }}"></div>
+  <div class="col-md-2 v-campo cmp-mes" data-vistas="comparar"><label class="form-label">contra</label><input type="month" name="periodo_b" class="form-control form-control-sm" max="{{ hoy_.strftime('%Y-%m') }}" value="{{ flt.comparar_con.periodo if flt.comparar_con and flt.comparar_con.periodo|length == 7 else '' }}"></div>
+  <div class="col-md-2 v-campo cmp-anio" data-vistas="comparar"><label class="form-label">Año</label><select name="periodo" class="form-select form-select-sm">{% for y in anios %}<option {{ 'selected' if flt.periodo == y|string }}>{{ y }}</option>{% endfor %}</select></div>
+  <div class="col-md-2 v-campo cmp-anio" data-vistas="comparar"><label class="form-label">contra</label><select name="periodo_b" class="form-select form-select-sm">{% for y in anios %}<option {{ 'selected' if flt.comparar_con and flt.comparar_con.periodo == y|string or (not flt.comparar_con and loop.index == 2) }}>{{ y }}</option>{% endfor %}{% if anios|length < 2 %}<option>{{ hoy_.year - 1 }}</option>{% endif %}</select></div>
   <div class="col-md-2"><label class="form-label">Cartera</label><select name="tipo" class="form-select form-select-sm"><option value="">Toda</option>{% for k, v in TIPOS_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if flt.tipo == k }}>{{ v }}</option>{% endfor %}</select></div>
-  {% if usuarios %}<div class="col-md-3"><label class="form-label">Responsable</label><select name="responsable" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if flt.responsable == u.id }}>{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}</select></div>{% endif %}
+  {% if usuarios %}<div class="col-md-2"><label class="form-label">Responsable</label><select name="responsable" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if flt.responsable == u.id }}>{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}</select></div>{% endif %}
   <div class="col-md-2"><label class="form-label">Agencia</label><select name="agencia" class="form-select form-select-sm"><option value="">Todas</option>{% for ag in agencias %}<option {{ 'selected' if flt.agencia == ag }}>{{ ag }}</option>{% endfor %}</select></div>
   <div class="col-md-auto"><button class="btn btn-primary btn-sm">Aplicar</button></div>
-  <div class="col-12 small">
+  <div class="col-12 small v-campo" data-vistas="hoy">
     Rápido:
     {% set h = hoy() %}
     <a href="{{ url_for('tablero.tablero', desde=h.isoformat(), hasta=h.isoformat()) }}">Hoy</a> ·
     <a href="{{ url_for('tablero.tablero', desde=(h - timedelta(days=7)).isoformat(), hasta=h.isoformat()) }}">Últimos 7 días</a> ·
     <a href="{{ url_for('tablero.tablero', desde=(h - timedelta(days=30)).isoformat(), hasta=h.isoformat()) }}">Últimos 30 días</a> ·
-    <a href="{{ url_for('tablero.tablero', desde=h.replace(day=1).isoformat(), hasta=h.isoformat()) }}">Este mes</a> ·
-    <a href="{{ url_for('tablero.tablero', desde=h.replace(month=1, day=1).isoformat(), hasta=h.isoformat()) }}">Este año</a>
+    <a href="{{ url_for('tablero.tablero', vista='mes', periodo=h.strftime('%Y-%m')) }}">Este mes</a> ·
+    <a href="{{ url_for('tablero.tablero', vista='comparar', periodo=h.strftime('%Y-%m')) }}">Este mes contra el anterior</a> ·
+    <a href="{{ url_for('tablero.tablero', vista='comparar', periodo=h.year|string) }}">Este año contra el anterior</a>
   </div>
 </div></form>
+{% if d.foto %}
+<div class="alert alert-info py-2 small d-flex flex-wrap gap-2 align-items-center"><i class="bi bi-clock-history fs-5"></i>
+  <div>Está viendo la cartera <strong>{{ 'al ' ~ (flt.foto|fecha) if flt.vista == 'dia' else 'de ' ~ flt.etiqueta }}</strong>{% if d.foto.fecha_corte %} (corte del {{ d.foto.fecha_corte|fecha }}{% if d.foto.fecha_corte != flt.foto %}: ese día no hubo corte y se usa el anterior{% endif %}){% else %}: <strong>no hay cortes cargados hasta esa fecha</strong>{% endif %}.
+  Recuperación, gestiones y acuerdos son de {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}. Los conteos de la pestaña Casos son de hoy.</div></div>
+{% endif %}
 
 {# Indicadores principales #}
 <div class="row g-3 mb-3">
@@ -72,12 +97,32 @@
   {% endfor %}
 </div>
 
+{% if d.comparativo %}
+{% set A = flt.etiqueta %}{% set B = flt.comparar_con.etiqueta %}
+<div class="card mb-3 border-primary"><div class="card-header fw-semibold d-flex flex-wrap justify-content-between gap-2">
+  <span><i class="bi bi-arrow-left-right"></i> Comparativo: {{ A }} contra {{ B }}</span>
+  <span class="small fw-normal"><span class="cmp-bueno">▲▼ mejoró</span> · <span class="cmp-malo">▲▼ empeoró</span> · <span class="text-muted">sin juicio de valor</span></span></div>
+  <div class="card-body"><div class="row g-3">
+    <div class="col-lg-5"><h2 class="h6">Saldo por estado de la cartera (al cierre de cada periodo)</h2>
+      <div class="grafico"><canvas id="gComparativo" role="img" aria-label="Saldo por estado en los dos periodos"></canvas></div></div>
+    <div class="col-lg-7"><div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+      <thead><tr><th>Indicador</th><th class="text-end">{{ B }}</th><th class="text-end">{{ A }}</th><th class="text-end">Diferencia</th><th class="text-end">Variación</th></tr></thead>
+      <tbody>{% for x in d.comparativo %}
+        {% set fa = (x.a|dinero) if x.formato == 'dinero' else ((x.a ~ '%') if x.formato == 'pct' else x.a) %}
+        {% set fb = (x.b|dinero) if x.formato == 'dinero' else ((x.b ~ '%') if x.formato == 'pct' else x.b) %}
+        {% set fd = (x.dif|abs|dinero) if x.formato == 'dinero' else (((x.dif|abs|round(1)) ~ ' pts') if x.formato == 'pct' else x.dif|abs) %}
+        <tr><td>{{ x.indicador }}</td><td class="text-end text-muted">{{ fb }}</td><td class="text-end fw-semibold">{{ fa }}</td>
+          <td class="text-end cmp-{{ x.tono }}">{{ x.flecha }} {{ fd }}</td>
+          <td class="text-end cmp-{{ x.tono }}">{{ (x.pct ~ '%') if x.pct is not none and x.formato != 'pct' else '' }}</td></tr>
+      {% endfor %}</tbody></table></div></div>
+  </div></div></div>
+{% endif %}
 {# Estado de la cartera: la forma en que la cooperativa mira su cartera. El juicio va en paralelo. #}
 {% set est = d.estados_cartera %}
 {% set total_est = est|sum(attribute='saldo') %}
 <div class="card mb-3 estado-cartera">
   <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <span class="fw-semibold"><i class="bi bi-layers"></i> ¿Cómo está la cartera hoy? <span class="text-muted fw-normal small">por estado, de menor a mayor riesgo</span></span>
+    <span class="fw-semibold"><i class="bi bi-layers"></i> {% if d.foto %}¿Cómo estaba la cartera {{ 'el ' ~ (flt.foto|fecha) if flt.vista == 'dia' else 'al cierre de ' ~ flt.etiqueta }}?{% else %}¿Cómo está la cartera hoy?{% endif %} <span class="text-muted fw-normal small">por estado, de menor a mayor riesgo</span></span>
     <a class="small no-imprimir" data-bs-toggle="collapse" href="#guiaEstados" role="button"><i class="bi bi-question-circle"></i> ¿Qué significa cada estado?</a>
   </div>
   <div class="card-body">
@@ -315,6 +360,18 @@ function graficosRiesgo() {
           tooltip: {callbacks: {label: c => `${c.dataset.label}: ${dinero(c.raw)}`}}},
         scales: {x: {stacked: true, grid: {display: false}}, y: {stacked: true, beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {callback: v => dinero(v).replace(',00', '')}}}}});
   }
+  const tend = {{ d.tendencia|map(attribute='saldos_num')|list|tojson }};
+  if (document.getElementById('gTendencia') && tend.length) {
+    const EST = {{ ESTADOS_JS|tojson }};
+    new Chart(document.getElementById('gTendencia'), {type: 'bar',
+      data: {labels: {{ d.tendencia|map(attribute='etiqueta')|list|tojson }},
+        datasets: EST.map(([k, nombre, color]) => ({label: nombre, data: tend.map(x => x[k]), backgroundColor: color, borderColor: '#fff', borderWidth: 1}))
+          .filter(ds => ds.data.some(v => v > 0))},
+      options: {maintainAspectRatio: false, interaction: {mode: 'index', intersect: false},
+        plugins: {legend: {position: 'top', align: 'start', labels: {boxWidth: 10, boxHeight: 10}},
+          tooltip: {callbacks: {label: c => `${c.dataset.label}: ${dinero(c.raw)}`}}},
+        scales: {x: {stacked: true, grid: {display: false}}, y: {stacked: true, beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {callback: v => dinero(v).replace(',00', '')}}}}});
+  }
   const ec = {{ d.evolucion_calificacion|map(attribute='fecha_txt')|list|tojson }}.map((f, i) => ({fecha: f, tipo: {{ d.evolucion_calificacion|map(attribute='tipo')|list|tojson }}[i], saldos: {{ d.evolucion_calificacion|map(attribute='saldos_num')|list|tojson }}[i]}));
   if (document.getElementById('gEvolCalif') && ec.length) {
     // Escala secuencial de azul (A1, menos riesgo) a naranja oscuro (E, pérdida): las calificaciones tienen orden.
@@ -334,6 +391,38 @@ function graficosRiesgo() {
 }
 document.querySelector('[data-seccion="riesgo"]').addEventListener('shown.bs.tab', graficosRiesgo);
 if ('{{ seccion }}' === 'riesgo') graficosRiesgo();
+
+// Selector de vista: muestra solo los campos de la vista elegida (los ocultos no se envían)
+function camposVista() {
+  const v = document.querySelector('input[name=vista]:checked')?.value || 'hoy';
+  const cmp = document.getElementById('cmpTipo')?.value || 'mes';
+  document.querySelectorAll('.v-campo').forEach(el => {
+    let ver = el.dataset.vistas.split(' ').includes(v);
+    if (ver && el.classList.contains('cmp-mes')) ver = cmp === 'mes';
+    if (ver && el.classList.contains('cmp-anio')) ver = cmp === 'anio';
+    el.hidden = !ver;
+    el.querySelectorAll('input, select').forEach(i => { if (i.id !== 'cmpTipo') i.disabled = !ver; });
+  });
+}
+document.querySelectorAll('input[name=vista]').forEach(r => r.addEventListener('change', camposVista));
+document.getElementById('cmpTipo')?.addEventListener('change', camposVista);
+camposVista();
+
+// Comparativo: saldo por estado en los dos periodos
+{% if d.comparativo %}
+(() => {
+  const EST = {{ ESTADOS_JS|tojson }};
+  const a = {{ d.comparativo_estados.a|map(attribute='saldo')|map('float')|list|tojson }};
+  const b = {{ d.comparativo_estados.b|map(attribute='saldo')|map('float')|list|tojson }};
+  new Chart(document.getElementById('gComparativo'), {type: 'bar',
+    data: {labels: EST.map(x => x[1]), datasets: [
+      {label: {{ flt.comparar_con.etiqueta|tojson }}, data: b, backgroundColor: '#c9d3de', borderRadius: 4, maxBarThickness: 26},
+      {label: {{ flt.etiqueta|tojson }}, data: a, backgroundColor: EST.map(x => x[2]), borderRadius: 4, maxBarThickness: 26}]},
+    options: {maintainAspectRatio: false, plugins: {legend: {position: 'top', align: 'start', labels: {boxWidth: 10, boxHeight: 10}},
+      tooltip: {callbacks: {label: c => `${c.dataset.label}: ${dinero(c.raw)}`}}},
+      scales: ejes(false, true)}});
+})();
+{% endif %}
 
 // Recordar la pestaña activa al aplicar filtros
 document.querySelectorAll('[data-seccion]').forEach(b => b.addEventListener('shown.bs.tab', () => {
