@@ -220,7 +220,7 @@ def nueva_gestion():
         return jsonify(error="Operación o socio no encontrado (envíe numero_operacion o cedula)."), 404
     usuario = User.query.filter_by(usuario=d["usuario"]).first() if d.get("usuario") else op.asignado_a
     if not usuario:
-        return jsonify(error="Indique 'usuario' (el caso no tiene responsable)."), 400
+        return jsonify(error="Indique 'usuario' (la operación no tiene responsable)."), 400
     if not d.get("tipo"):
         return jsonify(error="Falta 'tipo' (ej.: Llamada telefónica)."), 400
     from .cumplimiento import INTERLOCUTORES, medio_de, verificar_contacto

@@ -270,9 +270,9 @@ def hojas_excel(R, filas, todas):
                "Días hasta la primera recuperación", f"Recuperó en los primeros {DIAS_SEMANA} días",
                f"Pagos registrados {DIAS_VENTANA} días", f"Recuperado después de {DIAS_VENTANA} días",
                "Recuperado total", "Eficacia general %", f"Ventana de {DIAS_VENTANA} días",
-               "Días con el anterior", "Días con el nuevo", "Reasignado otra vez", "Reasignaciones del caso (histórico)"]
+               "Días con el anterior", "Días con el nuevo", "Reasignado otra vez", "Reasignaciones de la operación (histórico)"]
     enc_g = ["", "Reasignaciones", "Saldo reasignado", f"Recuperado {DIAS_VENTANA} días", f"% {DIAS_VENTANA} días",
-             f"Casos con recuperación en {DIAS_VENTANA} días", f"Casos que recuperaron en {DIAS_SEMANA} días",
+             f"Operaciones con recuperación en {DIAS_VENTANA} días", f"Operaciones que recuperaron en {DIAS_SEMANA} días",
              f"Recuperado después de {DIAS_VENTANA} días", "Recuperado total", "Eficacia general %",
              "Permanencia promedio con el anterior (días)", "Permanencia promedio con el nuevo (días)"]
 

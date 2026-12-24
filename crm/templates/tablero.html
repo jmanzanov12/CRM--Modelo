@@ -79,7 +79,7 @@
 {% if d.foto %}
 <div class="alert alert-info py-2 small d-flex flex-wrap gap-2 align-items-center"><i class="bi bi-clock-history fs-5"></i>
   <div>Está viendo la cartera <strong>{{ 'al ' ~ (flt.foto|fecha) if flt.vista == 'dia' else 'de ' ~ flt.etiqueta }}</strong>{% if d.foto.fecha_corte %} (corte del {{ d.foto.fecha_corte|fecha }}{% if d.foto.fecha_corte != flt.foto %}: ese día no hubo corte y se usa el anterior{% endif %}){% else %}: <strong>no hay cortes cargados hasta esa fecha</strong>{% endif %}.
-  Recuperación, gestiones y acuerdos son de {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}. Los conteos de la pestaña Casos son de hoy.</div></div>
+  Recuperación, gestiones y acuerdos son de {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}. Los conteos de la pestaña Socios/clientes son de hoy.</div></div>
 {% endif %}
 
 {# Indicadores principales #}
@@ -87,9 +87,9 @@
   {% set tiles = [
     ('Cartera total cargada', d.saldo_activo|dinero, d.activas ~ ' operaciones · ' ~ (d.activas - d.en_mora) ~ ' al día · ' ~ d.en_mora ~ ' en mora (' ~ (d.saldo_en_mora|dinero) ~ ')', 'Todo lo que vino en la última carga del core y no se ha retirado, en todos los estados (preventiva, vigente, en resolución, vencida y castigada), con y sin juicio. Las operaciones que ya no vienen (pagadas o canceladas) no se cuentan. «En mora» = 1 o más días de mora.'),
     ('Recuperación', d.recuperado|dinero, d.tasa_recuperacion ~ '% recuperado de la cartera asignada · pagos registrados ' ~ (d.pagos|dinero), 'Recuperado = baja de saldo entre cargas + saldo de las operaciones que salieron. % recuperado = recuperado ÷ (saldo que aún queda + recuperado). Ej.: de $100.000 asignados se recuperan $15.000 → 15%.'),
-    ('Casos con acuerdo vigente', d.casos_con_acuerdo, d.vigentes_en_riesgo ~ ' con cuotas vencidas', 'Operaciones con un acuerdo de pago vigente.'),
+    ('Socios/clientes con acuerdo vigente', d.socios_con_acuerdo, d.vigentes_en_riesgo ~ ' acuerdos con cuotas vencidas', 'Socios/clientes con un acuerdo de pago vigente.'),
     ('% de promesas cumplidas', d.tasa_promesas ~ '%', d.promesas_cumplidas ~ ' de ' ~ (d.promesas_cumplidas + d.promesas_incumplidas) ~ ' vencidas', 'Promesas de pago cumplidas ÷ promesas cuya fecha ya pasó (cumplidas + incumplidas).'),
-    ('Gestiones', d.gestiones, d.cobertura ~ '% de casos gestionados · ' ~ d.contactabilidad ~ '% de contacto efectivo', '% de casos gestionados: operaciones activas gestionadas en el periodo. % de contacto efectivo: gestiones en que se logró hablar con el socio.'),
+    ('Gestiones', d.gestiones, d.cobertura ~ '% de operaciones gestionadas · ' ~ d.contactabilidad ~ '% de contacto efectivo', '% de operaciones gestionadas: operaciones activas gestionadas en el periodo. % de contacto efectivo: gestiones en que se logró hablar con el socio.'),
   ] %}
   {% for t, v, sub, ayuda in tiles %}
   <div class="col-6 col-xl"><div class="card kpi h-100" title="{{ ayuda }}"><div class="card-body">
@@ -128,7 +128,7 @@
   <div class="card-body">
     <div class="collapse mb-3" id="guiaEstados"><div class="alert alert-light border small mb-0">
       <ul class="mb-2">{% for x in est %}<li><span class="ec-punto" style="background: {{ x.color }}"></span> <strong>{{ x.nombre }}</strong>: {{ x.detalle }}</li>{% endfor %}</ul>
-      <strong>El juicio no es un estado:</strong> va aparte. Un caso puede estar <em>vencido y con juicio</em>, <em>castigado y con juicio</em> o, por excepción, <em>en resolución y con juicio</em>. Demandar no cambia el estado en el core; por eso cada tarjeta dice cuántos casos de ese estado tienen juicio.
+      <strong>El juicio no es un estado:</strong> va aparte. Un socio/cliente puede estar <em>vencido y con juicio</em>, <em>castigado y con juicio</em> o, por excepción, <em>en resolución y con juicio</em>. Demandar no cambia el estado en el core; por eso cada tarjeta dice cuántas operaciones de ese estado tienen juicio.
       <br><strong>Calificación (A1 a E)</strong> es la medida técnica de la SEPS; el estado es la forma sencilla de leerla. Vigente / temprana equivale a A1–A3.
     </div></div>
     {% if total_est %}
@@ -142,20 +142,20 @@
         <div class="small fw-semibold">{{ x.nombre }}</div>
         <div class="text-muted" style="font-size: .72rem">{{ x.detalle }}</div>
         <div class="fs-5 fw-bold mt-1">{{ x.saldo|dinero }}</div>
-        <div class="small text-muted">{{ x.casos }} caso{{ '' if x.casos == 1 else 's' }} · {{ x.pct }}% del saldo</div>
-        <div class="small mt-1"><i class="bi bi-bank2"></i> Con juicio: <strong>{{ x.con_juicio }}</strong>{% if x.con_juicio %} <span class="text-muted">({{ x.saldo_juicio|dinero }})</span>{% endif %}</div>
-        {% if x.con_acuerdo %}<div class="small"><i class="bi bi-hand-thumbs-up"></i> Con acuerdo: <strong>{{ x.con_acuerdo }}</strong></div>{% endif %}
+        <div class="small text-muted">{{ x.socios }} {{ 'socio/cliente' if x.socios == 1 else 'socios/clientes' }} · {{ x.casos }} {{ 'operación' if x.casos == 1 else 'operaciones' }} · {{ x.pct }}% del saldo</div>
+        <div class="small mt-1"><i class="bi bi-bank2"></i> Con juicio: <strong>{{ x.con_juicio }}</strong> {{ 'operación' if x.con_juicio == 1 else 'operaciones' }}{% if x.con_juicio %} <span class="text-muted">({{ x.saldo_juicio|dinero }})</span>{% endif %}</div>
+        {% if x.con_acuerdo %}<div class="small"><i class="bi bi-hand-thumbs-up"></i> Con acuerdo: <strong>{{ x.con_acuerdo }}</strong> {{ 'operación' if x.con_acuerdo == 1 else 'operaciones' }}</div>{% endif %}
       </div></div>
       {% endfor %}
     </div>
-    {% if not (est|selectattr('estado', 'equalto', 'castigada')|first).casos %}<p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle"></i> Castigada sale del core: el corte debe traer una columna de castigo (p. ej. «castigado» SI/NO o «fecha_castigo»). Mientras no venga, esos casos aparecen como Vencida.</p>{% endif %}
+    {% if not (est|selectattr('estado', 'equalto', 'castigada')|first).casos %}<p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle"></i> Castigada sale del core: el corte debe traer una columna de castigo (p. ej. «castigado» SI/NO o «fecha_castigo»). Mientras no venga, esas operaciones aparecen como Vencida.</p>{% endif %}
   </div>
 </div>
 
 <ul class="nav nav-tabs nav-tablero mb-3 no-imprimir" role="tablist">
   <li class="nav-item"><button class="nav-link {{ 'active' if seccion not in ('gestion', 'casos', 'riesgo') }}" data-bs-toggle="tab" data-bs-target="#recuperacion" data-seccion="recuperacion"><i class="bi bi-graph-down-arrow"></i> Recuperación</button></li>
   <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'gestion' }}" data-bs-toggle="tab" data-bs-target="#gestion" data-seccion="gestion"><i class="bi bi-telephone"></i> Gestión</button></li>
-  <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'casos' }}" data-bs-toggle="tab" data-bs-target="#casos" data-seccion="casos"><i class="bi bi-folder2-open"></i> Casos</button></li>
+  <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'casos' }}" data-bs-toggle="tab" data-bs-target="#casos" data-seccion="casos"><i class="bi bi-people"></i> Socios/clientes</button></li>
   <li class="nav-item"><button class="nav-link {{ 'active' if seccion == 'riesgo' }}" data-bs-toggle="tab" data-bs-target="#riesgo" data-seccion="riesgo"><i class="bi bi-shield-check"></i> Evolución y calificación</button></li>
 </ul>
 
@@ -246,7 +246,7 @@
   </div>
   <div class="card mb-3"><div class="card-header">Gestión por responsable</div>
     <div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
-      <thead><tr><th>Responsable</th><th class="text-end">Gestiones</th><th class="text-end">Operaciones gestionadas</th><th class="text-end">Asignadas</th><th class="text-end" title="Operaciones gestionadas al menos una vez en el periodo ÷ operaciones asignadas">% de casos gestionados <i class="bi bi-info-circle"></i></th><th class="text-end" title="Gestiones en que se habló con el socio (contactado, promesa, pagó, acepta) ÷ gestiones con resultado">% de contacto efectivo <i class="bi bi-info-circle"></i></th><th class="text-end">Promesas</th><th class="text-end">Acuerdos</th></tr></thead>
+      <thead><tr><th>Responsable</th><th class="text-end">Gestiones</th><th class="text-end">Operaciones gestionadas</th><th class="text-end">Asignadas</th><th class="text-end" title="Operaciones gestionadas al menos una vez en el periodo ÷ operaciones asignadas">% de operaciones gestionadas <i class="bi bi-info-circle"></i></th><th class="text-end" title="Gestiones en que se habló con el socio (contactado, promesa, pagó, acepta) ÷ gestiones con resultado">% de contacto efectivo <i class="bi bi-info-circle"></i></th><th class="text-end">Promesas</th><th class="text-end">Acuerdos</th></tr></thead>
       <tbody>{% for x in d.gestion_responsable %}
         <tr><td>{{ x.responsable }}</td><td class="text-end">{{ x.gestiones }}</td><td class="text-end">{{ x.operaciones }}</td><td class="text-end">{{ x.asignadas }}</td><td class="text-end">{{ (x.cobertura ~ '%') if x.cobertura is not none else '—' }}</td><td class="text-end">{{ x.contactabilidad }}%</td><td class="text-end">{{ x.promesas }}</td><td class="text-end">{{ x.acuerdos }}</td></tr>
       {% else %}<tr><td colspan="8" class="text-center text-muted py-3">Sin gestiones en el periodo.</td></tr>{% endfor %}</tbody></table></div></div>
@@ -327,7 +327,7 @@ barras('gTipo', {{ d.gestiones_tipo|map(attribute='tipo')|list|tojson }}, {{ d.g
 barras('gResultado', {{ d.gestiones_resultado|map(attribute='resultado')|list|tojson }}, {{ d.gestiones_resultado|map(attribute='gestiones')|list|tojson }}, {horizontal: true, unidad: 'gestiones'});
 barras('gEtapas', {{ d.etapas_procesales|map(attribute='estado')|list|tojson }}, {{ d.etapas_procesales|map(attribute='operaciones')|list|tojson }}, {horizontal: true, unidad: 'operaciones'});
 
-// Casos: agrupación elegida por el usuario (tabla + gráfico)
+// Socios/clientes: agrupación elegida por el usuario (tabla + gráfico)
 const dims = {{ dims_js|tojson }};
 let gDim = null;
 function verDimension(k) {
@@ -339,7 +339,7 @@ function verDimension(k) {
   gDim = new Chart(el, {type: 'bar', data: {labels: filas.map(x => x[0]), datasets: [{data: filas.map(x => x[1]), backgroundColor: C1,
       borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28}]},
     options: {indexAxis: 'y', maintainAspectRatio: false,
-      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => dinero(c.raw) + ' · ' + filas[c.dataIndex][2] + ' casos'}}},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => dinero(c.raw) + ' · ' + filas[c.dataIndex][2] + ' operaciones'}}},
       scales: ejes(true, true)}});
 }
 const sel = document.getElementById('selDimension');

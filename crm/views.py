@@ -1101,7 +1101,7 @@ def cargas():
             carga = procesar_carga(filas, tipo, current_user, "excel", archivo.filename, retirar=retirar,
                                    solo_usuario=solo_usuario, sin_asignar=sin_asignar)
             if carga.sin_asignar:
-                flash(f"Carga aplicada. {carga.sin_asignar} caso(s) quedaron sin responsable: elija cómo asignarlos.",
+                flash(f"Carga aplicada. {carga.sin_asignar} operación(es) quedaron sin responsable: elija cómo asignarlos.",
                       "warning")
                 return redirect(url_for("asignacion.inicio", carga=carga.id, tipo=tipo))
             flash("Carga aplicada correctamente.", "success")
@@ -1410,7 +1410,7 @@ def nuevo_socio():
                 resp = {o.asignado_a.nombre for o in existente.operaciones if o.asignado_a and o.estado == "activa"}
                 raise ValueError(f"El socio con cédula {cedula} ya está en el CRM"
                                  + (f", asignado a {', '.join(sorted(resp))}" if resp else "")
-                                 + ". Pida al administrador o líder que le asigne el caso.")
+                                 + ". Pida al administrador o líder que le asigne el socio/cliente.")
             if existente:
                 flash(f"El socio con cédula {cedula} ya existe. Se abrió su ficha.", "info")
                 return redirect(url_for("main.ficha", socio_id=existente.id))

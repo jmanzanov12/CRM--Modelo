@@ -16,7 +16,7 @@
       {% if not socio.email %}<div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="guardar_email" value="1" id="ge" checked><label class="form-check-label small" for="ge">Guardar este correo en los datos del socio</label></div>{% endif %}</div>
     <div class="col-md-6"><label class="form-label">Asunto</label><input name="asunto" class="form-control" required value="{{ asunto }}"></div>
   </div>
-  <label class="form-label">Mensaje <small class="text-muted">(ya tiene los datos del caso; puede cambiarlo antes de enviar)</small></label>
+  <label class="form-label">Mensaje <small class="text-muted">(ya tiene los datos del socio/cliente; puede cambiarlo antes de enviar)</small></label>
   <textarea name="cuerpo" rows="14" class="form-control" required>{{ cuerpo }}</textarea>
   <div class="mt-3 d-flex gap-2 align-items-center"><button class="btn btn-primary"><i class="bi bi-send"></i> Enviar correo</button>
     <span class="small text-muted">El envío queda registrado como gestión en el historial del socio.</span></div>

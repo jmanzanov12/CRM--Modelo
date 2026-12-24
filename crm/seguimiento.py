@@ -21,7 +21,7 @@ VISTAS = {
     "sin_gestion": "Sin gestión reciente",
     "sin_acuerdo": "Sin acuerdo",
     "reclamos": "Con reclamo",
-    "todos": "Todos los casos",
+    "todos": "Todos los socios/clientes",
 }
 
 
@@ -94,7 +94,7 @@ def lista():
     if vista not in VISTAS:
         vista = "vencidos"
     casos, h = _casos()
-    conteos = {k: len(_filtrar(casos, k, h)) for k in VISTAS}
+    conteos = {k: len({c["op"].socio_id for c in _filtrar(casos, k, h)}) for k in VISTAS}  # socios/clientes, no operaciones
     filas = _filtrar(casos, vista, h)
     pagina = max(request.args.get("page", 1, type=int), 1)
     por_pagina = 50

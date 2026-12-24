@@ -3,7 +3,7 @@
 {% block titulo %}Asignar cartera{% endblock %}
 {% block contenido %}
 <h1 class="h4 mb-1"><i class="bi bi-diagram-3"></i> Asignar cartera sin responsable</h1>
-<p class="text-muted mb-3">{% if carga %}Casos de la carga #{{ carga.id }} ({{ carga.archivo }}) que quedaron sin responsable.{% else %}Todos los casos activos que no tienen responsable.{% endif %}
+<p class="text-muted mb-3">{% if carga %}Socios/clientes de la carga #{{ carga.id }} ({{ carga.archivo }}) que quedaron sin responsable.{% else %}Todos los socios/clientes activos que no tienen responsable.{% endif %}
   Nada cambia hasta que confirme en la vista previa.</p>
 
 <form method="get" class="card mb-3"><div class="card-body">
@@ -30,11 +30,11 @@
 
 <div class="row g-2 mb-3">
   <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Socios por asignar</div><div class="valor">{{ total_grupos }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Casos</div><div class="valor">{{ casos }}</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Operaciones</div><div class="valor">{{ casos }}</div></div></div></div>
   <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Monto</div><div class="valor fs-5">{{ monto|dinero }}</div></div></div></div>
   <div class="col-6 col-md-3"><div class="card kpi"><div class="card-body py-2"><div class="etiqueta">Promedio por socio</div><div class="valor fs-5">{{ (monto / total_grupos if total_grupos else 0)|dinero }}</div></div></div></div>
 </div>
-{% if socios_con_responsable %}<div class="alert alert-info"><i class="bi bi-person-check"></i> {{ socios_con_responsable }} socio(s) con {{ con_responsable|length }} caso(s) nuevo(s) ya tienen responsable en esta cartera: esos casos van a su mismo responsable, para que nadie quede con dos.</div>{% endif %}
+{% if socios_con_responsable %}<div class="alert alert-info"><i class="bi bi-person-check"></i> {{ socios_con_responsable }} socio(s) con {{ con_responsable|length }} operación(es) nueva(s) ya tienen responsable en esta cartera: van a su mismo responsable, para que nadie quede con dos.</div>{% endif %}
 
 {% if total_grupos or con_responsable %}
 <form method="post" action="{{ url_for('asignacion.vista_previa') }}" id="formAsignar">{{ csrf() }}
@@ -55,7 +55,7 @@
             <button type="button" class="btn btn-sm btn-light" data-marcar="tipo">Los que reciben {{ TIPOS_CARTERA[f.tipo]|lower }}</button>
             <button type="button" class="btn btn-sm btn-light" data-marcar="ninguno">Ninguno</button></div>
           <div class="table-responsive" style="max-height:330px"><table class="table table-sm tabla-compacta mb-0">
-            <thead class="sticky-top bg-white"><tr><th></th><th>Usuario</th><th>Agencia</th><th class="text-end">Socios hoy</th><th class="text-end">Casos hoy</th><th class="text-end">Monto hoy</th></tr></thead>
+            <thead class="sticky-top bg-white"><tr><th></th><th>Usuario</th><th>Agencia</th><th class="text-end">Socios/clientes hoy</th><th class="text-end">Operaciones hoy</th><th class="text-end">Monto hoy</th></tr></thead>
             <tbody>{% for u in usuarios %}{% set a = actual.get(u.id, {}) %}
               <tr><td><input class="form-check-input" type="checkbox" name="usuarios" value="{{ u.id }}" id="u{{ u.id }}" data-recibe="{{ 1 if u.recibe_cartera in (f.tipo, 'ambas') else 0 }}" {{ 'checked' if u.recibe_cartera in (f.tipo, 'ambas') }}></td>
                 <td><label for="u{{ u.id }}">{{ u.nombre }}</label> <span class="text-muted small">{{ u.rol_nombre }}</span></td><td class="small">{{ u.agencia or 'Todas' }}</td>
@@ -66,14 +66,14 @@
           {% for k, v in CRITERIOS.items() %}<div class="form-check"><input class="form-check-input" type="checkbox" name="criterio" value="{{ k }}" id="c{{ k }}" {{ 'checked' if k == 'socios' }}><label class="form-check-label" for="c{{ k }}">{{ v }}</label></div>{% endfor %}
           <div class="form-text mb-2">Con monto, cada usuario recibe un saldo total y un promedio parecido. Con varios criterios se busca el mejor equilibrio entre todos.</div>
           <strong>3. Reglas</strong>
-          <div class="form-check"><input class="form-check-input" type="checkbox" name="respetar_agencia" value="1" id="ra" checked><label class="form-check-label" for="ra">Respetar la agencia: un usuario con agencia solo recibe casos de su agencia</label></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" name="respetar_agencia" value="1" id="ra" checked><label class="form-check-label" for="ra">Respetar la agencia: un usuario con agencia solo recibe socios/clientes de su agencia</label></div>
           <div class="form-check"><input class="form-check-input" type="checkbox" name="considerar_actual" value="1" id="ca"><label class="form-check-label" for="ca">Tomar en cuenta la cartera que ya tiene cada usuario (completa a quien tiene menos)</label></div>
-          <div class="form-text">Sin esta opción, los casos de esta asignación se reparten en partes iguales. El orden es al azar.</div>
+          <div class="form-text">Sin esta opción, los socios/clientes de esta asignación se reparten en partes iguales. El orden es al azar.</div>
         </div>
       </div>
     </div>
 
-    <div data-metodo="uno" class="d-none"><label class="form-label">Usuario que recibe todos los casos</label>
+    <div data-metodo="uno" class="d-none"><label class="form-label">Usuario que recibe todos los socios/clientes</label>
       <select name="usuario_id" class="form-select" style="max-width:420px"><option value="">Elija…</option>{% for u in usuarios %}<option value="{{ u.id }}">{{ u.nombre }} ({{ u.rol_nombre }}{{ ', ' ~ u.agencia if u.agencia }})</option>{% endfor %}</select></div>
 
     {% if current_user.rol == 'admin' %}
@@ -89,7 +89,7 @@
     <div data-metodo="manual" class="d-none">
       {% if total_grupos > LIMITE_MANUAL %}<div class="alert alert-warning py-2">Se muestran los primeros {{ LIMITE_MANUAL }} de {{ total_grupos }} socios. Use los filtros para ver menos.</div>{% endif %}
       <div class="table-responsive" style="max-height:420px"><table class="table table-sm tabla-compacta mb-0">
-        <thead class="sticky-top bg-white"><tr><th>Socio</th><th>Casos</th><th>Agencia</th><th class="text-end">Saldo</th><th class="text-end">Mora</th><th>Asignar a</th></tr></thead>
+        <thead class="sticky-top bg-white"><tr><th>Socio</th><th>Operaciones</th><th>Agencia</th><th class="text-end">Saldo</th><th class="text-end">Mora</th><th>Asignar a</th></tr></thead>
         <tbody>{% for g in grupos %}{% set o = g.op %}
           <tr><td>{{ o.socio.nombre }}<div class="small text-muted">{{ o.socio.cedula }}{{ ' · ' ~ o.socio.ciudad if o.socio.ciudad }}</div></td>
             <td class="small">{{ g.numeros }}</td><td class="small">{{ o.agencia or '' }}</td>
@@ -100,7 +100,7 @@
   <button class="btn btn-primary btn-lg"><i class="bi bi-eye"></i> Ver vista previa</button>
 </form>
 {% else %}
-<div class="alert alert-success"><i class="bi bi-check-circle"></i> No hay casos sin asignar{{ ' con esos filtros' if f.agencias or f.ciudades or f.productos or f.mora_desde is not none or f.saldo_desde is not none }}.</div>
+<div class="alert alert-success"><i class="bi bi-check-circle"></i> No hay socios/clientes sin asignar{{ ' con esos filtros' if f.agencias or f.ciudades or f.productos or f.mora_desde is not none or f.saldo_desde is not none }}.</div>
 {% endif %}
 <script>
 (function () {

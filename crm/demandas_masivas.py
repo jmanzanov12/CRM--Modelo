@@ -139,9 +139,9 @@ def leer_casos(archivo):
             continue
         filas.append(d)
     if not filas:
-        raise ValueError("El Excel no tiene casos (filas con cédula o número de operación).")
+        raise ValueError("El Excel no tiene socios/clientes (filas con cédula o número de operación).")
     if len(filas) > MAX_FILAS:
-        raise ValueError(f"El Excel tiene {len(filas)} casos. Suba lotes de hasta {MAX_FILAS}.")
+        raise ValueError(f"El Excel tiene {len(filas)} filas. Suba lotes de hasta {MAX_FILAS}.")
     return filas, extras
 
 
@@ -347,7 +347,7 @@ def revisar():
         plantilla = _modelo_del_formulario(procedimiento)
         archivo = request.files.get("excel")
         if not archivo or not archivo.filename:
-            raise ValueError("Suba el Excel con los casos (al menos la columna Cédula o Número de operación).")
+            raise ValueError("Suba el Excel con los socios/clientes (al menos la columna Cédula o Número de operación).")
         filas, extras = leer_casos(archivo)
     except ValueError as e:
         db.session.rollback()
@@ -421,7 +421,7 @@ def generar_lote(token):
     plantilla = db.session.get(Plantilla, rev["plantilla_id"]) if rev["plantilla_id"] else None
     casos = [c for c in revisar_lote(rev["filas"], procedimiento, base, plantilla, otro) if c["color"] != "rojo"]
     if not casos:
-        flash("No hay casos para generar: todos quedaron fuera.", "warning")
+        flash("No hay socios/clientes para generar: todos quedaron fuera.", "warning")
         return redirect(url_for("demandas.inicio", _anchor="masivas"))
     lote = LoteDemanda(usuario_id=current_user.id, procedimiento=procedimiento, base=base, documento_otro=otro or None,
                        plantilla_id=plantilla.id if plantilla else None, archivo_excel=(rev["archivo"] or "")[:255],

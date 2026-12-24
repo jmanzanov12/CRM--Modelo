@@ -46,7 +46,7 @@
         <div class="form-text">Se llena solo con los datos del socio y el plan de pagos, y se guarda en Documentos.</div></div>
       <div class="col-md-6"><label class="form-label">Documento firmado (opcional)</label><input type="file" name="archivo" class="form-control"></div>
     </div>
-    <p class="small text-muted mt-2 mb-0">El responsable del caso recibirá por correo un aviso antes de cada fecha de pago, el mismo día y si se vence. Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
+    <p class="small text-muted mt-2 mb-0">El responsable del socio/cliente recibirá por correo un aviso antes de cada fecha de pago, el mismo día y si se vence. Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
     <div class="mt-2">{{ confirmar_reclamo(reclamos_abiertos|default([]), 'guardar el acuerdo') }}</div>
     {% endif %}
   </div>

@@ -7,7 +7,7 @@
   <div class="col-lg-6"><div class="card h-100"><div class="card-body">
     {% if configurado %}<div class="alert alert-success py-2"><i class="bi bi-check-circle"></i> Correo configurado: {{ servidor }}</div>
     {% else %}<div class="alert alert-warning py-2"><i class="bi bi-exclamation-triangle"></i> El correo aún no está configurado. Agregue MAIL_SERVER, MAIL_USERNAME y MAIL_PASSWORD en el archivo <code>.env</code> (vea <code>.env.ejemplo</code>) y reinicie el CRM. Mientras tanto los avisos quedan registrados abajo.</div>{% endif %}
-    <p class="small mb-2">Cada día a las <strong>{{ hora }}</strong> cada responsable recibe su agenda: pagos de acuerdos y actas que vencen hoy, vencidos y próximos ({{ dias_aviso }} días antes), promesas del día y acciones pendientes. El administrador recibe el resumen de toda la cartera. Si un caso se reasigna, las alertas pasan al nuevo responsable.</p>
+    <p class="small mb-2">Cada día a las <strong>{{ hora }}</strong> cada responsable recibe su agenda: pagos de acuerdos y actas que vencen hoy, vencidos y próximos ({{ dias_aviso }} días antes), promesas del día y acciones pendientes. El administrador recibe el resumen de toda la cartera. Si un socio/cliente se reasigna, las alertas pasan al nuevo responsable.</p>
     <div class="d-flex flex-wrap gap-2">
       <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="prueba"><button class="btn btn-outline-primary btn-sm">Enviarme un correo de prueba</button></form>
       <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="agenda"><button class="btn btn-primary btn-sm" data-confirmar="¿Enviar ahora la agenda de hoy a todos los responsables?">Enviar la agenda de hoy ahora</button></form>

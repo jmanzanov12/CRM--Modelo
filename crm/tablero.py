@@ -219,6 +219,7 @@ def indicadores(flt):
         CuotaAcuerdo.fecha_vencimiento < hoy(),
         func.coalesce(CuotaAcuerdo.monto_pagado, 0) < CuotaAcuerdo.monto).distinct().count()
     r["casos_con_acuerdo"] = vigentes.with_entities(func.count(func.distinct(Acuerdo.operacion_id))).scalar()
+    r["socios_con_acuerdo"] = vigentes.with_entities(func.count(func.distinct(Acuerdo.socio_id))).scalar()
     # Alivios financieros (diferimientos) de la misma cartera
     from .models import AlivioFinanciero
     from .alivios import ids_con_sustento
@@ -318,7 +319,7 @@ def indicadores(flt):
 
     r.update(_casos(activas, nombres))
     if flt.get("foto"):
-        _aplicar_foto(r, historico.foto(flt["foto"], en_scope, flt["tipo"]))
+        _aplicar_foto(r, historico.foto(flt["foto"], en_scope, flt["tipo"], con_socios=True))
     r["tendencia"] = _tendencia(flt, en_scope)
     r.update(_riesgo(flt, en_scope, activas, acuerdos))
     r["evolucion_calificacion"] = _evolucion_calificacion(r["evolucion"], en_scope)
@@ -378,28 +379,31 @@ def _casos(activas, nombres):
             "acuerdo": ac[0] if ac else None, "acta": bool(ac and ac[1] == "acta"),
             "promesa": o.id in promesas, "reclamo": o.socio_id in reclamos_socio,
         })
-    n = len(filas)
+    # Se cuentan socios/clientes (no operaciones): quien tiene varias operaciones cuenta una sola vez.
+    # «Sin acuerdo», «extrajudiciales» y «al día» = ninguna de sus operaciones tiene acuerdo, es judicial o está en mora.
+    todos = {f["socio_id"] for f in filas}
+    socios = lambda cond: {f["socio_id"] for f in filas if cond(f)}  # noqa: E731
     cuenta = lambda cond: sum(1 for f in filas if cond(f))  # noqa: E731
-    con_acuerdo = cuenta(lambda f: f["acuerdo"])
     judiciales = [f for f in filas if f["tipo_cartera"] == "judicial"]
+    con_acuerdo, con_juicio = socios(lambda f: f["acuerdo"]), socios(lambda f: f["juicio"])
     conteos = [
-        ("Casos activos", n),
-        ("Casos con acuerdo vigente", con_acuerdo),
-        ("Casos sin acuerdo", n - con_acuerdo),
+        ("Socios/clientes activos", len(todos)),
+        ("Socios/clientes con acuerdo vigente", len(con_acuerdo)),
+        ("Socios/clientes sin acuerdo", len(todos - con_acuerdo)),
         ("Acuerdos vigentes formales (escritos y firmados)", cuenta(lambda f: f["acuerdo"] == "formal")),
         ("Acuerdos vigentes verbales", cuenta(lambda f: f["acuerdo"] == "verbal")),
         ("Acuerdos vigentes sin clasificar", cuenta(lambda f: f["acuerdo"] == "sin_clasificar")),
         ("Actas transaccionales vigentes", cuenta(lambda f: f["acta"])),
-        ("Casos con número de juicio", cuenta(lambda f: f["juicio"])),
-        ("Casos judiciales sin número de juicio", sum(1 for f in judiciales if not f["juicio"])),
-        ("Casos extrajudiciales", n - len(judiciales)),
-        ("Casos con juicio y acuerdo", cuenta(lambda f: f["juicio"] and f["acuerdo"])),
-        ("Casos con juicio sin acuerdo", cuenta(lambda f: f["juicio"] and not f["acuerdo"])),
-        ("Casos con saldo vencido", cuenta(lambda f: f["vencido"] > 0)),
-        ("Casos con cuotas atrasadas", cuenta(lambda f: f["cuotas"] > 0)),
-        ("Casos al día (0 días de mora)", cuenta(lambda f: f["dias"] == 0)),
-        ("Casos con promesa de pago pendiente", cuenta(lambda f: f["promesa"])),
-        ("Casos con reclamo abierto", cuenta(lambda f: f["reclamo"])),
+        ("Socios/clientes con número de juicio", len(con_juicio)),
+        ("Socios/clientes judiciales sin número de juicio", len({f["socio_id"] for f in judiciales if not f["juicio"]})),
+        ("Socios/clientes extrajudiciales", len(todos - {f["socio_id"] for f in judiciales})),
+        ("Socios/clientes con juicio y acuerdo", len(con_juicio & con_acuerdo)),
+        ("Socios/clientes con juicio sin acuerdo", len(con_juicio - con_acuerdo)),
+        ("Socios/clientes con saldo vencido", len(socios(lambda f: f["vencido"] > 0))),
+        ("Socios/clientes con cuotas atrasadas", len(socios(lambda f: f["cuotas"] > 0))),
+        ("Socios/clientes al día (0 días de mora)", len(todos - socios(lambda f: f["dias"] > 0))),
+        ("Socios/clientes con promesa de pago pendiente", len(socios(lambda f: f["promesa"]))),
+        ("Socios/clientes con reclamo abierto", len(socios(lambda f: f["reclamo"]))),
     ]
     situacion = lambda f: ("Con juicio" if f["juicio"] else ("Judicial sin número" if f["tipo_cartera"] == "judicial"  # noqa: E731
                            else "Extrajudicial")) + (" · con acuerdo" if f["acuerdo"] else " · sin acuerdo")
@@ -423,7 +427,7 @@ def _casos(activas, nombres):
         "producto": ("Producto", _distribucion(filas, lambda f: f["producto"])),
         "responsable": ("Responsable", _distribucion(filas, lambda f: f["responsable"])),
     }
-    return {"conteos_casos": conteos, "dimensiones": dimensiones, "estados_cartera": _estados(filas)}
+    return {"conteos_casos": conteos, "activas_casos": len(filas), "dimensiones": dimensiones, "estados_cartera": _estados(filas)}
 
 
 def _aplicar_foto(r, f):
@@ -433,7 +437,7 @@ def _aplicar_foto(r, f):
     r["saldo_activo"], r["activas"] = f["saldo"], f["casos"]
     r["en_mora"], r["saldo_en_mora"] = f["en_mora"], f["saldo_en_mora"]
     r["dimensiones"]["calificacion"] = ("Calificación de riesgo", [
-        {"grupo": c["calificacion"], "casos": c["casos"], "socios": c["casos"], "saldo": c["saldo"], "vencido": CERO,
+        {"grupo": c["calificacion"], "casos": c["casos"], "socios": c["socios"], "saldo": c["saldo"], "vencido": CERO,
          "pct": c["pct"]} for c in f["calificaciones"]])
 
 
@@ -456,10 +460,10 @@ COMPARABLES = [
     ("Saldo en mora", "saldo_en_mora", "dinero", False), ("Operaciones en mora", "en_mora", "numero", False),
 ] + [(f"Saldo {riesgo.NOMBRES_ESTADO[e].lower()}", f"estado:{e}", "dinero", e == "preventiva" or None)
      for e in riesgo.ESTADOS_CARTERA] + [
-    ("Casos con juicio", "con_juicio", "numero", None),
+    ("Operaciones con juicio", "con_juicio", "numero", None),
     ("Recuperación (baja de saldo + salidas)", "recuperado", "dinero", True), ("Pagos registrados", "pagos", "dinero", True),
     ("% recuperado", "tasa_recuperacion", "pct", True),
-    ("Gestiones", "gestiones", "numero", True), ("% de casos gestionados", "cobertura", "pct", True),
+    ("Gestiones", "gestiones", "numero", True), ("% de operaciones gestionadas", "cobertura", "pct", True),
     ("% de contacto efectivo", "contactabilidad", "pct", True),
     ("Acuerdos y actas registrados", "acuerdos_periodo", "numero", True), ("Monto acordado", "acuerdos_monto", "dinero", True),
     ("Actas transaccionales", "actas", "numero", True), ("% de acuerdos cumplidos", "tasa_cumplimiento_acuerdos", "pct", True),
@@ -491,11 +495,12 @@ def comparativo(a, b):
 
 def _estados(filas):
     """Foto de la cartera por estado (preventiva → castigada), con el juicio como dato paralelo."""
-    g = {e: {"casos": 0, "saldo": CERO, "vencido": CERO, "con_juicio": 0, "saldo_juicio": CERO, "con_acuerdo": 0}
+    g = {e: {"casos": 0, "socios": set(), "saldo": CERO, "vencido": CERO, "con_juicio": 0, "saldo_juicio": CERO, "con_acuerdo": 0}
          for e in riesgo.ESTADOS_CARTERA}
     for f in filas:
         x = g[f["estado"]]
         x["casos"] += 1
+        x["socios"].add(f["socio_id"])
         x["saldo"] += f["saldo"]
         x["vencido"] += f["vencido"]
         x["con_acuerdo"] += bool(f["acuerdo"])
@@ -504,7 +509,7 @@ def _estados(filas):
             x["saldo_juicio"] += f["saldo"]
     total = sum((x["saldo"] for x in g.values()), CERO)
     return [{"estado": e, "nombre": riesgo.NOMBRES_ESTADO[e], "detalle": riesgo.DETALLE_ESTADO[e],
-             "color": riesgo.COLOR_ESTADO[e], **g[e], "pct": _pct(g[e]["saldo"], total),
+             "color": riesgo.COLOR_ESTADO[e], **g[e], "socios": len(g[e]["socios"]), "pct": _pct(g[e]["saldo"], total),
              "sin_juicio": g[e]["casos"] - g[e]["con_juicio"]} for e in riesgo.ESTADOS_CARTERA]
 
 
@@ -816,7 +821,7 @@ def exportar_tablero():
         periodo += f" · foto de la cartera al {flt['foto']:%d/%m/%Y} (corte del " + \
             (f"{d['foto']['fecha_corte']:%d/%m/%Y})" if d["foto"]["fecha_corte"] else "sin cortes)")
     hojas_extra.append(("Tendencia 12 meses", ["Mes", "Fecha del corte", "Cartera total", "Operaciones", "% en mora",
-                                               "Casos con juicio"] + [riesgo.NOMBRES_ESTADO[e] for e in riesgo.ESTADOS_CARTERA],
+                                               "Operaciones con juicio"] + [riesgo.NOMBRES_ESTADO[e] for e in riesgo.ESTADOS_CARTERA],
                         [[x["etiqueta"], x["fecha_corte"], x["saldo"], x["casos"], x["pct_mora"], x["con_juicio"]]
                          + [x["saldos"][e] for e in riesgo.ESTADOS_CARTERA] for x in d["tendencia"]]))
     resumen = [
@@ -831,14 +836,14 @@ def exportar_tablero():
         ["Acuerdos y actas del periodo", d["acuerdos_periodo"]], ["Monto acordado", d["acuerdos_monto"]],
         ["Pagado de esos acuerdos", d["acuerdos_pagado"]], ["Actas transaccionales", d["actas"]],
         ["Monto actas", d["actas_monto"]], ["% de acuerdos cumplidos", d["tasa_cumplimiento_acuerdos"]],
-        ["Casos con acuerdo vigente", d["casos_con_acuerdo"]], ["Acuerdos vigentes con cuotas vencidas", d["vigentes_en_riesgo"]],
+        ["Socios/clientes con acuerdo vigente", d["socios_con_acuerdo"]], ["Operaciones con acuerdo vigente", d["casos_con_acuerdo"]], ["Acuerdos vigentes con cuotas vencidas", d["vigentes_en_riesgo"]],
         ["Alivios financieros activos", d["alivios_activos"]], ["Alivios financieros concluidos", d["alivios_concluidos"]],
         ["Alivios sin documento de sustento", d["alivios_sin_sustento"]],
         ["Promesas de pago", d["promesas"]], ["Promesas cumplidas", d["promesas_cumplidas"]],
         ["Promesas incumplidas", d["promesas_incumplidas"]], ["Promesas pendientes", d["promesas_pendientes"]],
         ["Monto prometido", d["monto_prometido"]], ["% de promesas cumplidas", d["tasa_promesas"]],
         ["Gestiones", d["gestiones"]], ["Operaciones gestionadas", d["ops_gestionadas"]],
-        ["% de casos gestionados", d["cobertura"]], ["Contactos efectivos", d["contactos_efectivos"]],
+        ["% de operaciones gestionadas", d["cobertura"]], ["Contactos efectivos", d["contactos_efectivos"]],
         ["Contactabilidad %", d["contactabilidad"]], ["Actualizaciones de datos", d["datos_nuevos"]],
         ["Socios con información nueva", d["socios_datos_nuevos"]],
         ["Operaciones sin gestión reciente", d["sin_gestion"]],
@@ -866,9 +871,9 @@ def exportar_tablero():
         ("Resultados", ["Resultado", "Gestiones"], [[x["resultado"], x["gestiones"]] for x in d["gestiones_resultado"]]),
         ("Etapas procesales", ["Estado procesal", "Operaciones"],
          [[x["estado"], x["operaciones"]] for x in d["etapas_procesales"]]),
-        ("Estado de la cartera", ["Estado", "Qué incluye", "Casos", "Saldo total", "Saldo vencido", "% del saldo",
+        ("Estado de la cartera", ["Estado", "Qué incluye", "Socios/clientes", "Operaciones", "Saldo total", "Saldo vencido", "% del saldo",
                                   "Con juicio", "Saldo con juicio", "Sin juicio", "Con acuerdo vigente"],
-         [[x["nombre"], x["detalle"], x["casos"], x["saldo"], x["vencido"], x["pct"], x["con_juicio"], x["saldo_juicio"],
+         [[x["nombre"], x["detalle"], x["socios"], x["casos"], x["saldo"], x["vencido"], x["pct"], x["con_juicio"], x["saldo_juicio"],
            x["sin_juicio"], x["con_acuerdo"]] for x in d["estados_cartera"]]),
         ("Movimiento entre estados", ["Estado al inicio", "Operaciones", "Saldo al inicio", "Recuperado", "% recuperado",
                                       "Pagaron o salieron", "Mejoraron", "Siguen igual", "Empeoraron", "Detalle"],
@@ -878,10 +883,10 @@ def exportar_tablero():
         ("Evolución por estado", ["Fecha carga", "Carga", "Tipo"] + [riesgo.NOMBRES_ESTADO[e] for e in riesgo.ESTADOS_CARTERA],
          [[x["fecha"], x["carga"], x["tipo"]] + [x["saldos"][e] for e in riesgo.ESTADOS_CARTERA]
           for x in d["evolucion_estados"]]),
-        ("Casos", ["Indicador", "Casos"], [list(x) for x in d["conteos_casos"]]),
+        ("Socios y clientes", ["Indicador", "Cantidad"], [list(x) for x in d["conteos_casos"]]),
     ] + [
-        (titulo[:31], [titulo, "Casos", "Socios", "Saldo total", "Saldo vencido", "% del saldo"],
-         [[x["grupo"], x["casos"], x["socios"], x["saldo"], x["vencido"], x["pct"]] for x in filas])
+        (titulo[:31], [titulo, "Socios/clientes", "Operaciones", "Saldo total", "Saldo vencido", "% del saldo"],
+         [[x["grupo"], x["socios"], x["casos"], x["saldo"], x["vencido"], x["pct"]] for x in filas])
         for titulo, filas in d["dimensiones"].values()
     ] + [
         ("Pagos por calificación", ["Calificación al pagar", "Riesgo", "Pagos", "Socios", "Monto pagado",

@@ -389,7 +389,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             operaciones.pop(op.numero, None)
             op.numero, op.provisional = numero, False
             operaciones[numero] = op
-            det.mensaje = f"Caso registrado a mano ({unido}): se unió con la operación del core y se completaron sus datos"
+            det.mensaje = f"Socio/cliente registrado a mano ({unido}): se unió con la operación del core y se completaron sus datos"
         if op is None:
             op = Operacion(numero=numero, socio=socio, tipo_cartera=tipo_cartera, estado="activa")
             db.session.add(op)

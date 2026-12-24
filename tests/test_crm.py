@@ -1606,7 +1606,7 @@ def test_asignacion_de_cartera_sin_asignar(app):
         assert Operacion.query.filter(Operacion.asignado_a_id.isnot(None)).count() == 0
     token = _re.search(r"/asignacion/aplicar/([0-9a-f]{32})", html).group(1)
     r = c.post(f"/asignacion/aplicar/{token}", follow_redirects=True)
-    assert "Se asignaron 5 caso(s) a 2 usuario(s)" in r.get_data(as_text=True)
+    assert "Se asignaron 5 operación(es) a 2 usuario(s)" in r.get_data(as_text=True)
     with app.app_context():
         quito = Operacion.query.join(Operacion.socio).filter_by(ciudad="Quito").all()
         montos = {}
@@ -1632,7 +1632,7 @@ def test_asignacion_de_cartera_sin_asignar(app):
     token = _re.search(r"/asignacion/aplicar/([0-9a-f]{32})", r.get_data(as_text=True)).group(1)
     r = c.post(f"/asignacion/aplicar/{token}", follow_redirects=True)
     html = r.get_data(as_text=True)
-    assert "Usuario nuevo estudio.uno: clave temporal" in html and "Se asignaron 4 caso(s)" in html
+    assert "Usuario nuevo estudio.uno: clave temporal" in html and "Se asignaron 4 operación(es)" in html
     with app.app_context():
         assert Operacion.query.filter(Operacion.asignado_a_id.is_(None)).count() == 0
         assert User.query.filter_by(usuario="estudio.uno").one().recibe_cartera == "extrajudicial"

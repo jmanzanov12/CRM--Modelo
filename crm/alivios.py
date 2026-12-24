@@ -173,7 +173,7 @@ def advertencias(op, datos, excluir_id=None):
         if otra_vez:
             avisos.append(f"El socio ya se acogió al diferimiento por El Niño el {fecha_txt(otra_vez[0].fecha_inicio)} "
                           f"(operación {otra_vez[0].operacion.numero}). La norma lo permite una sola vez por entidad; "
-                          "varias operaciones solo en la misma solicitud. Revise el caso.")
+                          "varias operaciones solo en la misma solicitud. Revise el historial del socio/cliente.")
     if datos["origen"] == "entidad":
         avisos.append("Por iniciativa de la entidad la norma exige la aceptación expresa y escrita del socio: "
                       "adjunte el documento.")

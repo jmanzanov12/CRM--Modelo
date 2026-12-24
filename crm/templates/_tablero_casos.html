@@ -1,18 +1,18 @@
-{# ======================= CASOS (conteos y cortes de la cartera activa) ======================= #}
+{# ======================= SOCIOS/CLIENTES (conteos y cortes de la cartera activa) ======================= #}
 <div class="tab-pane fade {{ 'show active' if seccion == 'casos' }}" id="casos">
   <p class="small text-muted">Cartera total cargada (todos los estados, con y sin juicio; sin las que ya no vienen en el corte), con los filtros de cartera, responsable y agencia (las fechas no aplican a estos conteos).</p>
   <div class="row g-2 mb-3">
     {% for etiqueta, n in d.conteos_casos %}
     <div class="col-6 col-md-4 col-xl-3"><div class="card kpi h-100"><div class="card-body py-2">
       <div class="etiqueta">{{ etiqueta }}</div><div class="valor fs-4">{{ n }}</div>
-      {% if not loop.first and d.conteos_casos[0][1] %}<div class="sub">{{ (n * 100 / d.conteos_casos[0][1])|round(1) }}% de los casos</div>{% endif %}
+      {% if not loop.first and etiqueta.startswith('Socios/clientes') and d.conteos_casos[0][1] %}<div class="sub">{{ (n * 100 / d.conteos_casos[0][1])|round(1) }}% de los socios/clientes</div>{% elif loop.first %}<div class="sub">{{ d.activas_casos }} operaciones</div>{% endif %}
     </div></div></div>
     {% endfor %}
   </div>
   <div class="card mb-3">
     <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
-      <span><i class="bi bi-bar-chart"></i> Casos y saldos por</span>
-      <select id="selDimension" class="form-select form-select-sm w-auto" aria-label="Agrupar casos por">
+      <span><i class="bi bi-bar-chart"></i> Socios/clientes y saldos por</span>
+      <select id="selDimension" class="form-select form-select-sm w-auto" aria-label="Agrupar socios/clientes por">
         {% for k, (titulo, filas) in d.dimensiones.items() %}<option value="{{ k }}">{{ titulo }}</option>{% endfor %}
       </select>
     </div>
@@ -21,9 +21,9 @@
       {% for k, (titulo, filas) in d.dimensiones.items() %}
       <div class="table-responsive tabla-dimension" data-dim="{{ k }}" {{ 'hidden' if not loop.first }}>
         <table class="table table-sm tabla-compacta mb-0">
-          <thead><tr><th>{{ titulo }}</th><th class="text-end">Casos</th><th class="text-end">Socios</th><th class="text-end">Saldo total</th><th class="text-end">Saldo vencido</th><th class="text-end">% del saldo</th></tr></thead>
-          <tbody>{% for x in filas %}<tr><td>{{ x.grupo }}</td><td class="text-end">{{ x.casos }}</td><td class="text-end">{{ x.socios }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.vencido|dinero }}</td><td class="text-end">{{ x.pct }}%</td></tr>
-          {% else %}<tr><td colspan="6" class="text-muted">Sin casos.</td></tr>{% endfor %}</tbody>
+          <thead><tr><th>{{ titulo }}</th><th class="text-end">Socios/clientes</th><th class="text-end">Operaciones</th><th class="text-end">Saldo total</th><th class="text-end">Saldo vencido</th><th class="text-end">% del saldo</th></tr></thead>
+          <tbody>{% for x in filas %}<tr><td>{{ x.grupo }}</td><td class="text-end">{{ x.socios }}</td><td class="text-end">{{ x.casos }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.vencido|dinero }}</td><td class="text-end">{{ x.pct }}%</td></tr>
+          {% else %}<tr><td colspan="6" class="text-muted">Sin socios/clientes.</td></tr>{% endfor %}</tbody>
         </table>
       </div>
       {% endfor %}
@@ -39,8 +39,8 @@
       {% set cal = d.dimensiones.calificacion[1] %}
       <div class="grafico"><canvas id="gCalif" role="img" aria-label="Saldo de la cartera por calificación de riesgo"></canvas></div>
       <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">
-        <thead><tr><th>Calificación</th><th class="text-end">Casos</th><th class="text-end">Saldo total</th><th class="text-end">Saldo vencido</th><th class="text-end">%</th></tr></thead>
-        <tbody>{% for x in cal %}<tr><td><span class="badge text-bg-{{ color_calif(x.grupo) }}">{{ x.grupo }}</span> <span class="small text-muted">{{ NOMBRES_RIESGO.get(x.grupo, '') }}</span></td><td class="text-end">{{ x.casos }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.vencido|dinero }}</td><td class="text-end">{{ x.pct }}%</td></tr>{% endfor %}</tbody>
+        <thead><tr><th>Calificación</th><th class="text-end">Socios/clientes</th><th class="text-end">Saldo total</th><th class="text-end">Saldo vencido</th><th class="text-end">%</th></tr></thead>
+        <tbody>{% for x in cal %}<tr><td><span class="badge text-bg-{{ color_calif(x.grupo) }}">{{ x.grupo }}</span> <span class="small text-muted">{{ NOMBRES_RIESGO.get(x.grupo, '') }}</span></td><td class="text-end">{{ x.socios }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.vencido|dinero }}</td><td class="text-end">{{ x.pct }}%</td></tr>{% endfor %}</tbody>
       </table></div>
     </div></div></div>
     <div class="col-lg-6"><div class="card h-100"><div class="card-header">¿En qué calificación pagaron? (pagos del periodo)</div><div class="card-body">
@@ -63,7 +63,7 @@
       <tbody>
         <tr><td class="text-start text-nowrap">Cartera total</td>{% for x in d.tendencia %}<td class="text-nowrap" title="{{ x.saldo|dinero }}">$ {{ '%.2f'|format(x.saldo / 1000000) }} M</td>{% endfor %}</tr>
         <tr><td class="text-start text-nowrap">% en mora</td>{% for x in d.tendencia %}<td>{{ x.pct_mora }}%</td>{% endfor %}</tr>
-        <tr><td class="text-start text-nowrap">Casos con juicio</td>{% for x in d.tendencia %}<td>{{ x.con_juicio }}</td>{% endfor %}</tr>
+        <tr><td class="text-start text-nowrap">Operaciones con juicio</td>{% for x in d.tendencia %}<td>{{ x.con_juicio }}</td>{% endfor %}</tr>
         <tr class="small text-muted"><td class="text-start text-nowrap">Corte usado</td>{% for x in d.tendencia %}<td>{{ x.fecha_corte.strftime('%d/%m') if x.fecha_corte }}</td>{% endfor %}</tr>
       </tbody></table></div>
     {% else %}<p class="text-muted mb-0">Aún no hay cortes cargados. Para ver meses o años anteriores, suba cortes antiguos como <a href="{{ url_for('main.cargas') }}">carga histórica</a>.</p>{% endif %}
@@ -72,7 +72,7 @@
   {# ---------- Cómo se movió la cartera (por estado, en lenguaje sencillo) ---------- #}
   <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-arrow-left-right"></i> ¿Cómo se movió la cartera del {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}?</div><div class="card-body">
     {% if d.flujo_estados %}
-    <p class="small text-muted mb-2">Cada fila toma los casos que estaban en ese estado al inicio del periodo y muestra dónde terminaron.
+    <p class="small text-muted mb-2">Cada fila toma las operaciones que estaban en ese estado al inicio del periodo y muestra dónde terminaron.
       <span class="text-nowrap"><span class="mt-leyenda fl-salio"></span> pagaron o salieron</span> ·
       <span class="text-nowrap"><span class="mt-leyenda fl-mejor"></span> mejoraron (bajó su mora)</span> ·
       <span class="text-nowrap"><span class="mt-leyenda fl-igual"></span> siguen igual</span> ·
@@ -81,10 +81,10 @@
     <div class="border rounded p-2 mb-2">
       <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
         <div><span class="ec-punto" style="background: {{ x.color }}"></span> <strong>{{ x.nombre }}</strong>
-          <span class="text-muted small">· {{ x.operaciones }} caso{{ '' if x.operaciones == 1 else 's' }} al inicio · saldo {{ x.saldo|dinero }}</span></div>
+          <span class="text-muted small">· {{ x.operaciones }} {{ 'operación' if x.operaciones == 1 else 'operaciones' }} al inicio · saldo {{ x.saldo|dinero }}</span></div>
         <div class="small">Recuperado: <strong>{{ x.recuperado|dinero }}</strong> <span class="text-muted">({{ x.pct_recuperado }}% de su saldo)</span></div>
       </div>
-      <div class="flujo-barra" role="img" aria-label="Dónde terminaron los casos que empezaron en {{ x.nombre }}">
+      <div class="flujo-barra" role="img" aria-label="Dónde terminaron las operaciones que empezaron en {{ x.nombre }}">
         {% for y in x.destinos %}<div class="fl-{{ y.mov }}" style="width: {{ y.pct }}%" title="{{ y.n }} a {{ y.hacia }} ({{ y.pct }}%)">{% if y.pct >= 9 %}{{ y.n }}{% endif %}</div>{% endfor %}
       </div>
       <div class="small mt-1">

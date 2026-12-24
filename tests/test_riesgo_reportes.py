@@ -4,7 +4,7 @@ from io import BytesIO
 from openpyxl import load_workbook
 
 from crm import es_rojo
-from crm.models import Acuerdo, Operacion, Pago
+from crm.models import Acuerdo, Operacion, Pago, db
 from crm.riesgo import calcular, calificacion, segmento
 from tests.test_crm import app, excel, login  # noqa: F401 (fixture)
 
@@ -82,16 +82,16 @@ def test_tablero_casos_y_riesgo(app):
                                    "cuota_inicial": "4000", "numero_cuotas": "0"})
     c.post("/pago/nuevo", data={"operacion_id": ids["OP3"], "monto": "1000"})
     html = c.get("/tablero?seccion=casos").get_data(as_text=True)
-    assert "Casos con acuerdo vigente" in html and "Acuerdos vigentes verbales" in html
-    assert "Casos con número de juicio" in html and "Calificación de riesgo" in html
+    assert "Socios/clientes con acuerdo vigente" in html and "Acuerdos vigentes verbales" in html
+    assert "Socios/clientes con número de juicio" in html and "Calificación de riesgo" in html
     r = c.get("/tablero/exportar")
     wb = load_workbook(BytesIO(r.data))
-    casos = {f[0]: f[1] for f in wb["Casos"].iter_rows(min_row=2, values_only=True)}
-    assert casos["Casos activos"] == 4 and casos["Casos con acuerdo vigente"] == 2
-    assert casos["Casos sin acuerdo"] == 2 and casos["Acuerdos vigentes verbales"] == 1
+    casos = {f[0]: f[1] for f in wb["Socios y clientes"].iter_rows(min_row=2, values_only=True)}
+    assert casos["Socios/clientes activos"] == 4 and casos["Socios/clientes con acuerdo vigente"] == 2
+    assert casos["Socios/clientes sin acuerdo"] == 2 and casos["Acuerdos vigentes verbales"] == 1
     assert casos["Acuerdos vigentes formales (escritos y firmados)"] == 1 and casos["Actas transaccionales vigentes"] == 1
-    assert casos["Casos con número de juicio"] == 1 and casos["Casos con juicio y acuerdo"] == 1
-    assert casos["Casos con cuotas atrasadas"] == 3 and casos["Casos al día (0 días de mora)"] == 1
+    assert casos["Socios/clientes con número de juicio"] == 1 and casos["Socios/clientes con juicio y acuerdo"] == 1
+    assert casos["Socios/clientes con cuotas atrasadas"] == 3 and casos["Socios/clientes al día (0 días de mora)"] == 1
     calif = {f[0]: f[1] for f in wb["Calificación de riesgo"].iter_rows(min_row=2, values_only=True)}
     assert calif == {"A1": 1, "B1": 2, "E": 1}
     pagos = list(wb["Pagos por calificación"].iter_rows(min_row=2, values_only=True))
@@ -286,3 +286,25 @@ def test_explicacion_de_la_calificacion():
     t = explicacion(Op(calificacion=None, producto="Vivienda", dias_mora=360))
     assert t.startswith("D:") and "271 a 450 días" in t and "E desde 451" in t
     assert "envía el core" in explicacion(Op(calificacion="D", producto="Consumo", dias_mora=360))
+
+
+def test_tablero_cuenta_socios_no_operaciones(app):
+    """Un socio/cliente con dos operaciones cuenta una sola vez; las operaciones van aparte."""
+    c = app.test_client()
+    login(c, "admin")
+    _cargar(c)
+    with app.app_context():
+        op1, op2 = Operacion.query.filter_by(numero="OP1").one(), Operacion.query.filter_by(numero="OP2").one()
+        op2.socio_id = op1.socio_id
+        db.session.commit()
+        id1 = op1.id
+    c.post("/acuerdo/nuevo", data={"operacion_id": id1, "tipo": "acuerdo", "formalidad": "verbal",
+                                   "monto_total": "500", "cuota_inicial": "500", "numero_cuotas": "0"})
+    wb = load_workbook(BytesIO(c.get("/tablero/exportar").data))
+    n = {f[0]: f[1] for f in wb["Socios y clientes"].iter_rows(min_row=2, values_only=True)}
+    assert n["Socios/clientes activos"] == 3
+    assert n["Socios/clientes con acuerdo vigente"] == 1 and n["Socios/clientes sin acuerdo"] == 2
+    html = c.get("/tablero?seccion=casos").get_data(as_text=True)
+    assert "4 operaciones" in html
+    for url in ("/tablero", "/tablero?seccion=casos", "/tablero?seccion=riesgo", "/seguimiento"):
+        assert " casos " not in c.get(url).get_data(as_text=True).lower()

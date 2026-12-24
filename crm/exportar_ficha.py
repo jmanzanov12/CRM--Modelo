@@ -39,7 +39,7 @@ SECCIONES = [
     ("documentos", "Documentos", False, "Lista de documentos cargados (sin los archivos)"),
     ("reclamos", "Reclamos", False, "Reclamos: lo establecido, novedades y acuerdos del reclamo"),
     ("avisos", "Avisos enviados al socio", False, "Correos, SMS y WhatsApp enviados"),
-    ("asignaciones", "Historial de asignación", False, "Quién tuvo el caso y desde cuándo"),
+    ("asignaciones", "Historial de asignación", False, "Quién tuvo a cargo al socio/cliente y desde cuándo"),
 ]
 CLAVES = [s[0] for s in SECCIONES]
 TITULOS = {s[0]: s[1] for s in SECCIONES}
