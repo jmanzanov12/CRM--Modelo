@@ -385,6 +385,13 @@ def registrar_comandos(app):
             # En la prueba con datos ficticios nada sale a teléfonos o correos reales: todo se simula.
             db.session.add(Configuracion(clave="notif_simulacion", valor="1"))
             db.session.commit()
+        # Datos ficticios: la entidad de prueba solo tiene consumo y microcrédito (pedido de José, 24-12-2026).
+        from .models import Operacion
+        n = Operacion.query.filter(Operacion.producto == "Vivienda", Operacion.numero.like("OP-%")) \
+            .update({Operacion.producto: "Consumo"}, synchronize_session=False)
+        db.session.commit()
+        if n:
+            click.echo(f"Datos ficticios: {n} créditos de vivienda pasan a consumo.")
         click.echo("Versión de prueba lista.")
 
     @app.cli.command("enviar-alertas")

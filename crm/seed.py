@@ -229,7 +229,7 @@ def cargar_demo():
         cedula = f"04{i:02d}{random.randint(100000, 999999)}"
         fila = {
             "cedula": cedula, "nombre": nombre, "numero_operacion": f"OP-{1000 + i}",
-            "producto": random.choice(["Consumo", "Microcrédito", "Vivienda"]),
+            "producto": random.choice(["Consumo", "Microcrédito"]),
             "agencia": random.choice(agencias), "monto_original": random.randint(2000, 20000),
             "saldo_capital": random.randint(500, 15000), "dias_mora": random.randint(5, 400),
             "celular": f"09{random.randint(10000000, 99999999)}", "direccion": "Calle Bolívar y Sucre",
