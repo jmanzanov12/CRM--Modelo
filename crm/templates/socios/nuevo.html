@@ -4,7 +4,7 @@
 {% macro val(campo, actual='') %}{{ f.get(campo) if f.get(campo) is not none else (actual if actual is not none else '') }}{% endmacro %}
 {% block contenido %}
 <h1 class="h4 mb-1">{% if socio %}<a href="{{ url_for('main.ficha', socio_id=socio.id) }}" class="text-decoration-none"><i class="bi bi-arrow-left"></i></a> Completar datos de {{ socio.nombre }}{% else %}<i class="bi bi-person-plus"></i> Registrar socio{% endif %}</h1>
-<p class="text-muted small mb-3">{% if socio %}Complete lo que falte. El acuerdo de pago registrado no cambia.{% else %}Para casos que no están en la base (por ejemplo, un socio que viene a la oficina a llegar a un acuerdo). Solo la <strong>cédula</strong> y los <strong>nombres</strong> son obligatorios; el resto puede completarlo ahora o después. Cuando el socio llegue en una carga masiva, el sistema completará los datos que falten sin tocar lo que usted registró ni el acuerdo de pago.{% endif %}</p>
+<p class="text-muted small mb-3">{% if socio %}Complete lo que falte. El acuerdo de pago registrado no cambia.{% else %}Para socios/clientes que no están en la base (por ejemplo, un socio que viene a la oficina a llegar a un acuerdo). Solo la <strong>cédula</strong> y los <strong>nombres</strong> son obligatorios; el resto puede completarlo ahora o después. Cuando el socio llegue en una carga masiva, el sistema completará los datos que falten sin tocar lo que usted registró ni el acuerdo de pago.{% endif %}</p>
 <form method="post" class="row g-3">{{ csrf() }}
   <div class="col-lg-6"><div class="card h-100"><div class="card-header fw-semibold"><i class="bi bi-person"></i> Datos del socio</div><div class="card-body row g-2">
     <div class="col-md-5"><label class="form-label">Cédula <span class="text-danger">*</span></label>

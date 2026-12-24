@@ -93,7 +93,7 @@
 
 {% if current_user.rol in ('admin', 'lider') %}
 <div class="card" id="avisos"><div class="card-header"><i class="bi bi-bell"></i> Avisos de recuperación preventiva</div><div class="card-body">
-  <p class="small text-muted mb-2">Cada mes durante el alivio, {{ c.alivio_dias_fin }} día(s) antes de que concluya y {{ c.alivio_dias_pago }} día(s) antes de la primera cuota, el CRM avisa por correo al responsable del caso, a quien tramitó el alivio y a la administración, y al socio por los medios elegidos (solo en el horario legal de contacto; si ese día no se puede, lo intenta los {{ c.alivio_dias_reintento }} días siguientes). Salen solos con la agenda diaria.</p>
+  <p class="small text-muted mb-2">Cada mes durante el alivio, {{ c.alivio_dias_fin }} día(s) antes de que concluya y {{ c.alivio_dias_pago }} día(s) antes de la primera cuota, el CRM avisa por correo al responsable del socio/cliente, a quien tramitó el alivio y a la administración, y al socio por los medios elegidos (solo en el horario legal de contacto; si ese día no se puede, lo intenta los {{ c.alivio_dias_reintento }} días siguientes). Salen solos con la agenda diaria.</p>
   {% if current_user.rol == 'admin' %}
   <form method="post" action="{{ url_for('alivios.configurar') }}" class="row g-2 align-items-end">{{ csrf() }}
     <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alivio_avisar_socio" value="1" id="avSocio" {{ 'checked' if c.alivio_avisar_socio == '1' }}><label class="form-check-label" for="avSocio">Avisar también al socio</label></div></div>

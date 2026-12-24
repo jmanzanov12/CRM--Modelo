@@ -250,7 +250,7 @@ def _informe_word(d):
          " ".join(x for x in (o.numero_juicio, o.estado_procesal) if x), o.asignado_a.nombre if o.asignado_a else ""]
         for o in d["operaciones"]])
 
-    doc.add_heading("4. Responsables del caso en el tiempo", level=2)
+    doc.add_heading("4. Responsables del socio/cliente en el tiempo", level=2)
     if d["asignaciones"]:
         _tabla(doc, [["Fecha", "Operación", "Responsable anterior", "Nuevo responsable", "Motivo"]] + [
             [a.fecha.strftime("%d/%m/%Y %H:%M"), a.operacion.numero if a.operacion else "",

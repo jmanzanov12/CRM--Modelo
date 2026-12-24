@@ -36,7 +36,7 @@
     <div class="form-text">Las cuotas diferidas pasan al final de la tabla.</div></div>
   {% if current_user.rol in ('admin', 'lider') %}{% set lista_gestores = gestores if gestores is defined else usuarios_asignables %}
   <div class="col-md-6"><label class="form-label">Tramitado por</label>
-    <select name="gestor_id" class="form-select"><option value="">{{ 'Responsable del caso' if not e else 'Sin cambio' }}</option>{% for u in lista_gestores %}<option value="{{ u.id }}" {{ 'selected' if e and e.gestor_id == u.id }}>{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}</select></div>
+    <select name="gestor_id" class="form-select"><option value="">{{ 'Responsable del socio/cliente' if not e else 'Sin cambio' }}</option>{% for u in lista_gestores %}<option value="{{ u.id }}" {{ 'selected' if e and e.gestor_id == u.id }}>{{ u.nombre }} ({{ u.rol_nombre }})</option>{% endfor %}</select></div>
   {% endif %}
   <div class="col-12"><label class="form-label">Observación</label><textarea name="observacion" rows="2" class="form-control" placeholder="Cómo lo afectó el fenómeno, condiciones acordadas…">{{ e.observacion if e and e.observacion else '' }}</textarea></div>
 </div>

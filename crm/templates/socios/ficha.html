@@ -538,9 +538,9 @@
     {% if historial_asig %}
     <div class="card mb-3" id="historial-asignacion">
       <div class="card-header"><a class="text-decoration-none" data-bs-toggle="collapse" href="#asig"><i class="bi bi-arrow-left-right"></i> Historial de asignación ({{ historial_asig|length }})</a>
-        <i class="bi bi-info-circle small" title="Cada asignación y reasignación con fecha y hora, quién la hizo, la causal y cuántos días tuvo el caso cada responsable. Este registro no se borra nunca."></i></div>
+        <i class="bi bi-info-circle small" title="Cada asignación y reasignación con fecha y hora, quién la hizo, la causal y cuántos días tuvo a cargo al socio/cliente cada responsable. Este registro no se borra nunca."></i></div>
       <div class="collapse" id="asig"><div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
-        <thead><tr><th>Fecha y hora</th>{% if operaciones|length > 1 %}<th>Operación</th>{% endif %}<th>De → a</th><th>Causal</th><th>Forma</th><th>Hecho por</th><th class="text-end">Días con el caso</th></tr></thead><tbody>
+        <thead><tr><th>Fecha y hora</th>{% if operaciones|length > 1 %}<th>Operación</th>{% endif %}<th>De → a</th><th>Causal</th><th>Forma</th><th>Hecho por</th><th class="text-end">Días a cargo</th></tr></thead><tbody>
         {% for f in linea_asig %}{% set h = f.h %}<tr><td class="small text-nowrap">{{ h.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
           {% if operaciones|length > 1 %}<td class="small">{{ h.operacion.numero }}</td>{% endif %}
           <td class="small">{{ h.anterior.nombre if h.anterior else 'Sin asignar' }} → <strong>{{ h.nuevo.nombre if h.nuevo else 'Sin asignar' }}</strong></td>

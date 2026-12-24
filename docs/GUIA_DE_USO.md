@@ -27,8 +27,8 @@ al final.
 Al entrar ve lo urgente del día:
 
 - **Alertas:** cuotas que vencen hoy o ya vencieron, promesas de pago incumplidas, próximas acciones,
-  casos nuevos que le asignaron y casos sin gestión reciente.
-- **Su cartera:** cuántos casos tiene, cuánto suman y cuántos bajaron su saldo desde la última carga.
+  socios/clientes nuevos que le asignaron y socios/clientes sin gestión reciente.
+- **Su cartera:** cuántas operaciones tiene, cuánto suman y cuántas bajaron su saldo desde la última carga.
 
 Cada mañana también le llega por correo su agenda del día.
 
@@ -106,7 +106,7 @@ usted y a la administración con el tiempo que va sin gestión y cuánto falta p
 Desde los **5 meses** el correo es **diario** hasta que registre otra gestión útil. El menú *Riesgo de
 abandono* muestra todos los juicios con ese conteo y se exporta a Excel; también aparece en Alertas.
 
-Las gestiones no se pueden borrar: así queda la trazabilidad completa del caso.
+Las gestiones no se pueden borrar: así queda la trazabilidad completa del socio/cliente.
 
 ## 6. Acuerdos de pago y actas transaccionales
 
@@ -117,7 +117,7 @@ Las gestiones no se pueden borrar: así queda la trazabilidad completa del caso.
    - cuotas con fechas y valores distintos (por ejemplo un abono extraordinario),
    - o suba la **tabla del simulador** en Excel, revísela y guárdela.
 4. Si quiere el documento en el mismo paso, elija el **modelo** (acta, acuerdo, notificación). El
-   sistema lo llena con los datos del caso; si el modelo necesita datos que no están en la base
+   sistema lo llena con los datos del socio/cliente; si el modelo necesita datos que no están en la base
    (antecedentes, liquidación…), se los pide en una pantalla.
 5. Guarde. El documento queda en la ficha, listo para imprimir y firmar.
 
@@ -149,7 +149,7 @@ Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar p
   *Registrar pago*, *Subir documento* y, si corresponde, *Generar demanda*). Lo demás está en tres menús:
   **Comunicar** (correo, WhatsApp, aviso de pago o mora), **Documentos** (generar documento, informe SEPS,
   exportar e imprimir la ficha) y **Más opciones** (alivio, datos nuevos, reclamo, completar datos).
-- **Generar documento:** cualquier modelo (acta, notificación, carta) con los datos del caso.
+- **Generar documento:** cualquier modelo (acta, notificación, carta) con los datos del socio/cliente.
 - **Correo al socio:** elija un modelo preventivo o de cobranza, revise la vista previa y envíe. El
   envío queda registrado como gestión. Fuera del horario permitido no se envía.
 - **WhatsApp:** elija un modelo, revise el texto y toque *Abrir WhatsApp y registrar*. Se abre
@@ -165,7 +165,7 @@ WhatsApp, SMS o llamadas, o ninguno funciona, el aviso sale siempre por **correo
 ## 8. Socios que no están en la base
 
 Menú **Registrar socio**. Solo la cédula y los nombres son obligatorios. Si no tiene número de
-operación, el sistema pone uno provisional. Cuando el socio llegue en la carga del core, el caso se une
+operación, el sistema pone uno provisional. Cuando el socio llegue en la carga del core, el socio/cliente se une
 solo y **no se cambia lo que usted registró ni el acuerdo**. Para completar datos después, use
 *Completar datos* en la ficha (menú *Más opciones*).
 
@@ -178,7 +178,7 @@ el historial y las cargas del core no lo borran.
 
 Si el socio presentó un reclamo, toque **Registrar reclamo**, adjunte la resolución y califíquelo:
 
-- **Fundado:** el caso pasa a negociación especial (la institución puede decidir que solo la
+- **Fundado:** el socio/cliente pasa a negociación especial (la institución puede decidir que solo la
   administración lo gestione).
 - **Sin fundamento:** la gestión sigue normal.
 
@@ -221,8 +221,8 @@ muestra lo mismo arriba.
 
 ## 11. Seguimiento y alertas
 
-- **Seguimiento:** acuerdos con pagos vencidos, pagos de los próximos 7 días, acuerdos vigentes, casos
-  sin gestión reciente y casos sin acuerdo. Desde cada lista puede exportar a Excel o enviar un correo
+- **Seguimiento:** acuerdos con pagos vencidos, pagos de los próximos 7 días, acuerdos vigentes, socios/clientes
+  sin gestión reciente y socios/clientes sin acuerdo. Desde cada lista puede exportar a Excel o enviar un correo
   a todos los socios de la lista.
 - **Alertas:** todo lo que requiere acción hoy.
 
@@ -236,7 +236,7 @@ aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
 - **Tablero:** recuperación, acuerdos cumplidos e incumplidos, actas, promesas, contactabilidad,
   avances procesales y productividad por usuario. Exportable e imprimible.
 - **Cartera:** filtre por responsable, agencia, saldo que bajó o subió, mora, etapa procesal, y
-  reasigne casos uno a uno o en lote.
+  reasigne socios/clientes uno a uno o en lote.
 - **Metas y comparativo:** abogados, empresas, gestores y oficiales lado a lado (gestiones,
   contactabilidad, promesas, acuerdos, recuperación, avance de la meta, reclamos y gestiones con
   observación de la norma). Los líderes fijan las metas del mes ahí mismo.
@@ -268,6 +268,6 @@ fallidos el usuario se bloquea 15 minutos (el administrador puede desbloquearlo)
 gestión por ese medio hoy, o el socio pidió no ser contactado así. Use otro medio o espere al siguiente
 día hábil.
 
-**No veo un caso.** Solo ve los casos asignados a usted. Si debería tenerlo, avise a su líder.
+**No veo un socio/cliente.** Solo ve los socios/clientes asignados a usted. Si debería tenerlo, avise a su líder.
 
 **Me equivoqué en una gestión.** Registre otra gestión aclarando el error; las gestiones no se borran.

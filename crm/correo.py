@@ -194,7 +194,7 @@ def notificar_acuerdo(acuerdo, autor, modificado=False):
              if not c.pagada]
     accion = "modificó el plan de pagos de" if modificado else "registró"
     html = _plantilla(
-        f"{acuerdo.tipo_nombre} en uno de sus casos",
+        f"{acuerdo.tipo_nombre} de uno de sus socios/clientes",
         f"{escape(autor.nombre)} {accion} un(a) {acuerdo.tipo_nombre.lower()} para "
         f"{_enlace_socio(acuerdo.socio)} (operación {escape(op.numero)}) por {dinero(acuerdo.monto_total)}. "
         "Recibirá un recordatorio antes de cada fecha de pago.",
@@ -217,10 +217,10 @@ def notificar_reasignacion(usuario, operaciones, autor):
         filas.append([_enlace_socio(op.socio), escape(op.numero), op.tipo_nombre, dinero(op.saldo_total),
                       (f"Sí · próximo pago {fecha_txt(prox.fecha_vencimiento)} por {dinero(prox.pendiente)}"
                        if prox else ("Sí" if a else "No"))])
-    html = _plantilla("Se le asignaron casos", f"{escape(autor.nombre)} le asignó {len(operaciones)} caso(s). "
-                      "Desde hoy recibirá las alertas de pago de estos casos.",
-                      [("Casos asignados", ["Socio", "Operación", "Cartera", "Saldo", "Acuerdo vigente"], filas)])
-    reg = enviar(usuario.email, f"Nuevos casos asignados ({len(operaciones)})", html, "reasignacion", usuario=usuario)
+    html = _plantilla("Se le asignaron socios/clientes", f"{escape(autor.nombre)} le asignó {len(operaciones)} operación(es). "
+                      "Desde hoy recibirá las alertas de pago de estos socios/clientes.",
+                      [("Socios/clientes asignados", ["Socio", "Operación", "Cartera", "Saldo", "Acuerdo vigente"], filas)])
+    reg = enviar(usuario.email, f"Nuevos socios/clientes asignados ({len(operaciones)} operación(es))", html, "reasignacion", usuario=usuario)
     db.session.commit()
     return reg
 
@@ -293,7 +293,7 @@ def enviar_agenda_diaria(fecha=None, forzar=False):
             continue
         n_hoy, n_venc = len(datos["hoy"]), len(datos["vencidas"])
         html = _plantilla(f"Su agenda de cobranza del {fecha_txt(fecha)}",
-                          f"Hola {escape(u.nombre)}: estos son los casos que requieren su seguimiento hoy.",
+                          f"Hola {escape(u.nombre)}: estos son los socios/clientes que requieren su seguimiento hoy.",
                           _secciones(datos))
         asunto = f"Agenda de cobranza {fecha_txt(fecha)}: {n_hoy} pago(s) hoy, {n_venc} vencido(s)"
         reg = enviar(u.email, asunto, html, "agenda_diaria", clave=clave, usuario=u)

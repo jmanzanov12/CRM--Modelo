@@ -10,9 +10,9 @@ Para el administrador de la institución. Explica cómo trabaja el CRM por dentr
 3. **Usuarios:** cree abogados, empresas de cobranza, gestores, líderes y jefes de agencia, uno a
    uno o *Crear varios desde Excel*. Para cada uno indique:
    - **Rol** (qué puede hacer).
-   - **Agencia** (los oficiales solo reciben casos de su agencia).
+   - **Agencia** (los oficiales solo reciben socios/clientes de su agencia).
    - **Recibe cartera:** judicial, extrajudicial, ambas o ninguna.
-   - **Peso** (0 a 10): cuántos casos recibe en proporción a los demás.
+   - **Peso** (0 a 10): cuántos socios/clientes recibe en proporción a los demás.
    - **Correo**, para que le llegue su agenda diaria.
 4. **Cumplimiento normativo:** confirme el horario y los días permitidos, el máximo de gestiones
    diarias por medio y los feriados (botón para agregar los nacionales del año). Elija si el sistema
@@ -43,38 +43,38 @@ Identificación, Crédito, Saldo, Oficina, Días de mora, Tipo de proceso…) o 
   compara con la anterior y clasifica cada operación en *nueva*, *continúa*, *reingresa*, *cambia de
   tipo* o *sale* (se retira).
 - **Carga por usuario:** asigna todo el archivo a una persona y solo retira lo de esa persona.
-- **Dejar sin asignar y decidir yo:** los casos nuevos quedan sin responsable y el sistema abre
+- **Dejar sin asignar y decidir yo:** los socios/clientes nuevos quedan sin responsable y el sistema abre
   *Asignar cartera* para que usted elija cómo repartirlos.
 
-**Asignar cartera** (menú *Carga de cartera*), para todo caso sin responsable:
+**Asignar cartera** (menú *Carga de cartera*), para todo socio/cliente sin responsable:
 - **Filtros** (uno o varios): agencia, ciudad (columna *Ciudad* del Excel), producto, días de mora y
   saldo. Solo se reparte lo filtrado.
 - **Al azar y equilibrado** entre los usuarios que marque (todos, los que reciben ese tipo de cartera o
-  los que elija). Equilibra por número de socios, número de casos o monto; uno es obligatorio y puede
+  los que elija). Equilibra por número de socios/clientes, número de operaciones o monto; uno es obligatorio y puede
   combinar varios. Puede respetar la agencia de cada usuario y tomar en cuenta la cartera que ya tiene.
 - **Todo a un solo usuario**, o a un **usuario nuevo** que se crea en ese momento (solo administración).
 - **Socio por socio**, eligiendo el usuario en cada fila.
-- Siempre sale una **vista previa** por usuario (socios, casos, monto y promedio). Nada cambia hasta
-  que confirme. Cada usuario recibe un correo con sus casos.
+- Siempre sale una **vista previa** por usuario (socios/clientes, operaciones, monto y promedio). Nada cambia hasta
+  que confirme. Cada usuario recibe un correo con sus socios/clientes.
 
 **Doble asignación:** si un archivo asigna un socio a una persona distinta de la que ya lo tiene, la
 carga se detiene y pregunta por cada socio: *pasar al nuevo responsable*, *mantener a los dos*
 (el segundo queda como corresponsable y ambos lo ven) o *excluir de esta carga* (si fue un error).
 Debe marcar que revisó y autoriza; cada decisión queda en la bitácora. Por la API, sin autorización,
-esos casos se excluyen. El corresponsable se puede quitar desde la ficha.
+esos socios/clientes se excluyen. El corresponsable se puede quitar desde la ficha.
 
 **Reglas de asignación:**
 - Un socio tiene un solo responsable por tipo de cartera (salvo doble asignación autorizada); sus
   operaciones nuevas van a la misma persona.
-- Un caso que ya tenía responsable lo conserva.
-- Los oficiales solo reciben casos de su agencia; abogados y empresas reciben de todas.
+- Un socio/cliente que ya tenía responsable lo conserva.
+- Los oficiales solo reciben socios/clientes de su agencia; abogados y empresas reciben de todas.
 - El reparto es equilibrado según el peso de cada usuario.
 - Si una operación pasa de extrajudicial a judicial, se reasigna a un abogado.
 
 **Recuperación:** el sistema guarda el saldo de cada carga. Lo que baja de una carga a otra, más el
 saldo de las operaciones que salieron, es recuperación. Los pagos registrados a mano se cuentan aparte.
 
-**Datos protegidos:** teléfonos, direcciones y correos actualizados a mano, los casos registrados
+**Datos protegidos:** teléfonos, direcciones y correos actualizados a mano, los socios/clientes registrados
 a mano y los acuerdos nunca se sobrescriben con las cargas del core.
 
 **Avisos al socio (cartera preventiva y temprana)** (menú *Avisos al socio*):
@@ -115,10 +115,10 @@ Nada se borra: un dato que ya no sirve se da de baja con su causa y queda en el 
 ## 4. Alertas por correo
 
 En **Alertas por correo** configure y pruebe el envío. Cada mañana (07:00 por defecto):
-- El **responsable actual** de cada caso recibe su agenda: cuotas de hoy, vencidas y próximas, promesas y
+- El **responsable actual** de cada socio/cliente recibe su agenda: cuotas de hoy, vencidas y próximas, promesas y
   acciones pendientes.
 - El administrador recibe el resumen de toda la cartera.
-- Además se avisa al reasignar casos y al crear o modificar un acuerdo en un caso ajeno.
+- Además se avisa al reasignar socios/clientes y al crear o modificar un acuerdo en un socio/cliente ajeno.
 
 ## 5. Etapas procesales
 
@@ -140,7 +140,7 @@ También puede subir su propio Word con esos campos.
 ## 7. Reclamos ante la SEPS
 
 En **Reclamos SEPS** ve todos los reclamos, su estado y su calificación, y los exporta. Un reclamo
-*fundado* puede marcarse como “solo administración”: los demás usuarios ven el caso pero no registran
+*fundado* puede marcarse como “solo administración”: los demás usuarios ven el socio/cliente pero no registran
 gestiones, acuerdos ni correos.
 
 ## 8. Integración con el core
@@ -216,7 +216,7 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
 - **Bitácora:** cargas, reasignaciones, cambios de usuarios, acuerdos y configuración, con fecha y
   usuario.
 - **Tablero:** indicadores de recuperación y de gestión, exportables a Excel e imprimibles.
-- **Usuarios inactivos:** al desactivar un usuario, sus casos se reparten entre los demás.
+- **Usuarios inactivos:** al desactivar un usuario, sus socios/clientes se reparten entre los demás.
 
 ## 13. Buenas prácticas
 

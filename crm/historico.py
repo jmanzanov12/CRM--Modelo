@@ -153,12 +153,15 @@ def cortes_hasta(fecha, tipo=""):
     return list(ultimos.values())
 
 
-def foto(fecha, en_scope, tipo=""):
-    """Cartera como estaba en `fecha`: por estado (con el juicio en paralelo), calificación y tramo de mora."""
+def foto(fecha, en_scope, tipo="", con_socios=False):
+    """Cartera como estaba en `fecha`: por estado (con el juicio en paralelo), calificación y tramo de mora.
+
+    con_socios=True agrega cuántos socios/clientes distintos hay en cada estado y calificación."""
     cortes = cortes_hasta(fecha, tipo)
     est = {e: {"casos": 0, "saldo": CERO, "con_juicio": 0, "saldo_juicio": CERO} for e in riesgo.ESTADOS_CARTERA}
     calif = defaultdict(lambda: {"casos": 0, "saldo": CERO})
     en_mora = [0, CERO]
+    socios_est, socios_calif = defaultdict(set), defaultdict(set)
     if cortes:
         q = db.session.query(CargaDetalle.estado_cartera, CargaDetalle.dias_mora, CargaDetalle.calificacion,
                              Operacion.numero_juicio.isnot(None), func.count(CargaDetalle.id),
@@ -183,11 +186,19 @@ def foto(fecha, en_scope, tipo=""):
             if (dias or 0) > 0:
                 en_mora[0] += n
                 en_mora[1] += saldo
+        if con_socios:
+            for guardado, dias, cal, socio_id in db.session.query(
+                    CargaDetalle.estado_cartera, CargaDetalle.dias_mora, CargaDetalle.calificacion, Operacion.socio_id) \
+                    .join(Operacion, CargaDetalle.operacion_id == Operacion.id) \
+                    .filter(CargaDetalle.carga_id.in_([c.id for c in cortes]), CargaDetalle.operacion_id.in_(en_scope),
+                            CargaDetalle.resultado.in_(RESULTADOS_ACTIVOS)).distinct():
+                socios_est[riesgo.estado_cartera(dias, guardado)].add(socio_id)
+                socios_calif[riesgo.normalizar_calificacion(cal) or riesgo.calcular(dias)].add(socio_id)
     total = sum((x["saldo"] for x in est.values()), CERO)
     casos = sum(x["casos"] for x in est.values())
     pct = lambda a, b: round(float(a) * 100 / float(b), 1) if b else 0.0  # noqa: E731
     estados = [{"estado": e, "nombre": riesgo.NOMBRES_ESTADO[e], "detalle": riesgo.DETALLE_ESTADO[e],
-                "color": riesgo.COLOR_ESTADO[e], **est[e], "pct": pct(est[e]["saldo"], total),
+                "color": riesgo.COLOR_ESTADO[e], **est[e], "socios": len(socios_est[e]), "pct": pct(est[e]["saldo"], total),
                 "sin_juicio": est[e]["casos"] - est[e]["con_juicio"], "con_acuerdo": 0, "vencido": CERO}
                for e in riesgo.ESTADOS_CARTERA]
     fecha_corte = max((c.fecha.date() for c in cortes), default=None)
@@ -195,7 +206,7 @@ def foto(fecha, en_scope, tipo=""):
             "casos": casos, "en_mora": en_mora[0], "saldo_en_mora": en_mora[1],
             "pct_mora": pct(en_mora[1], total),
             "con_juicio": sum(x["con_juicio"] for x in est.values()),
-            "calificaciones": [{"calificacion": c, "casos": calif[c]["casos"], "saldo": calif[c]["saldo"],
+            "calificaciones": [{"calificacion": c, "casos": calif[c]["casos"], "saldo": calif[c]["saldo"], "socios": len(socios_calif[c]),
                                 "pct": pct(calif[c]["saldo"], total)} for c in riesgo.CALIFICACIONES if c in calif]}
 
 

@@ -11,7 +11,7 @@
     <a class="btn btn-primary btn-lg" href="{{ url_for('lideres.siguiente', responsable=responsable) }}"><i class="bi bi-play-fill"></i> Empezar / siguiente socio</a>
   </div>
 </div>
-<div class="alert alert-light border small"><i class="bi bi-info-circle"></i> El puntaje suma: cuota de acuerdo vencida (40), plazo o audiencia próxima (35), promesa incumplida (30), acción pendiente (20), caso nuevo o cuota por vencer (15), días sin gestión (hasta 30), días de mora (hasta 30) y saldo (hasta 20). Pase el cursor por el puntaje para ver el detalle.</div>
+<div class="alert alert-light border small"><i class="bi bi-info-circle"></i> El puntaje suma: cuota de acuerdo vencida (40), plazo o audiencia próxima (35), promesa incumplida (30), acción pendiente (20), socio/cliente nuevo o cuota por vencer (15), días sin gestión (hasta 30), días de mora (hasta 30) y saldo (hasta 20). Pase el cursor por el puntaje para ver el detalle.</div>
 <div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
   <thead><tr><th>#</th><th>Socio</th><th>Operación</th><th class="text-end">Saldo</th><th class="text-end">Mora</th><th>Por qué ahora</th><th class="text-end">Puntaje</th><th></th></tr></thead>
   <tbody>{% for f in filas %}<tr class="{{ 'text-muted' if f.gestionado_hoy }}">
