@@ -21,7 +21,7 @@
         <div class="col-5"><input type="date" id="selFecha" class="form-control form-control-sm" value="{{ dia.isoformat() }}" max="{{ hoy().isoformat() }}"></div>
       </div>
       <div id="resumen" class="small text-muted">Elija una persona para ver su recorrido, las visitas registradas con GPS y los kilómetros.</div>
-      <a id="btnExportar" class="btn btn-sm btn-outline-success mt-2 d-none" href="#"><i class="bi bi-file-earmark-excel"></i> Exportar recorrido</a>
+      <a id="btnExportar" class="btn btn-sm btn-accion mt-2 d-none" href="#"><i class="bi bi-file-earmark-excel"></i> Exportar recorrido</a>
     </div></div>
     {% if current_user.rol == 'admin' %}
     <div class="card"><div class="card-header"><a href="#" data-bs-toggle="collapse" data-bs-target="#horario" class="text-decoration-none"><i class="bi bi-clock"></i> Horario y conservación</a></div>

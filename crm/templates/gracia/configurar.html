@@ -9,9 +9,9 @@
 </div>
 <form method="post">{{ csrf() }}
 <div class="card mb-3 {{ 'border-success' if c.notif_gracia_activa == '1' else 'border-warning' }}"><div class="card-body">
-  <div class="form-check form-switch fs-5"><input class="form-check-input" type="checkbox" role="switch" name="notif_gracia_activa" value="1" id="activa" {{ 'checked' if c.notif_gracia_activa == '1' }}><label class="form-check-label fw-semibold" for="activa">Enviar los avisos automáticamente</label></div>
+  <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" name="notif_gracia_activa" value="1" id="activa" {{ 'checked' if c.notif_gracia_activa == '1' }}><label class="form-check-label fw-semibold" for="activa">Enviar los avisos automáticamente</label></div>
   <p class="mb-1">Cada mes de gracia el socio recibe cuánto falta para concluir y cómo hacer abonos anticipados. Su responsable (oficial, gestor, empresa o abogado) recibe en su correo institucional la lista de socios avisados y de los que no se pudo contactar.</p>
-  <p class="mb-1">Con la cartera de hoy corresponden <strong>{{ hoy_salen }}</strong> aviso(s).{% if simulando %} <span class="badge text-bg-info fw-normal">Modo simulación: al socio no le llega nada</span>{% endif %}</p>
+  <p class="mb-1">Con la cartera de hoy corresponden <strong>{{ hoy_salen }}</strong> aviso(s).{% if simulando %} <span class="badge text-bg-secondary fw-normal">Modo simulación: al socio no le llega nada</span>{% endif %}</p>
   {% if c.notif_gracia_activa != '1' %}<div class="small text-muted">Antes de activarlos, confirme con la cooperativa cómo se aplican los abonos anticipados (mínimo, a capital o interés) y a dónde se envía el comprobante.</div>{% endif %}
 </div></div>
 <div class="row g-3 mb-3">

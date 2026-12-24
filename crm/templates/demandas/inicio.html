@@ -5,7 +5,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div><h1 class="h4 mb-0"><i class="bi bi-hammer"></i> Demandas</h1>
     <div class="text-muted small">Solo para operaciones <strong>vencidas</strong> o <strong>castigadas</strong>. El sistema sugiere el procedimiento y arma la demanda en Word.</div></div>
-  {% if demandas %}<a class="btn btn-outline-success" href="{{ url_for('demandas.exportar_excel') }}"><i class="bi bi-file-earmark-excel"></i> Exportar demandas generadas</a>{% endif %}
+  {% if demandas %}<a class="btn btn-accion" href="{{ url_for('demandas.exportar_excel') }}"><i class="bi bi-file-earmark-excel"></i> Exportar demandas generadas</a>{% endif %}
 </div>
 <div class="row g-3 mb-3">
   <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta"><i class="bi bi-exclamation-octagon"></i> Vencidos y castigados sin N° de juicio</div><div class="valor">{{ sin_juicio }}</div></div></div></div>
@@ -27,10 +27,10 @@
           <td><span class="badge {{ 'text-bg-danger' if es_demandable(op) else 'text-bg-light border' }}">{{ NOMBRES_ESTADO.get(e, e) }}</span>
             {% if op.numero_juicio %}<div class="small text-muted">Juicio {{ op.numero_juicio }}</div>{% endif %}</td>
           <td class="text-end">{{ op.saldo_total|dinero }}<div class="small text-muted">{{ op.dias_mora or 0 }} días</div></td>
-          <td class="text-end">{% if es_demandable(op) %}<a class="btn btn-sm btn-danger" href="{{ url_for('demandas.generar', op_id=op.id) }}"><i class="bi bi-hammer"></i> Generar demanda</a>
+          <td class="text-end">{% if es_demandable(op) %}<a class="btn btn-sm btn-accion" href="{{ url_for('demandas.generar', op_id=op.id) }}"><i class="bi bi-hammer"></i> Generar demanda</a>
             {% else %}<span class="small text-muted">Aún no está vencida ni castigada</span>{% endif %}</td></tr>{% endfor %}</tbody>
       </table></div>
-      {% else %}<div class="text-muted small">Escriba la cédula del socio. También puede generar la demanda desde la ficha del socio con el botón <span class="badge text-bg-danger"><i class="bi bi-hammer"></i> Generar demanda</span>.</div>{% endif %}
+      {% else %}<div class="text-muted small">Escriba la cédula del socio. También puede generar la demanda desde la ficha del socio con el botón <strong><i class="bi bi-hammer"></i> Generar demanda</strong>.</div>{% endif %}
     </div></div>
   </div>
   <div class="col-lg-5">
@@ -50,7 +50,7 @@
     <div class="col-lg-4 border-end">
       <div class="fw-semibold mb-1"><span class="badge text-bg-primary">1</span> Excel de candidatos</div>
       <p class="small text-muted mb-2">{{ sin_juicio }} vencidos y castigados sin N° de juicio en su cartera. El Excel omite los que ya tienen una demanda generada.</p>
-      <a class="btn btn-outline-success" href="{{ url_for('demandas.candidatos') }}"><i class="bi bi-file-earmark-excel"></i> Descargar candidatos</a>
+      <a class="btn btn-accion" href="{{ url_for('demandas.candidatos') }}"><i class="bi bi-file-earmark-excel"></i> Descargar candidatos</a>
     </div>
     <div class="col-lg-8">
       <div class="fw-semibold mb-1"><span class="badge text-bg-primary">2</span> Subir el lote</div>
@@ -61,7 +61,7 @@
         <div class="col-md-6"><label class="form-label small mb-0">Documento que sustenta las demandas</label>
           <select name="documento" id="loteDoc" class="form-select">
             {% for k, v in DOCUMENTOS.items() %}<option value="{{ k }}">{{ v.nombre }}{{ ' · título ejecutivo' if v.titulo }}</option>{% endfor %}</select></div>
-        <div class="col-md-6" id="loteOtro" hidden><label class="form-label small mb-0">¿Cuál documento?</label>
+        <div class="col-md-6" id="loteOtro" hidden><label class="form-label small mb-0">Especifique el documento</label>
           <input name="documento_otro" maxlength="200" class="form-control" placeholder="Ej.: acta de reconocimiento de deuda"></div>
         <div class="col-md-6"><label class="form-label small mb-0">Modelo de demanda</label>
           <select name="modelo" id="loteModelo" class="form-select">
@@ -97,7 +97,7 @@
 <div class="card mb-3" id="juicios"><div class="card-header fw-semibold"><i class="bi bi-123"></i> Números de juicio por Excel</div><div class="card-body">
   <p class="small text-muted mb-2">Cuando sorteen las causas, suba un Excel con Cédula u Operación y Número de juicio (y si quiere, Unidad judicial). Se asocian todos de una vez; un número ya registrado no se cambia desde aquí.</p>
   <form method="post" action="{{ url_for('demandas.cargar_juicios') }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-2">{{ csrf() }}
-    <a class="btn btn-outline-success" href="{{ url_for('demandas.plantilla_juicios') }}"><i class="bi bi-file-earmark-excel"></i> Descargar demandas por presentar</a>
+    <a class="btn btn-accion" href="{{ url_for('demandas.plantilla_juicios') }}"><i class="bi bi-file-earmark-excel"></i> Descargar demandas por presentar</a>
     <input type="file" name="excel" accept=".xlsx,.csv" class="form-control w-auto" required>
     <button class="btn btn-primary"><i class="bi bi-upload"></i> Cargar números de juicio</button></form>
 </div></div>

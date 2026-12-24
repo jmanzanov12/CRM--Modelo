@@ -12,7 +12,7 @@
       {% for j in activas if j.numero_juicio or j.tipo_cartera == 'judicial' %} · <span class="badge bg-danger-subtle text-danger-emphasis fw-normal"><i class="bi bi-bank"></i> Juicio {{ j.numero_juicio or 'sin número' }}{% if j.tipo_proceso %} · {{ TIPOS_PROCESO.get(j.tipo_proceso, j.tipo_proceso).split(' (')[0] }}{% endif %} · {{ j.estado_procesal or 'sin etapa' }}</span>{% endfor %}
       {% if acuerdo_vigente %} · <span class="badge bg-success-subtle text-success-emphasis fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>{% endif %}</div>
   </div>
-  {% if not request.args.get('embebido') %}<a class="btn btn-outline-secondary" href="{{ url_for('main.ficha', socio_id=socio.id) }}"><i class="bi bi-person-vcard"></i> Ver la ficha completa</a>{% endif %}
+  {% if not request.args.get('embebido') %}<a class="btn btn-accion" href="{{ url_for('main.ficha', socio_id=socio.id) }}"><i class="bi bi-person-vcard"></i> Ver la ficha completa</a>{% endif %}
 </div>
 
 <div class="row g-3">
@@ -26,16 +26,16 @@
 
     <div class="card mb-3"><div class="card-header"><i class="bi bi-lightning"></i> Otras acciones sobre el socio</div>
       <div class="card-body d-flex flex-wrap gap-2">
-        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado or not activas }}><i class="bi bi-file-earmark-check"></i> Acuerdo / acta transaccional</button>
-        <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
-        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
-        <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalPlazo"><i class="bi bi-calendar-event"></i> Escrito, audiencia o plazo</button>
-        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalGasto"><i class="bi bi-receipt"></i> Gasto judicial</button>
-        {% if activas %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Alivio / diferimiento</button>{% endif %}
-        <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
-        {% if op_wa %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAviso" {{ 'disabled' if reservado }}><i class="bi bi-bell"></i> Aviso de pago o mora</button>{% endif %}
-        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Teléfono, correo o dirección nuevos</button>
-        <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalExportarFicha"><i class="bi bi-download"></i> Exportar ficha</button>
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado or not activas }}><i class="bi bi-file-earmark-check"></i> Acuerdo / acta transaccional</button>
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalPlazo"><i class="bi bi-calendar-event"></i> Escrito, audiencia o plazo</button>
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalGasto"><i class="bi bi-receipt"></i> Gasto judicial</button>
+        {% if activas %}<button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Alivio / diferimiento</button>{% endif %}
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
+        {% if op_wa %}<button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalAviso" {{ 'disabled' if reservado }}><i class="bi bi-bell"></i> Aviso de pago o mora</button>{% endif %}
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Teléfono, correo o dirección nuevos</button>
+        <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalExportarFicha"><i class="bi bi-download"></i> Exportar ficha</button>
       </div></div>
   </div>
 

@@ -4,7 +4,7 @@
 {% block contenido %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <h1 class="h4 mb-0">Carga #{{ carga.id }} · {{ TIPOS_CARTERA.get(carga.tipo_cartera) }} <small class="text-muted fs-6">{{ carga.fecha|fecha }} · {{ carga.archivo }}</small></h1>
-  <div><a class="btn btn-success" href="{{ url_for('main.exportar_carga', carga_id=carga.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar resultado</a>
+  <div><a class="btn btn-accion" href="{{ url_for('main.exportar_carga', carga_id=carga.id) }}"><i class="bi bi-file-earmark-excel"></i> Exportar resultado</a>
     <a class="btn btn-light" href="{{ url_for('main.cargas') }}">Volver</a></div>
 </div>
 <div class="row g-2 mb-3">

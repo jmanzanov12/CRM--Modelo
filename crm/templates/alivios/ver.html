@@ -62,7 +62,7 @@
     {% if puede_corregir and not a.anulado %}
     <div class="card mb-3 border-danger-subtle"><div class="card-body">
       <form method="post" action="{{ url_for('alivios.anular', alivio_id=a.id) }}">{{ csrf() }}
-        <label class="form-label small">¿Se registró por error? Anúlelo (no se borra: queda en el historial)</label>
+        <label class="form-label small">Anular un alivio registrado por error (no se borra: queda en el historial)</label>
         <div class="d-flex gap-2"><input name="motivo" class="form-control form-control-sm" placeholder="Motivo de la anulación" required>
         <button class="btn btn-sm btn-outline-danger" data-confirmar="¿Anular este alivio?">Anular</button></div></form></div></div>
     {% endif %}

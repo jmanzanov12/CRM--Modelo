@@ -148,7 +148,7 @@ body.embebido .contenido { margin-left: 0; padding-bottom: 0; }
 @media (max-width: 576px) {
   .acciones-ficha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .acciones-ficha .corte { display: none; }
-  .btn-accion { width: 100%; min-height: 42px; padding: .3rem .55rem; font-size: .8rem; text-align: left; }
+  .acciones-ficha .btn-accion { width: 100%; min-height: 42px; padding: .3rem .55rem; font-size: .8rem; text-align: left; }
   .acciones-ficha .dropdown-item { padding: .65rem .75rem; }
 }
 
@@ -166,3 +166,29 @@ body.embebido .contenido { margin-left: 0; padding-bottom: 0; }
 @media (min-width: 1440px) { /* en pantallas más angostas el texto puede bajar a otra línea */
   #form-gestion > .card-header, #btnUbicacion, #formGestion [data-tomar] { white-space: nowrap; }
 }
+
+/* ---------- Mismo tono ejecutivo en todas las pantallas (diciembre de 2026) ----------
+   Azul institucional en pestañas, enlaces y avisos informativos; amarillo legible en textos;
+   títulos y cifras del mismo tamaño. No toca las etiquetas de estado del socio. */
+main h1.h4 { font-size: 1.35rem; font-weight: 600; }
+.kpi .valor, .kpi .cifra, main .card .fs-3 { font-size: 1.5rem !important; }
+.kpi .valor.fs-4, .kpi .valor.fs-5 { font-size: 1.25rem !important; }
+.btn-accion.btn-sm, .btn-group-sm > .btn-accion { min-height: 0; padding: .25rem .6rem; font-size: .8125rem; }
+.btn-accion .badge { font-weight: 600; }
+.btn-link { --bs-btn-color: var(--crm-texto-marca); --bs-btn-hover-color: var(--crm-texto-marca); --bs-btn-active-color: var(--crm-texto-marca); }
+.nav-pills { --bs-nav-pills-link-active-bg: var(--crm-acento); --bs-nav-pills-link-active-color: var(--crm-texto-acento); }
+.contenido .nav-pills, .contenido .nav-tabs { font-size: .9rem; }
+.contenido .nav-pills .nav-link:not(.active), .contenido .nav-tabs .nav-link:not(.active) { color: var(--crm-texto-marca); }
+.list-group { --bs-list-group-active-bg: var(--crm-acento); --bs-list-group-active-border-color: var(--crm-acento); --bs-list-group-active-color: var(--crm-texto-acento); }
+.contenido a.list-group-item.active:not(.btn):not(.nav-link):not(.badge) { color: var(--crm-texto-acento); }
+.form-control:focus, .form-select:focus, .form-check-input:focus { border-color: #8aa6c4; box-shadow: 0 0 0 .2rem rgba(47,93,138,.18); }
+.btn-check:checked + .btn-outline-primary { border-color: var(--crm-acento); }
+.alert-info:not(.border-info) { --bs-alert-bg: #edf2f8; --bs-alert-border-color: #cfdbe8; --bs-alert-color: #24415f; --bs-alert-link-color: #24415f; }
+.alert-secondary { --bs-alert-bg: #f0f2f5; --bs-alert-border-color: #dde2e8; --bs-alert-color: #3d4853; }
+.text-warning { color: #946200 !important; }
+code { color: #2f5d8a; }
+.guia h2 { font-size: 1.35rem; font-weight: 600; } .guia h3 { font-size: 1.1rem; font-weight: 600; } .guia h4 { font-size: 1rem; font-weight: 600; }
+.lateral .nav-link { display: flex; align-items: baseline; font-size: .9rem; }
+.lateral .nav-link i { flex: 0 0 1.75rem; width: auto; }
+.btn-outline-primary { --bs-btn-disabled-color: var(--crm-acento); --bs-btn-disabled-border-color: var(--crm-acento); }
+.btn-outline-warning { --bs-btn-color: #7a5200; --bs-btn-border-color: #c99a1a; }

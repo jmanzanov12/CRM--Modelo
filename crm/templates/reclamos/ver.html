@@ -6,7 +6,7 @@
   <h1 class="h4 mb-0"><a href="{{ url_for('main.ficha', socio_id=socio.id) }}" class="text-decoration-none" title="Volver a la ficha"><i class="bi bi-arrow-left"></i></a>
     <i class="bi bi-shield-exclamation"></i> {{ r.tipo_nombre }} de {{ socio.nombre }} <small class="text-muted">{{ socio.cedula }}</small></h1>
   <div class="d-flex gap-2 no-imprimir">
-    {% if puede %}<button class="btn btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#editarReclamo"><i class="bi bi-pencil"></i> Cambiar aviso y lo establecido</button>{% endif %}
+    {% if puede %}<button class="btn btn-accion" data-bs-toggle="collapse" data-bs-target="#editarReclamo"><i class="bi bi-pencil"></i> Cambiar aviso y lo establecido</button>{% endif %}
     <button class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i></button>
   </div>
 </div>
@@ -20,7 +20,7 @@
 <form method="post" action="{{ url_for('reclamos.editar', reclamo_id=r.id) }}" class="card mb-3 collapse no-imprimir" id="editarReclamo">{{ csrf() }}
   <div class="card-header fw-semibold">Cambiar el aviso y lo establecido <span class="small text-muted fw-normal">(cada cambio queda en las novedades)</span></div>
   <div class="card-body">{% set usuarios_reclamo = usuarios %}{% include "reclamos/_campos.html" %}
-    <div class="mt-3"><button class="btn btn-dark">Guardar cambios</button></div></div>
+    <div class="mt-3"><button class="btn btn-primary">Guardar cambios</button></div></div>
 </form>
 {% endif %}
 
@@ -46,7 +46,7 @@
   {# ---------- Acuerdo del reclamo ---------- #}
   <div class="card mb-3" id="acuerdo">
     <div class="card-header d-flex justify-content-between align-items-center"><span><i class="bi bi-file-earmark-check"></i> Acuerdo u orden del reclamo <span class="small text-muted">(aparte de los saldos del CRM)</span></span>
-      {% if puede %}<button class="btn btn-sm btn-success no-imprimir" data-bs-toggle="collapse" data-bs-target="#nuevoAcuerdo"><i class="bi bi-plus"></i> Registrar acuerdo</button>{% endif %}</div>
+      {% if puede %}<button class="btn btn-sm btn-accion no-imprimir" data-bs-toggle="collapse" data-bs-target="#nuevoAcuerdo"><i class="bi bi-plus"></i> Registrar acuerdo</button>{% endif %}</div>
     <div class="card-body">
     {% if puede %}
     <form method="post" action="{{ url_for('reclamos.acuerdo', reclamo_id=r.id) }}" enctype="multipart/form-data" class="collapse border rounded p-3 mb-3 bg-light no-imprimir" id="nuevoAcuerdo">{{ csrf() }}
@@ -66,7 +66,7 @@
           <div class="d-none" data-modo="manual"><textarea name="cuotas_texto" class="form-control" rows="3" placeholder="15/01/2027;250&#10;15/02/2027;250"></textarea></div></div>
         <div class="col-12"><label class="form-label">Acuerdo firmado, acta transaccional u otro respaldo</label><input type="file" name="archivo" multiple class="form-control"></div>
       </div>
-      <button class="btn btn-success mt-3">Guardar acuerdo del reclamo</button>
+      <button class="btn btn-primary mt-3">Guardar acuerdo del reclamo</button>
     </form>
     {% endif %}
     {% for a in acuerdos %}
@@ -89,7 +89,7 @@
           {% for c in a.cuotas %}<tr class="{{ 'table-danger' if not c.pagada and c.fecha < hoy_ else '' }}"><td>{{ c.numero }}</td><td>{{ c.fecha|fecha }}</td><td class="text-end">{{ c.monto|dinero }}</td><td class="text-end">{{ (c.monto_pagado or 0)|dinero }}</td>
             <td class="small">{% if c.pagada %}Pagada {{ c.fecha_pago|fecha }}{% elif c.fecha < hoy_ %}<strong class="text-danger">Vencida</strong>{% else %}Pendiente{% endif %}</td>
             {% if puede %}<td class="no-imprimir">{% if not c.pagada and a.estado in ('vigente', 'incumplido') %}<form method="post" action="{{ url_for('reclamos.pago_cuota', acuerdo_id=a.id) }}" class="d-flex gap-1">{{ csrf() }}<input type="hidden" name="cuota_id" value="{{ c.id }}">
-              <input name="valor" class="form-control form-control-sm" style="width:90px" placeholder="{{ '%.2f'|format(c.pendiente) }}"><input type="date" name="fecha" class="form-control form-control-sm" style="width:135px" value="{{ hoy_.isoformat() }}"><button class="btn btn-sm btn-outline-success" title="Registrar pago"><i class="bi bi-cash"></i></button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
+              <input name="valor" class="form-control form-control-sm" style="width:90px" placeholder="{{ '%.2f'|format(c.pendiente) }}"><input type="date" name="fecha" class="form-control form-control-sm" style="width:135px" value="{{ hoy_.isoformat() }}"><button class="btn btn-sm btn-accion" title="Registrar pago"><i class="bi bi-cash"></i></button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
         </tbody></table></div>{% endif %}
       </div>
     {% else %}<p class="text-muted mb-0">Aún no hay acuerdo ni orden registrada en este reclamo.</p>{% endfor %}
@@ -127,7 +127,7 @@
         <div class="{{ 'text-decoration-line-through text-muted' if x.hecho }}">{{ x.texto }}</div>
         <div class="small text-muted">Para {{ x.para.nombre if x.para else '—' }}{% if x.hecho and x.hecho_por %} · hecho por {{ x.hecho_por.nombre }} el {{ x.hecho_en|fecha }}{% if x.nota %}: {{ x.nota }}{% endif %}{% endif %}</div>
         {% if not x.hecho and (puede or x.para_id == current_user.id) %}<form method="post" action="{{ url_for('reclamos.recordatorio_hecho', rec_id=x.id) }}" class="d-flex gap-1 mt-1 no-imprimir">{{ csrf() }}
-          <input name="nota" class="form-control form-control-sm" placeholder="Qué se hizo (opcional)"><button class="btn btn-sm btn-outline-success text-nowrap">Hecho</button></form>{% endif %}
+          <input name="nota" class="form-control form-control-sm" placeholder="Qué se hizo (opcional)"><button class="btn btn-sm btn-accion text-nowrap">Hecho</button></form>{% endif %}
       </li>{% else %}<li class="list-group-item text-muted small">Sin recordatorios.</li>{% endfor %}</ul>
     {% if puede %}<form method="post" action="{{ url_for('reclamos.recordatorio', reclamo_id=r.id) }}" class="card-footer no-imprimir">{{ csrf() }}
       <div class="small fw-semibold mb-1">Nuevo recordatorio</div>

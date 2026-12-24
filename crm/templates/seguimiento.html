@@ -8,7 +8,7 @@
     <small class="text-muted fs-6">{{ 'toda la cartera' if current_user.ve_todo else ('agencia ' ~ current_user.agencia if current_user.rol == 'jefe_agencia' else 'mis socios/clientes') }}</small></h1>
   <div class="d-flex gap-2">
     <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalNotificar"><i class="bi bi-envelope"></i> Enviar correo a esta lista</button>
-    <a class="btn btn-success" href="{{ url_for('seguimiento.exportar_lista', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar esta lista</a>
+    <a class="btn btn-accion" href="{{ url_for('seguimiento.exportar_lista', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar esta lista</a>
   </div>
 </div>
 <ul class="nav nav-pills mb-3 flex-wrap gap-1">

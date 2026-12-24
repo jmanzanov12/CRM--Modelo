@@ -179,7 +179,7 @@
     <div class="small mt-2">Cobranza preventiva: el socio puede hacer abonos anticipados a su cuenta de ahorros y enviar el comprobante para que se apliquen al crédito.
       {% if i.revisar %}<span class="badge text-bg-warning fw-normal">Revisar: según la concesión y los meses de gracia, la primera cuota sería el {{ i.teorica|fecha }}</span>{% endif %}</div>
     {% if current_user.rol == 'admin' and i.tipo in ('probable', 'novacion', 'renovada') and i.op.origen_operacion != 'novacion' %}
-    <form method="post" action="{{ url_for('gracia.confirmar', op_id=i.op.id) }}" class="d-flex flex-wrap gap-2 align-items-center mt-2 no-imprimir">{{ csrf() }}<span class="small">¿Es una novación?</span>
+    <form method="post" action="{{ url_for('gracia.confirmar', op_id=i.op.id) }}" class="d-flex flex-wrap gap-2 align-items-center mt-2 no-imprimir">{{ csrf() }}<span class="small">Confirmar si es una novación:</span>
       <button name="novacion" value="1" class="btn btn-sm {{ 'btn-primary' if i.op.novacion else 'btn-outline-primary' }}">Sí</button><button name="novacion" value="0" class="btn btn-sm {{ 'btn-secondary' if i.op.novacion is false else 'btn-outline-secondary' }}">No</button></form>{% endif %}
   </div>
 {% endfor %}
@@ -217,7 +217,7 @@
               {% if op.estado == 'activa' %}<button type="button" class="btn btn-link btn-sm p-0 no-imprimir btn-juicio" data-bs-toggle="modal" data-bs-target="#modalJuicio"
                 data-op="{{ op.id }}" data-numero="{{ op.numero }}" data-juicio="{{ op.numero_juicio or '' }}" data-proceso="{{ op.tipo_proceso or '' }}" data-juzgado="{{ op.juzgado or '' }}">
                 <i class="bi bi-{{ 'lock' if op.numero_juicio or op.tipo_proceso else 'pencil' }}"></i> {{ 'Datos del juicio' if op.numero_juicio or op.tipo_proceso else 'Registrar N° de juicio' }}</button>{% endif %}
-              {% if op in demandables %}<div><a class="btn btn-link btn-sm p-0 no-imprimir text-danger" href="{{ url_for('demandas.generar', op_id=op.id) }}"><i class="bi bi-hammer"></i> Generar demanda</a></div>{% endif %}</td>
+              {% if op in demandables %}<div><a class="btn btn-link btn-sm p-0 no-imprimir" href="{{ url_for('demandas.generar', op_id=op.id) }}"><i class="bi bi-hammer"></i> Generar demanda</a></div>{% endif %}</td>
             <td class="small">{{ op.asignado_a.nombre if op.asignado_a else 'Sin asignar' }}
               {% if op.asignado_a %}<div class="text-muted">{{ op.asignado_a.rol_nombre }} · desde {{ op.fecha_asignacion|fecha }}</div>{% endif %}
               {% if op.corresponsable %}<div class="mt-1"><span class="badge text-bg-warning" title="Doble asignación autorizada por la administración"><i class="bi bi-people"></i> Corresponsable: {{ op.corresponsable.nombre }}</span>
@@ -334,7 +334,7 @@
           {% if k.activo %}<tr class="collapse no-imprimir" id="baja{{ loop.index }}"><td colspan="5">
             <form method="post" class="d-flex gap-2 flex-wrap" action="{{ url_for('contactos.baja', socio_id=socio.id) }}">{{ csrf() }}
               <input type="hidden" name="contacto_id" value="{{ k.id or '' }}"><input type="hidden" name="tipo" value="{{ k.tipo }}">
-              <input name="causa" class="form-control form-control-sm" style="max-width:420px" list="causasBaja" required minlength="4" placeholder="¿Por qué ya no sirve? (obligatorio)">
+              <input name="causa" class="form-control form-control-sm" style="max-width:420px" list="causasBaja" required minlength="4" placeholder="Motivo de la baja (obligatorio)">
               <button class="btn btn-sm btn-danger">Dar de baja</button></form></td></tr>{% endif %}
         {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Sin datos de contacto. Use «Agregar».</td></tr>{% endfor %}</tbody></table></div>
       <datalist id="causasBaja">{% for x in contactos_mod.CAUSAS_BAJA %}<option value="{{ x }}">{% endfor %}</datalist>
@@ -430,7 +430,7 @@
     {% if hay_juicio or plazos %}
     <div class="card mb-3" id="plazos">
       <div class="card-header d-flex justify-content-between"><span><i class="bi bi-calendar-event"></i> Escritos, audiencias y plazos ({{ plazos|rejectattr('cumplido')|list|length }} pendientes)</span>
-        <button class="btn btn-sm btn-outline-danger no-imprimir" data-bs-toggle="modal" data-bs-target="#modalPlazo">Agregar</button></div>
+        <button class="btn btn-sm btn-accion no-imprimir" data-bs-toggle="modal" data-bs-target="#modalPlazo">Agregar</button></div>
       <ul class="list-group list-group-flush">
         {% for p in plazos %}<li class="list-group-item d-flex justify-content-between align-items-center gap-2 {{ 'text-muted' if p.cumplido }}">
           <div><span class="badge text-bg-light border">{{ TIPOS_PLAZO[p.tipo] }}</span> {{ badge_plazo(p, ESTADOS_PLAZO) }}

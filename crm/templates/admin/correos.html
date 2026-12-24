@@ -18,7 +18,7 @@
     <ul class="list-group list-group-flush small">{% for u in sin_correo %}<li class="list-group-item d-flex justify-content-between"><span>{{ u.nombre }} · {{ u.rol_nombre }}</span><a href="{{ url_for('admin.usuario', user_id=u.id) }}">Agregar correo</a></li>{% else %}<li class="list-group-item text-muted">Todos los usuarios con cartera tienen correo.</li>{% endfor %}</ul>
   </div></div>
 </div>
-<div class="card"><div class="card-header d-flex justify-content-between align-items-center">Últimos envíos <a class="btn btn-outline-success btn-sm" href="{{ url_for('admin.correos', exportar=1) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a></div><div class="table-responsive"><table class="table tabla-compacta mb-0">
+<div class="card"><div class="card-header d-flex justify-content-between align-items-center">Últimos envíos <a class="btn btn-accion btn-sm" href="{{ url_for('admin.correos', exportar=1) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a></div><div class="table-responsive"><table class="table tabla-compacta mb-0">
   <thead><tr><th>Fecha</th><th>En nombre de</th><th>Para</th><th>Asunto</th><th>Tipo</th><th>Estado</th></tr></thead>
   <tbody>{% for e in pagina.items %}
     <tr><td class="small text-nowrap">{{ e.fecha|fecha }}</td><td class="small">{{ e.remitente or 'CRM' }}</td><td class="small">{{ e.destinatario or (e.usuario.nombre if e.usuario else '') }}</td><td class="small">{{ e.asunto }}</td><td class="small">{{ e.tipo|replace('_', ' ') }}</td>
