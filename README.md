@@ -1,4 +1,8 @@
-# CRM de Cobranza
+# ManzCore 360
+
+CRM de cobranza de la firma del Ab. José Alberto Manzano Villena. Cada cliente (empresa, banco o
+cooperativa) pone su logo y sus colores en *Datos de la institución*; el nombre ManzCore 360 y la firma
+se mantienen.
 
 Aplicación web para gestionar la cobranza judicial y extrajudicial: carga de cartera desde Excel,
 asignación automática, registro de gestiones y estados procesales, alertas, acuerdos de pago,
@@ -10,6 +14,10 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 |---|---|
 | **Carga de cartera** judicial o extrajudicial desde Excel (o desde el core por API), **masiva o por usuario**. Detecta nuevos, continúan, reingresos, cambios de tipo y retirados respecto de la carga anterior, y guarda el saldo anterior para ver quién pagó. | Menú *Cargar Excel* |
 | **¿Pagó o no pagó?** Cada operación muestra cuánto bajó o subió su saldo desde la carga anterior; la cartera se filtra por "bajó el saldo", "subió", "aumentó la mora" o "asignadas en la última carga". | *Cartera* y ficha del socio |
+| **Ficha del socio con el resumen de la deuda arriba**: saldo total de la obligación, saldo vencido, cuotas atrasadas, días de mora, calificación de riesgo, juicio (número, tipo y etapa), acuerdo (formal o verbal, próxima cuota) y último pago. | Ficha del socio |
+| **Calificación de riesgo A1 a E**: la que envía el core (columna *Calificación*) o, si no viene, calculada con los días de mora y el segmento del crédito según la tabla de la SEPS. Cada pago guarda en qué calificación pagó el socio. | Ficha, *Tablero → Calificación de riesgo* |
+| **Leer documentos dentro del CRM**: Word (.docx, .odt; .doc con LibreOffice), PDF, fotos, escaneos, Excel y correos se ven sin descargarlos, con su texto al lado. Las fotos y los PDF escaneados se leen con reconocimiento de texto (Tesseract, en español). Los documentos se buscan por lo que dicen. | Ficha → Documentos, *Documentos cargados* |
+| **Reportes de casos**: cuántos casos con y sin acuerdo, con número de juicio, acuerdos formales y verbales, actas, promesas, reclamos, y casos y saldos por calificación, tramo de mora, agencia, producto, responsable, tipo de proceso y etapa. Todo se exporta a Excel. | *Tablero → Casos* |
 | **Tablero de indicadores** de recuperación y de gestión (tasa de recuperación, acuerdos cumplidos e incumplidos, actas, promesas, cobertura, contactabilidad, etapas procesales, información nueva del socio, productividad), exportable a Excel e imprimible a PDF. | Menú *Tablero* |
 | **Histórico exportable**: todo el histórico (socios, operaciones, gestiones, acuerdos, cuotas, pagos, documentos, asignaciones y saldos por carga) de toda la cartera o de un solo socio. | *Tablero → Exportar histórico* y botón *Histórico* en la ficha |
 | **Información nueva del socio** (teléfonos, direcciones) registrada en el historial y protegida de las cargas del core. | Botón *Datos nuevos* en la ficha |
@@ -46,7 +54,8 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Doble asignación con autorización**: la carga se detiene si un socio ya tiene otro responsable (pasar, mantener a los dos o excluir). | *Cargar Excel* |
 | **Avisos al socio**: recordatorio de pago (cartera preventiva) y aviso amistoso de mora (cartera temprana) por correo, WhatsApp o SMS, automáticos o desde la ficha. Proveedor configurable en pantalla (Twilio, Meta o webhook). Alerta de pago próximo. | *Avisos al socio*; botón *Aviso de pago o mora* |
 | **Usuarios ilimitados** por rol, creación en lote desde Excel, jefes de agencia que administran a sus oficiales. | *Usuarios* |
-| **Integración con cualquier core** por Excel estándar o por API REST con llave (cartera, pagos, gestiones desde otros sistemas, acuerdos, reclamos). | *Integración (API)* y `docs/API.md` |
+| **Integración con cualquier core**, del más antiguo al más moderno: archivos Excel, .xls, CSV/TXT, ancho fijo (AS/400, COBOL), FoxPro .dbf, XML y JSON; **perfiles por core**; **carpeta de intercambio** automática; **API REST** con descripción OpenAPI y **eventos en línea** (webhook firmado o consulta). | *Integración* y `docs/INTEGRACION_CORES.md` |
+| **Doble factor** de ingreso con app autenticadora (exigible a administradores y líderes) y cambio obligatorio de la clave temporal. | *Doble factor* (arriba a la derecha) |
 | **Bitácora** de cargas, reasignaciones, usuarios y acuerdos. | *Bitácora* |
 
 ### Roles
@@ -164,10 +173,14 @@ crm/
   importer.py       Lectura del Excel, comparación con la carga anterior y asignación automática
   servicios.py      Reglas de negocio: registrar gestión, crear acuerdo con cuotas, aplicar pagos
   alertas.py        Cálculo de alertas
-  tablero.py        Indicadores del tablero y exportación del histórico
+  tablero.py        Indicadores del tablero (recuperación, gestión, casos, riesgo) y exportación del histórico
+  riesgo.py         Calificación de riesgo A1…E (tabla SEPS por segmento) 
   views.py          Pantallas principales (inicio, búsqueda, ficha, cartera, cargas, gestiones, acuerdos)
   admin.py          Usuarios, catálogos, llaves de API, bitácora
   api.py            API para el core financiero
+  conectores.py     Lectura de archivos de cualquier core y perfiles
+  intercambio.py    Carpeta de intercambio y eventos en línea (webhooks)
+  doble_factor.py   Código del celular al ingresar (TOTP)
   auth.py           Ingreso y permisos por rol
   exportar.py       Generación de archivos Excel
   seed.py           Listas iniciales (tipos de gestión, estados procesales…) y datos de demostración
@@ -180,6 +193,7 @@ docs/GUIA_SISTEMAS.md           Guía para el área de sistemas de cada entidad
 docs/INSTALACION.md             Instalación en los servidores de una entidad
 docs/DOMINIO_PROPIO.md          Dominio propio por entidad en el servidor compartido (uso interno)
 docs/API.md         Guía de integración para el equipo de sistemas
+docs/INTEGRACION_CORES.md  Caminos de integración, formatos y cores del mercado
 docs/COMPARATIVO.md Comparativo con CRM de cobranza del mercado e ideas para siguientes versiones
 ```
 
@@ -218,3 +232,16 @@ Después de cualquier cambio en el código, ejecute las pruebas: `pytest -q`.
   puede agregar el concepto de "empresa" con sus gestores.
 - Las gestiones no se editan ni se borran (trazabilidad). Un acuerdo nuevo anula el vigente de la
   misma operación.
+
+## Versión de prueba en la nube (Render, gratis)
+
+Para probar ManzCore 360 desde un link con **datos ficticios** (nunca cartera real):
+
+1. Cree una cuenta en https://render.com entrando con su cuenta de GitHub y permita el acceso a este repositorio.
+2. En Render: **New > Blueprint**, elija este repositorio y la rama con el archivo `render.yaml`.
+3. Render pide dos claves: `CRM_ADMIN_CLAVE` (clave temporal del usuario `admin`; se cambia al primer ingreso)
+   y `CRM_DEMO_CLAVE` (clave de los usuarios de ejemplo: lider1, abogado1, gestor1, etc.).
+4. Al terminar, Render da un link `https://manzcore360-prueba.onrender.com` (o parecido), con HTTPS.
+
+Límites del plan gratuito: se duerme tras 15 minutos sin uso (el primer ingreso tarda cerca de un minuto),
+la base gratuita vence a los 30 días y los documentos subidos se borran cuando el servicio se reinicia.

@@ -5,22 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="{{ url_for('static', filename='iconos/icono-192.png') }}">
   <link rel="manifest" href="{{ url_for('movil.manifest') }}">
-  <meta name="theme-color" content="#1f4e79">
+  <meta name="theme-color" content="{{ tema.color_menu }}">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="CRM Cobranza">
+  <meta name="apple-mobile-web-app-title" content="{{ marca }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='iconos/apple-touch-icon.png') }}">
-  <title>{% block titulo %}CRM Cobranza{% endblock %} · {{ institucion }}</title>
+  <title>{% block titulo %}{{ institucion }}{% endblock %} · {{ marca }}</title>
   <link href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}" rel="stylesheet">
-  <link href="{{ url_for('static', filename='estilo.css') }}" rel="stylesheet">
+  <link href="{{ estatico('estilo.css') }}" rel="stylesheet">
+  <style>:root { --crm-primario: {{ tema.color_menu }}; --crm-texto-menu: {{ tema.texto_menu }}; --crm-acento: {{ tema.color_acento }}; --crm-texto-acento: {{ tema.texto_acento }}; --crm-texto-marca: {{ tema.color_texto }}; }</style>
 </head>
-<body>
+<body class="{{ 'embebido' if request.args.get('embebido') }}">
 {% if current_user.is_authenticated %}
 {% set ep = request.endpoint or '' %}
 <div class="fondo-menu" onclick="document.body.classList.remove('menu-abierto')"></div>
 <nav class="lateral d-flex flex-column">
-  <div class="marca">{% if logo_entidad %}<img src="{{ logo_entidad }}" alt="">{% else %}<i class="bi bi-briefcase-fill me-1"></i>{% endif %} CRM Cobranza<small>{{ institucion }}</small></div>
+  <div class="marca">{% if logo_entidad %}<img src="{{ logo_entidad }}" alt="Logo de {{ institucion }}">{% endif %}<span class="nombre-producto">{{ marca }}</span><small>{{ institucion }}</small></div>
   <ul class="nav flex-column mt-2">
     <li><a class="nav-link {% if ep == 'main.inicio' %}active{% endif %}" href="{{ url_for('main.inicio') }}"><i class="bi bi-house"></i> Inicio</a></li>
     <li><a class="nav-link {% if ep.startswith('lideres.mi_lista') %}active{% endif %}" href="{{ url_for('lideres.mi_lista') }}"><i class="bi bi-list-ol"></i> Mi lista de hoy</a></li>
@@ -31,16 +32,25 @@
     <li><a class="nav-link {% if ep == 'main.cartera' %}active{% endif %}" href="{{ url_for('main.cartera') }}"><i class="bi bi-folder2-open"></i> {% if current_user.ve_todo %}Cartera{% else %}Mi cartera{% endif %}</a></li>
     <li><a class="nav-link {% if ep == 'main.gestiones' %}active{% endif %}" href="{{ url_for('main.gestiones') }}"><i class="bi bi-telephone"></i> Gestiones</a></li>
     <li><a class="nav-link {% if ep == 'main.nuevo_socio' %}active{% endif %}" href="{{ url_for('main.nuevo_socio') }}"><i class="bi bi-person-plus"></i> Registrar socio</a></li>
-    <li><a class="nav-link {% if ep == 'lideres.plazos' %}active{% endif %}" href="{{ url_for('lideres.plazos') }}"><i class="bi bi-calendar-event"></i> Plazos y audiencias</a></li>
+    {% if current_user.rol in ('admin', 'lider', 'abogado', 'empresa') %}<li><a class="nav-link {% if ep.startswith('demandas.') %}active{% endif %}" href="{{ url_for('demandas.inicio') }}"><i class="bi bi-hammer"></i> Demandas</a></li>{% endif %}
+    <li><a class="nav-link {% if ep == 'lideres.plazos' %}active{% endif %}" href="{{ url_for('lideres.plazos') }}"><i class="bi bi-calendar-event"></i> Escritos y audiencias</a></li>
+    <li><a class="nav-link {% if ep == 'lideres.abandono' %}active{% endif %}" href="{{ url_for('lideres.abandono') }}"><i class="bi bi-hourglass-split"></i> Riesgo de abandono</a></li>
     <li><a class="nav-link {% if ep == 'lideres.gastos' %}active{% endif %}" href="{{ url_for('lideres.gastos') }}"><i class="bi bi-receipt"></i> Gastos judiciales</a></li>
     <li><a class="nav-link {% if ep == 'main.acuerdos' %}active{% endif %}" href="{{ url_for('main.acuerdos') }}"><i class="bi bi-file-earmark-check"></i> Acuerdos</a></li>
+    <li><a class="nav-link {% if ep.startswith('registro.') %}active{% endif %}" href="{{ url_for('registro.centro') }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a></li>
+    <li><a class="nav-link {% if ep.startswith('alivios.') %}active{% endif %}" href="{{ url_for('alivios.lista') }}"><i class="bi bi-umbrella"></i> Alivios financieros</a></li>
+    <li><a class="nav-link {% if ep.startswith('gracia.') %}active{% endif %}" href="{{ url_for('gracia.lista') }}"><i class="bi bi-hourglass"></i> Meses de gracia</a></li>
     <li><a class="nav-link {% if ep.startswith('modelos.') %}active{% endif %}" href="{{ url_for('modelos.lista') }}"><i class="bi bi-file-earmark-text"></i> Modelos de documentos</a></li>
+    <li><a class="nav-link {% if ep.startswith('main.documentos_cargados') %}active{% endif %}" href="{{ url_for('main.documentos_cargados') }}"><i class="bi bi-folder2-open"></i> Documentos cargados</a></li>
+    <li><a class="nav-link {% if ep.startswith('firma.') %}active{% endif %}" href="{{ url_for('firma.validar') }}"><i class="bi bi-patch-check"></i> Validar firma electrónica</a></li>
+    {% if current_user.rol in ('admin', 'lider', 'jefe_agencia') %}<li><a class="nav-link {% if ep.startswith('rastreo.') %}active{% endif %}" href="{{ url_for('rastreo.mapa') }}"><i class="bi bi-broadcast"></i> Equipo en línea</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider', 'jefe_agencia') %}<li><a class="nav-link {% if ep == 'lideres.comparativo' %}active{% endif %}" href="{{ url_for('lideres.comparativo') }}"><i class="bi bi-trophy"></i> Metas y comparativo</a></li>{% endif %}
-    {% if current_user.rol in ('admin', 'lider') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos SEPS</a></li>{% endif %}
+    {% if current_user.rol in ('admin', 'lider') %}<li><a class="nav-link {% if ep.startswith('reclamos.') %}active{% endif %}" href="{{ url_for('reclamos.lista') }}"><i class="bi bi-shield-exclamation"></i> Reclamos</a></li>{% endif %}
     {% if current_user.rol in ('admin', 'lider') %}
     <div class="seccion">Carga de cartera</div>
-    <li><a class="nav-link {% if ep.startswith('main.cargas') or ep == 'main.detalle_carga' %}active{% endif %}" href="{{ url_for('main.cargas') }}"><i class="bi bi-cloud-upload"></i> Cargar Excel</a></li>
+    <li><a class="nav-link {% if ep.startswith('main.cargas') or ep == 'main.detalle_carga' %}active{% endif %}" href="{{ url_for('main.cargas') }}"><i class="bi bi-cloud-upload"></i> Carga masiva de cartera</a></li>
     <li><a class="nav-link {% if ep.startswith('asignacion.') %}active{% endif %}" href="{{ url_for('asignacion.inicio') }}"><i class="bi bi-diagram-3"></i> Asignar cartera</a></li>
+    <li><a class="nav-link {% if ep.startswith('reasignaciones.') %}active{% endif %}" href="{{ url_for('reasignaciones.tablero') }}"><i class="bi bi-arrow-left-right"></i> Reasignaciones y rotación</a></li>
     {% endif %}
     {% if current_user.rol in ('admin', 'jefe_agencia', 'lider') %}
     <div class="seccion">Administración</div>
@@ -57,16 +67,19 @@
     {% endif %}
     {% if current_user.rol in ('admin', 'lider') %}
     <li><a class="nav-link {% if ep.startswith('notificaciones.') %}active{% endif %}" href="{{ url_for('notificaciones.configurar' if current_user.rol == 'admin' else 'notificaciones.historial') }}"><i class="bi bi-chat-dots"></i> Avisos al socio</a></li>
+    {% if current_user.rol == 'admin' %}<li><a class="nav-link {% if ep.startswith('avisos_acuerdo.') %}active{% endif %}" href="{{ url_for('avisos_acuerdo.configurar') }}"><i class="bi bi-file-earmark-check"></i> Avisos de acuerdos</a></li>{% endif %}
+    <li><a class="nav-link {% if ep.startswith('gestion_automatica.') %}active{% endif %}" href="{{ url_for('gestion_automatica.pantalla') }}"><i class="bi bi-robot"></i> Gestión automática</a></li>
     <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
     {% endif %}
   </ul>
   <a class="nav-link small mt-2 {% if ep == 'ayuda.ver' %}active{% endif %}" href="{{ url_for('ayuda.ver') }}"><i class="bi bi-question-circle"></i> Ayuda</a>
   <a class="nav-link small {% if ep == 'movil.instalar' %}active{% endif %}" href="{{ url_for('movil.instalar') }}"><i class="bi bi-phone"></i> Instalar en el celular</a>
-  <div class="firma mt-auto"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="Ab. José Alberto Manzano Villena"></div>
+  <div class="firma mt-auto"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="{{ firma }}"><div class="firma-texto">{{ marca }} · {{ firma }}</div></div>
   <div class="p-3 small border-top border-secondary">
     <div class="fw-semibold">{{ current_user.nombre }}</div>
     <div class="opacity-75">{{ current_user.rol_nombre }}{% if current_user.agencia %} · {{ current_user.agencia }}{% endif %}</div>
     <a class="link-light me-3" href="{{ url_for('auth.cambiar_clave') }}">Mi clave</a>
+    <a class="link-light me-3" href="{{ url_for('doble_factor.configurar') }}">Doble factor{% if current_user.doble_factor %} <i class="bi bi-shield-check" aria-hidden="true"></i>{% endif %}</a>
     <a class="link-light" href="{{ url_for('auth.logout') }}">Salir</a>
   </div>
 </nav>
@@ -81,6 +94,15 @@
         <button class="btn btn-primary">Buscar</button>
       </div>
     </form>
+    {% if current_user.seguimiento_en_linea %}
+    <form method="post" action="{{ url_for('rastreo.terminar_jornada' if current_user.jornada_desde else 'rastreo.iniciar_jornada') }}" class="m-0" id="formJornada"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      {% if current_user.jornada_desde %}
+      <button class="btn btn-sm btn-success text-nowrap" title="Su ubicación se comparte con la administración desde las {{ current_user.jornada_desde.strftime('%H:%M') }}. Toque para terminar la jornada." data-confirmar="¿Terminar la jornada y dejar de compartir su ubicación?"><i class="bi bi-broadcast jornada-activa"></i> <span class="d-none d-sm-inline">Compartiendo ubicación</span></button>
+      {% else %}
+      <button class="btn btn-sm btn-outline-success text-nowrap" title="Inicie su jornada de campo: su ubicación se compartirá con la administración mientras el CRM esté abierto."><i class="bi bi-play-circle"></i> <span class="d-none d-sm-inline">Iniciar jornada</span></button>
+      {% endif %}
+    </form>
+    {% endif %}
     {% if config.ENTIDAD_CLAVE %}<span class="badge text-bg-light border fw-semibold d-none d-md-inline-block"><i class="bi bi-building"></i> {{ config.ENTIDAD_NOMBRE }}</span>{% endif %}
   </div>
   <main>
@@ -123,6 +145,35 @@
   document.getElementById('btnInstalarAhora')?.addEventListener('click', () => avisoInstalar && avisoInstalar.prompt());
 </script>
 <script>
+  // Accesibilidad (WCAG 2.1, criterios 1.3.1 y 4.1.2): todo campo queda asociado a su etiqueta para lectores
+  // de pantalla y para que un clic en el texto active el campo. Si no hay etiqueta, usa el texto de ayuda.
+  (function () {
+    let n = 0;
+    document.querySelectorAll('input:not([type=hidden]), select, textarea').forEach(el => {
+      if (el.getAttribute('aria-label') || el.closest('label') || (el.id && document.querySelector('label[for="' + el.id + '"]'))) return;
+      let et = el.previousElementSibling;
+      if (!(et && et.tagName === 'LABEL' && !et.htmlFor)) {
+        const padre = el.parentElement;
+        et = padre && padre.querySelector(':scope > label:not([for])');
+        if (et && padre.querySelectorAll('input:not([type=hidden]), select, textarea').length !== 1) et = null;
+      }
+      if (et) { if (!el.id) el.id = 'campo-auto-' + (++n); et.htmlFor = el.id; return; }
+      const texto = el.getAttribute('placeholder') || el.getAttribute('title') ||
+        (el.tagName === 'SELECT' && el.options[0] ? el.options[0].text : '') || el.name;
+      if (texto) el.setAttribute('aria-label', texto);
+    });
+    document.querySelectorAll('button, a.btn').forEach(b => {
+      if (!b.innerText.trim() && !b.getAttribute('aria-label') && !b.getAttribute('title')) {
+        const icono = b.querySelector('i.bi');
+        const nombres = {'bi-search': 'Buscar', 'bi-trash': 'Eliminar', 'bi-pencil': 'Editar', 'bi-x': 'Cerrar',
+                         'bi-funnel': 'Filtrar', 'bi-download': 'Descargar', 'bi-plus': 'Agregar'};
+        const clase = icono && [...icono.classList].find(c => nombres[c]);
+        b.setAttribute('aria-label', clase ? nombres[clase] : 'Acción');
+      }
+    });
+  })();
+</script>
+<script>
   // Atajo: «/» enfoca el buscador desde cualquier pantalla (salvo que esté escribiendo)
   document.addEventListener('keydown', e => {
     const t = e.target.tagName;
@@ -131,6 +182,32 @@
     }
   });
 </script>
+{% if current_user.is_authenticated and current_user.seguimiento_en_linea and current_user.jornada_desde %}
+<script>
+  // Seguimiento en línea: mientras la jornada esté iniciada y el CRM abierto, envía la ubicación cada minuto
+  // o cuando el gestor se mueve. Fuera del horario el servidor cierra la jornada.
+  (function () {
+    if (!navigator.geolocation) return;
+    const URL_POS = "{{ url_for('rastreo.registrar_ubicacion') }}", TOKEN = "{{ csrf_token() }}";
+    let ultima = null, enviada = 0, bateria = null;
+    navigator.getBattery?.().then(b => { bateria = Math.round(b.level * 100); b.addEventListener('levelchange', () => bateria = Math.round(b.level * 100)); }).catch(() => {});
+    async function enviar(forzar) {
+      if (!ultima || (!forzar && Date.now() - enviada < 55000)) return;
+      enviada = Date.now();
+      try {
+        const r = await fetch(URL_POS, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': TOKEN},
+          body: JSON.stringify({lat: ultima.latitude, lng: ultima.longitude, precision: Math.round(ultima.accuracy), bateria})});
+        const d = await r.json();
+        if (d.activa === false) location.reload();  // la jornada se cerró (fuera de horario o desde otro equipo)
+      } catch (e) { /* sin conexión: se reintenta en el próximo envío */ }
+    }
+    navigator.geolocation.watchPosition(p => { const nueva = !ultima; ultima = p.coords; enviar(nueva); }, () => {},
+      {enableHighAccuracy: true, maximumAge: 30000, timeout: 60000});
+    setInterval(() => enviar(true), 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) enviar(true); });
+  })();
+</script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

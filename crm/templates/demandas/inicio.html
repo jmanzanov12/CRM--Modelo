@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Demandas{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h4 mb-0"><i class="bi bi-hammer"></i> Demandas</h1>
+    <div class="text-muted small">Solo para operaciones <strong>vencidas</strong> o <strong>castigadas</strong>. El sistema sugiere el procedimiento y arma la demanda en Word.</div></div>
+  {% if demandas %}<a class="btn btn-outline-success" href="{{ url_for('demandas.exportar_excel') }}"><i class="bi bi-file-earmark-excel"></i> Exportar demandas generadas</a>{% endif %}
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta"><i class="bi bi-exclamation-octagon"></i> Vencidos y castigados sin N° de juicio</div><div class="valor">{{ sin_juicio }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta"><i class="bi bi-cash-stack"></i> Su saldo</div><div class="valor">{{ saldo_sin_juicio|dinero }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta">Vencidos / castigados</div><div class="valor">{{ por_estado.vencida }} / {{ por_estado.castigada }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card kpi h-100"><div class="card-body"><div class="etiqueta"><i class="bi bi-file-earmark-word"></i> Demandas generadas</div><div class="valor">{{ demandas|length }}</div></div></div></div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header fw-semibold"><i class="bi bi-person"></i> Demanda por socio</div><div class="card-body">
+      <form class="input-group mb-3"><input name="cedula" class="form-control" placeholder="Cédula, nombre u operación" value="{{ texto }}" autofocus>
+        <button class="btn btn-primary"><i class="bi bi-search"></i> Buscar</button></form>
+      {% if resultados %}
+      <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+        <thead><tr><th>Socio</th><th>Operación</th><th>Estado</th><th class="text-end">Saldo</th><th></th></tr></thead>
+        <tbody>{% for op in resultados %}{% set e = estado_de(op) %}<tr>
+          <td><a href="{{ url_for('main.ficha', socio_id=op.socio_id) }}">{{ op.socio.nombre }}</a><div class="small text-muted">{{ op.socio.cedula }}</div></td>
+          <td>{{ op.numero }}<div class="small text-muted">{{ op.producto or '' }}</div></td>
+          <td><span class="badge {{ 'text-bg-danger' if es_demandable(op) else 'text-bg-light border' }}">{{ NOMBRES_ESTADO.get(e, e) }}</span>
+            {% if op.numero_juicio %}<div class="small text-muted">Juicio {{ op.numero_juicio }}</div>{% endif %}</td>
+          <td class="text-end">{{ op.saldo_total|dinero }}<div class="small text-muted">{{ op.dias_mora or 0 }} días</div></td>
+          <td class="text-end">{% if es_demandable(op) %}<a class="btn btn-sm btn-danger" href="{{ url_for('demandas.generar', op_id=op.id) }}"><i class="bi bi-hammer"></i> Generar demanda</a>
+            {% else %}<span class="small text-muted">Aún no está vencida ni castigada</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% else %}<div class="text-muted small">Escriba la cédula del socio. También puede generar la demanda desde la ficha del socio con el botón <span class="badge text-bg-danger"><i class="bi bi-hammer"></i> Generar demanda</span>.</div>{% endif %}
+    </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header fw-semibold"><i class="bi bi-lightbulb"></i> Cómo funcionan las masivas</div><div class="card-body small">
+      <ol class="mb-2 ps-3">
+        <li><strong>Descargue</strong> sus vencidos y castigados sin N° de juicio en Excel, con el procedimiento sugerido.</li>
+        <li><strong>Trabájelo:</strong> quite los que no van y agregue datos que el CRM no tiene (pagaré, cuenta, tasa…).</li>
+        <li><strong>Súbalo como lote:</strong> un solo procedimiento y un solo modelo para todos.</li>
+        <li><strong>Revise</strong> el semáforo y <strong>genere</strong> el ZIP con un Word por socio.</li>
+      </ol>
+      <div class="text-muted">Los saldos y los datos del socio salen del CRM el día en que se genera; el Excel solo completa lo que falta. Sin medida cautelar y con un solo demandado.</div>
+    </div></div>
+  </div>
+</div>
+<div class="card mb-3" id="masivas"><div class="card-header fw-semibold"><i class="bi bi-collection"></i> Demandas masivas</div><div class="card-body">
+  <div class="row g-3">
+    <div class="col-lg-4 border-end">
+      <div class="fw-semibold mb-1"><span class="badge text-bg-primary">1</span> Excel de candidatos</div>
+      <p class="small text-muted mb-2">{{ sin_juicio }} vencidos y castigados sin N° de juicio en su cartera. El Excel omite los que ya tienen una demanda generada.</p>
+      <a class="btn btn-outline-success" href="{{ url_for('demandas.candidatos') }}"><i class="bi bi-file-earmark-excel"></i> Descargar candidatos</a>
+    </div>
+    <div class="col-lg-8">
+      <div class="fw-semibold mb-1"><span class="badge text-bg-primary">2</span> Subir el lote</div>
+      <form method="post" action="{{ url_for('demandas.revisar') }}" enctype="multipart/form-data" class="row g-2">{{ csrf() }}
+        <div class="col-md-6"><label class="form-label small mb-0">Procedimiento de todo el lote</label>
+          <select name="procedimiento" id="loteProc" class="form-select" required><option value="">Elija…</option>
+            {% for k, v in PROCEDIMIENTOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="col-md-6"><label class="form-label small mb-0">Documento que sustenta las demandas</label>
+          <select name="documento" id="loteDoc" class="form-select">
+            {% for k, v in DOCUMENTOS.items() %}<option value="{{ k }}">{{ v.nombre }}{{ ' · título ejecutivo' if v.titulo }}</option>{% endfor %}</select></div>
+        <div class="col-md-6" id="loteOtro" hidden><label class="form-label small mb-0">¿Cuál documento?</label>
+          <input name="documento_otro" maxlength="200" class="form-control" placeholder="Ej.: acta de reconocimiento de deuda"></div>
+        <div class="col-md-6"><label class="form-label small mb-0">Modelo de demanda</label>
+          <select name="modelo" id="loteModelo" class="form-select">
+            <option value="predeterminado">Predeterminado del sistema</option>
+            {% for m in modelos %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}
+            <option value="nuevo">Subir mi modelo en Word…</option></select></div>
+        <div class="col-md-6" id="loteWord" hidden><label class="form-label small mb-0">Modelo Word (.docx) con campos {{ '{{nombre}}' }}, {{ '{{cedula}}' }}…</label>
+          <input type="file" name="modelo_word" accept=".docx" class="form-control">
+          <input name="modelo_nombre" class="form-control mt-1" placeholder="Nombre del modelo (queda guardado)"></div>
+        <div class="col-12"><label class="form-label small mb-0">Excel con los casos (basta la columna Cédula o Número de operación; hasta 500)</label>
+          <input type="file" name="excel" accept=".xlsx,.csv" class="form-control" required></div>
+        <div class="col-12"><button class="btn btn-primary"><i class="bi bi-search"></i> Revisar el lote</button>
+          <span class="small text-muted ms-2">Antes de generar verá cuáles salen y cuáles no.</span></div>
+      </form>
+      <details class="small mt-2"><summary>Campos para su modelo Word</summary>
+        Además de los de siempre ({{ '{{nombre}}' }}, {{ '{{cedula}}' }}, {{ '{{operacion}}' }}, {{ '{{saldo_capital}}' }}, {{ '{{institucion}}' }}, {{ '{{procurador_nombre}}' }}…):
+        <code>{% for c in ['procedimiento', 'unidad_judicial', 'correo_citacion', 'direccion_citacion', 'cuenta', 'tasa', 'numero_cuotas', 'cuotas_pagadas', 'dividendo_mora', 'primera_cuota', 'ultima_cuota', 'fecha_mora', 'fecha_desembolso', 'monto', 'monto_letras', 'capital_vencido', 'capital_vencido_letras', 'cuantia', 'cuantia_letras'] %}{{ '{{' ~ c ~ '}}' }} {% endfor %}</code>.
+        Cada columna adicional de su Excel también es un campo con su nombre (por ejemplo, una columna «Notaría» se usa como {{ '{{notaria}}' }}).
+      </details>
+    </div>
+  </div>
+  {% if lotes %}<hr><div class="fw-semibold mb-1">Lotes generados</div>
+  <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+    <thead><tr><th>Lote</th><th>Fecha</th><th>Procedimiento</th><th>Modelo</th><th class="text-end">Generadas</th><th class="text-end">Fuera</th><th class="text-end">Con datos por completar</th><th>Por</th><th></th></tr></thead>
+    <tbody>{% for l in lotes %}<tr class="{{ 'table-success' if l.id == lote_nuevo }}">
+      <td>{{ l.id }}</td><td class="small">{{ l.fecha|fecha }}</td><td class="small">{{ l.procedimiento_nombre }}</td>
+      <td class="small">{{ l.plantilla.nombre if l.plantilla else 'Predeterminado' }}</td>
+      <td class="text-end">{{ l.generadas }}</td><td class="text-end">{{ l.excluidas }}</td><td class="text-end">{{ l.con_pendientes }}</td>
+      <td class="small">{{ l.usuario.nombre }}</td>
+      <td><a class="btn btn-sm btn-primary" href="{{ url_for('demandas.descargar_lote', lote_id=l.id) }}"><i class="bi bi-file-zip"></i> ZIP</a></td></tr>{% endfor %}</tbody>
+  </table></div>{% endif %}
+</div></div>
+<div class="card mb-3" id="juicios"><div class="card-header fw-semibold"><i class="bi bi-123"></i> Números de juicio por Excel</div><div class="card-body">
+  <p class="small text-muted mb-2">Cuando sorteen las causas, suba un Excel con Cédula u Operación y Número de juicio (y si quiere, Unidad judicial). Se asocian todos de una vez; un número ya registrado no se cambia desde aquí.</p>
+  <form method="post" action="{{ url_for('demandas.cargar_juicios') }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-2">{{ csrf() }}
+    <a class="btn btn-outline-success" href="{{ url_for('demandas.plantilla_juicios') }}"><i class="bi bi-file-earmark-excel"></i> Descargar demandas por presentar</a>
+    <input type="file" name="excel" accept=".xlsx,.csv" class="form-control w-auto" required>
+    <button class="btn btn-primary"><i class="bi bi-upload"></i> Cargar números de juicio</button></form>
+</div></div>
+<script>
+(() => {
+  const p = document.getElementById('loteProc'), m = document.getElementById('loteModelo'), d = document.getElementById('loteDoc');
+  const porDefecto = {ejecutivo: 'pagare', ordinario: 'pagare_prescrito', monitorio: 'contrato'};
+  const act = () => { document.getElementById('loteOtro').hidden = d.value !== 'otro'; document.getElementById('loteWord').hidden = m.value !== 'nuevo'; };
+  p.addEventListener('change', () => { if (porDefecto[p.value]) d.value = porDefecto[p.value]; act(); });
+  m.addEventListener('change', act); d.addEventListener('change', act); act();
+})();
+</script>
+<div class="card"><div class="card-header fw-semibold"><i class="bi bi-clock-history"></i> Demandas generadas</div>
+  <div class="table-responsive"><table class="table table-sm table-hover tabla-compacta mb-0">
+    <thead><tr><th>Fecha</th><th>Socio</th><th>Operación</th><th>Procedimiento</th><th>Con</th><th>Medida</th><th class="text-end">Cuantía</th><th>Por completar</th><th>Situación</th><th>Generada por</th><th></th></tr></thead>
+    <tbody>{% for x in demandas %}<tr>
+      <td class="small">{{ x.fecha|fecha }}</td>
+      <td><a href="{{ url_for('main.ficha', socio_id=x.socio_id) }}">{{ x.socio.nombre }}</a><div class="small text-muted">{{ x.socio.cedula }}</div></td>
+      <td class="small">{{ x.operacion.numero }}</td><td class="small">{{ x.procedimiento_nombre }}</td>
+      <td class="small">{{ x.garantia_nombre }}</td><td class="small">{{ x.medida_nombre }}</td>
+      <td class="text-end small">{{ x.cuantia|dinero }}</td>
+      <td class="small">{% if x.campos_pendientes %}<span class="badge text-bg-warning">{{ x.campos_pendientes }} dato{{ 's' if x.campos_pendientes != 1 }}</span>{% else %}—{% endif %}</td>
+      <td class="small">{% if x.operacion.numero_juicio %}Presentada · {{ x.operacion.numero_juicio }}{% else %}Por presentar{% endif %}</td>
+      <td class="small">{{ x.usuario.nombre }}</td>
+      <td>{% if x.documento_id %}<a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.ver_documento', doc_id=x.documento_id) }}" title="Descargar Word"><i class="bi bi-download"></i></a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="11" class="text-center text-muted py-3">Aún no se han generado demandas.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+{% endblock %}

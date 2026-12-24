@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Doble factor{% endblock %}
+{% block contenido %}
+<div class="card" style="max-width: 620px;">
+  <div class="card-header"><i class="bi bi-shield-lock" aria-hidden="true"></i> Doble factor de ingreso</div>
+  <div class="card-body">
+    {% if current_user.doble_factor %}
+      <div class="alert alert-success"><i class="bi bi-shield-check" aria-hidden="true"></i> Activo. Al ingresar, además de su clave, se le pide el código de 6 dígitos de su celular.</div>
+      {% if exigido %}<p class="small text-muted mb-0">La institución lo exige para su rol.</p>{% else %}
+      <form method="post" class="d-flex gap-2 align-items-end">{{ csrf() }}<input type="hidden" name="accion" value="desactivar">
+        <div><label class="form-label small" for="claveDes">Su clave, para desactivarlo</label><input class="form-control" type="password" id="claveDes" name="clave" required></div>
+        <button class="btn btn-outline-danger">Desactivar</button></form>{% endif %}
+    {% else %}
+      {% if exigido %}<div class="alert alert-warning">La institución exige el doble factor para su rol. Actívelo para continuar.</div>{% endif %}
+      <p>Protege su usuario aunque alguien conozca su clave. Funciona sin internet y sin mensajes de texto.</p>
+      <ol>
+        <li>Instale en su celular <strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong> o cualquier app autenticadora.</li>
+        <li>En la app, elija <em>Agregar cuenta</em> y escanee este código{% if not qr %} (o escriba la clave){% endif %}:
+          {% if qr %}<div class="my-2" style="width:180px" role="img" aria-label="Código QR para la app autenticadora">{{ qr|safe }}</div>{% endif %}
+          <div class="small">Si no puede escanear, elija <em>Ingresar clave de configuración</em> y escriba: <code class="user-select-all fs-6">{{ clave_legible }}</code> (basada en tiempo).</div></li>
+        <li>Escriba el código de 6 dígitos que aparece en la app:</li>
+      </ol>
+      <form method="post" class="d-flex gap-2 align-items-end">{{ csrf() }}<input type="hidden" name="accion" value="activar">
+        <div><label class="form-label small" for="codigoNuevo">Código</label><input class="form-control form-control-lg text-center" id="codigoNuevo" name="codigo" inputmode="numeric" maxlength="7" autocomplete="one-time-code" required style="max-width: 160px"></div>
+        <button class="btn btn-primary btn-lg">Activar</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

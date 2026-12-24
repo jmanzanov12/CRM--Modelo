@@ -15,6 +15,13 @@ Todos los comandos se escriben en **PowerShell abierto como administrador**.
    `C:\caddy\`.
 4. **WinSW** (github.com/winsw/winsw → Releases → `WinSW-x64.exe`): convierte el CRM en un servicio
    de Windows.
+5. **Tesseract OCR** (gratuito, para leer el texto de fotos y escaneos): instalador de Windows de
+   github.com/UB-Mannheim/tesseract/wiki. En *Additional language data* marque **Spanish**. Se instala
+   en `C:\Program Files\Tesseract-OCR\` y el CRM lo encuentra solo; si lo instala en otra carpeta,
+   ponga en `.env` `TESSERACT_CMD=D:\ruta\tesseract.exe`. Sin Tesseract el CRM funciona igual, pero no
+   lee el texto de fotos ni de PDF escaneados.
+6. **LibreOffice** (opcional, libreoffice.org): solo para ver dentro del CRM los Word antiguos (.doc).
+   Los .docx y los PDF no lo necesitan.
 
 ## 2. Cree una base de datos por entidad
 
@@ -98,7 +105,7 @@ Copie `WinSW-x64.exe` como `C:\crm\crm-servicio.exe` y cree al lado `C:\crm\crm-
 ```xml
 <service>
   <id>crm-cobranza</id>
-  <name>CRM de Cobranza</name>
+  <name>ManzCore 360</name>
   <description>CRM de cobranza</description>
   <executable>C:\crm\.venv\Scripts\python.exe</executable>
   <arguments>app.py</arguments>
@@ -168,6 +175,8 @@ C:\crm\crm-servicio.exe stop
 1. Reemplace los archivos del CRM **sin tocar** `instance\` ni `.env`.
 2. `.venv\Scripts\pip install -r requirements.txt`
 3. Por cada entidad: `$env:CRM_ENTIDAD="entidad1"; .venv\Scripts\flask --app app actualizar-db`
+4. Una sola vez, para que los documentos ya cargados se puedan buscar por su texto:
+   `$env:CRM_ENTIDAD="entidad1"; .venv\Scripts\flask --app app leer-documentos`
 
 ```
 C:\crm\crm-servicio.exe start
@@ -182,3 +191,15 @@ C:\crm\crm-servicio.exe start
 | «Bad Gateway» | El servicio del CRM está detenido: `C:\crm\crm-servicio.exe status`. |
 | No llegan correos de alertas | Datos `MAIL_*` del `.env`; reinicie el servicio después de cambiarlos. |
 | El respaldo falla | Ruta de `CRM_PG_DUMP`. |
+
+## Corte diario de cartera desde una carpeta compartida
+
+1. Cree o comparta la carpeta donde se deja cada día el reporte de cartera del core (puede tener subcarpetas por mes,
+   por ejemplo `Cartera Alianza\12 DICIEMBRE\Cartera 19 diciembre 2026 8 am.xlsx`).
+2. Dé permiso de **lectura** sobre esa carpeta a la cuenta con la que corre el servicio del CRM (WinSW). Si es una
+   carpeta de red, use la ruta completa `\\servidor\compartida\Cartera Alianza`, no una letra de unidad.
+3. En el CRM: **Carga masiva de cartera → Corte diario automático**, escriba la carpeta, el tipo de cartera, marque
+   **Activado** y pulse **Revisar la carpeta ahora** para probar.
+
+El CRM revisa la carpeta cada 10 minutos y carga solo el archivo más nuevo, como carga completa con asignación
+automática. No mueve ni borra los archivos. El resultado queda en la misma pantalla y en el historial de cargas.

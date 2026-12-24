@@ -1,21 +1,40 @@
-/* Estilos propios del CRM. Colores principales en :root para cambiarlos fácilmente. */
+/* Estilos de ManzCore 360. Tema institucional por defecto; cada cliente pone sus colores en
+   "Datos de la institución" (se inyectan en base.html sobre estas variables). */
 :root {
-  --crm-primario: #0e1b2e;   /* azul marino del logo */
-  --crm-dorado: #c9973f;     /* dorado del logo */
-  --crm-primario-claro: #e8f0f8;
+  --crm-primario: #1b2a41;      /* menú lateral: azul pizarra institucional */
+  --crm-texto-menu: #ffffff;
+  --crm-acento: #2f5d8a;        /* botones, enlaces y selección */
+  --crm-texto-acento: #ffffff;
+  --crm-dorado: var(--crm-acento); /* compatibilidad con estilos anteriores */
+  --crm-texto-marca: #2f5d8a;   /* enlaces y cifras: color de la entidad con contraste suficiente */
+  --crm-primario-claro: #e8eef5;
   --crm-fondo: #f4f6f9;
   --crm-lateral: 236px;
 }
 body { background: var(--crm-fondo); font-size: .95rem; }
 .lateral {
   position: fixed; top: 0; bottom: 0; left: 0; width: var(--crm-lateral);
-  background: var(--crm-primario); color: #fff; overflow-y: auto; z-index: 1030;
+  background: var(--crm-primario); color: var(--crm-texto-menu); overflow-y: auto; z-index: 1030;
 }
 .lateral .marca { padding: 1.1rem 1.25rem; font-weight: 700; font-size: 1.15rem; border-bottom: 1px solid rgba(255,255,255,.15); }
 .lateral .marca small { display: block; font-weight: 400; font-size: .75rem; opacity: .75; }
-.lateral .nav-link { color: rgba(255,255,255,.85); padding: .6rem 1.25rem; border-left: 3px solid transparent; }
-.lateral .nav-link:hover, .lateral .nav-link.active { color: #fff; background: rgba(255,255,255,.1); border-left-color: var(--crm-dorado); }
-.lateral .marca { border-bottom: 2px solid var(--crm-dorado) !important; }
+.lateral .nav-link { color: var(--crm-texto-menu); opacity: .88; padding: .6rem 1.25rem; border-left: 3px solid transparent; }
+.lateral .nav-link:hover, .lateral .nav-link.active { opacity: 1; background: rgba(127,127,127,.18); border-left-color: var(--crm-acento); }
+.lateral .marca { border-bottom: 1px solid rgba(127,127,127,.35) !important; }
+.lateral .marca .nombre-producto { display: block; letter-spacing: .02em; }
+.lateral .firma-texto { font-size: .68rem; opacity: .7; margin-top: .35rem; line-height: 1.3; }
+/* Botones y enlaces con el color de la entidad */
+.btn-primary { --bs-btn-bg: var(--crm-acento); --bs-btn-border-color: var(--crm-acento); --bs-btn-color: var(--crm-texto-acento);
+  --bs-btn-hover-bg: var(--crm-acento); --bs-btn-hover-border-color: var(--crm-acento); --bs-btn-hover-color: var(--crm-texto-acento);
+  --bs-btn-active-bg: var(--crm-acento); --bs-btn-active-border-color: var(--crm-acento); --bs-btn-active-color: var(--crm-texto-acento); }
+.btn-primary:hover { filter: brightness(.92); }
+.btn-outline-primary { --bs-btn-color: var(--crm-texto-marca); --bs-btn-border-color: var(--crm-texto-marca); --bs-btn-hover-bg: var(--crm-acento);
+  --bs-btn-hover-border-color: var(--crm-acento); --bs-btn-hover-color: var(--crm-texto-acento); --bs-btn-active-bg: var(--crm-acento);
+  --bs-btn-active-color: var(--crm-texto-acento); }
+.contenido a:not(.btn):not(.nav-link):not(.badge) { color: var(--crm-texto-marca); }
+.bg-primary, .text-bg-primary { background-color: var(--crm-acento) !important; color: var(--crm-texto-acento) !important; }
+.text-primary { color: var(--crm-texto-marca) !important; }
+.form-check-input:checked { background-color: var(--crm-acento); border-color: var(--crm-acento); }
 .lateral .marca img { max-height: 44px; max-width: 100%; background: #fff; border-radius: 6px; padding: 3px; display: block; margin-bottom: .4rem; }
 .lateral .firma { text-align: center; padding: .75rem 1rem .25rem; }
 .lateral .firma img { width: 92px; opacity: .95; }
@@ -27,7 +46,7 @@ body { background: var(--crm-fondo); font-size: .95rem; }
 main { padding: 1.5rem; }
 .card { border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .card-header { background: #fff; font-weight: 600; }
-.kpi .valor { font-size: 1.7rem; font-weight: 700; color: var(--crm-primario); }
+.kpi .valor { font-size: 1.7rem; font-weight: 700; color: var(--crm-texto-marca); }
 .kpi .etiqueta { font-size: .8rem; color: #6c757d; text-transform: uppercase; letter-spacing: .03em; }
 .tabla-compacta td, .tabla-compacta th { padding: .45rem .6rem; vertical-align: middle; }
 .table thead th { font-size: .78rem; text-transform: uppercase; color: #6c757d; background: #f8f9fa; }
@@ -36,11 +55,11 @@ main { padding: 1.5rem; }
 .linea-tiempo li .icono { position: absolute; left: -.95rem; top: 0; width: 1.8rem; height: 1.8rem; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; color: #fff; font-size: .85rem; }
 .banner-acuerdo { border-left: 6px solid; }
-.ficha-cabecera h2 { font-size: 1.4rem; margin: 0; }
+.ficha-cabecera h2 { font-size: 1.4rem; font-weight: 600; margin: 0; }
 .form-label { font-weight: 500; font-size: .85rem; margin-bottom: .2rem; }
 .sticky-panel { position: sticky; top: 4.5rem; }
-.login-fondo { min-height: 100vh; background: linear-gradient(135deg, #0e1b2e 0%, #1c3150 60%, #0e1b2e 100%); }
-.login-cabecera { background: #0e1b2e; border-bottom: 3px solid var(--crm-dorado); border-radius: .5rem .5rem 0 0; }
+.login-fondo { min-height: 100vh; background: linear-gradient(135deg, var(--crm-primario) 0%, #3b4a60 100%); }
+.login-cabecera { background: #1b2a41; border-bottom: 3px solid var(--crm-acento); border-radius: .5rem .5rem 0 0; }
 .login-cabecera img { width: 150px; }
 .badge-rol { font-weight: 500; }
 .barra-movil, .fondo-menu { display: none; }
@@ -57,10 +76,9 @@ main { padding: 1.5rem; }
     border-top: 1px solid #dee2e6; padding-bottom: env(safe-area-inset-bottom); }
   .barra-movil a { flex: 1; text-align: center; padding: .45rem 0 .35rem; color: #5c6670; text-decoration: none; font-size: .7rem; }
   .barra-movil a i { display: block; font-size: 1.25rem; line-height: 1.2; }
-  .barra-movil a.activo { color: #1f4e79; font-weight: 600; }
+  .barra-movil a.activo { color: var(--crm-acento); font-weight: 600; }
   .barra-movil .badge { font-size: .6rem; }
   .ficha-cabecera h2 { font-size: 1.25rem; }
-  .ficha-cabecera .btn { padding: .35rem .6rem; font-size: .85rem; }
   .table-responsive { -webkit-overflow-scrolling: touch; }
   .modal-dialog { margin: .5rem; }
   input, select, textarea { font-size: 16px !important; } /* evita el zoom automático del iPhone */
@@ -68,3 +86,83 @@ main { padding: 1.5rem; }
 @media print { .lateral, .barra-superior, .no-imprimir { display: none !important; } .contenido { margin: 0; } }
 .table td.text-end { white-space: nowrap; }
 [id] { scroll-margin-top: 72px; }
+
+/* Mapas (seguimiento en línea y ubicaciones del socio) */
+.mapa-grande { height: 70vh; min-height: 420px; }
+.mapa-ficha { height: 300px; }
+.punto { display: inline-block; width: .7em; height: .7em; border-radius: 50%; vertical-align: middle; margin-right: .15em; }
+.punto.en_linea { background: #198754; } .punto.sin_senal { background: #fd7e14; } .punto.fuera { background: #6c757d; }
+.jornada-activa { animation: latido 2s infinite; }
+@keyframes latido { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.miniaturas img { width: 64px; height: 64px; object-fit: cover; border-radius: .35rem; border: 1px solid #dee2e6; }
+
+/* Celulares: nada se sale de la pantalla (revisión de diciembre de 2026). */
+@media (max-width: 576px) {
+  .form-select.w-auto, .form-control.w-auto { max-width: calc(100vw - 2.5rem); }
+  form.d-flex { max-width: 100%; }
+  form.d-flex, .d-flex.gap-2 { flex-wrap: wrap; }
+  .badge.fs-6 { white-space: normal; text-align: left; }
+}
+
+/* Resumen de la deuda en la ficha del socio */
+.resumen-deuda { border-left: 4px solid var(--crm-acento); }
+.resumen-deuda .etiqueta { font-size: .72rem; color: #5c636a; text-transform: uppercase; letter-spacing: .03em; }
+.resumen-deuda .valor { font-size: 1.25rem; font-weight: 700; color: var(--crm-texto-marca); }
+.resumen-deuda .valor .badge { font-size: 1rem; }
+
+/* Lector de documentos */
+.texto-doc { white-space: pre-wrap; word-break: break-word; max-height: 70vh; overflow: auto; font-size: .85rem; font-family: inherit; }
+.hoja-word { max-height: 78vh; overflow: auto; font-family: "Times New Roman", Georgia, serif; font-size: 1rem; }
+
+/* Registro de gestión ampliado dentro de la misma pantalla (botón «Ampliar» de la ficha) */
+.registro-ampliado { position: fixed; inset: 0; z-index: 1045; background: #f4f6f9; display: flex; flex-direction: column; }
+.registro-ampliado .barra { background: var(--crm-menu, #1b2a41); color: #fff; padding: .5rem 1rem; display: flex; align-items: center; gap: .75rem; }
+.registro-ampliado iframe { flex: 1; width: 100%; border: 0; background: #f4f6f9; }
+/* La pantalla de registro mostrada dentro de la ficha: sin menú ni barra superior */
+body.embebido .lateral, body.embebido .barra-superior, body.embebido .barra-movil, body.embebido .fondo-menu { display: none !important; }
+body.embebido .contenido { margin-left: 0; padding-bottom: 0; }
+/* Pantalla de registro en otra pestaña */
+.registro-resumen .valor { font-size: 1.15rem; font-weight: 600; }
+
+/* Acciones de la ficha del socio: sobrias y del mismo tamaño; solo «Registrar gestión» va resaltada.
+   El rojo y el verde quedan reservados para el estado del socio. */
+.acciones-ficha { display: flex; flex-wrap: wrap; gap: .5rem; width: 100%; }
+.acciones-ficha .corte { flex-basis: 100%; height: 0; }
+.btn-accion { --bs-btn-bg: #fff; --bs-btn-color: #1b2a41; --bs-btn-border-color: #c5cfdb;
+  --bs-btn-hover-bg: #f1f5f9; --bs-btn-hover-color: #1b2a41; --bs-btn-hover-border-color: #93a5b8;
+  --bs-btn-active-bg: #e8eef5; --bs-btn-active-color: #1b2a41; --bs-btn-active-border-color: #93a5b8;
+  --bs-btn-disabled-bg: #fff; --bs-btn-disabled-color: #1b2a41; --bs-btn-disabled-border-color: #c5cfdb;
+  display: inline-flex; align-items: center; gap: .45rem; min-height: 36px; padding: .3rem .8rem;
+  font-size: .875rem; font-weight: 500; line-height: 1.2; }
+.btn-accion i { color: var(--crm-texto-marca); font-size: .95rem; }
+.btn-accion.principal { --bs-btn-bg: var(--crm-acento); --bs-btn-color: var(--crm-texto-acento); --bs-btn-border-color: var(--crm-acento);
+  --bs-btn-hover-bg: var(--crm-acento); --bs-btn-hover-color: var(--crm-texto-acento); --bs-btn-hover-border-color: var(--crm-acento);
+  --bs-btn-active-bg: var(--crm-acento); --bs-btn-active-color: var(--crm-texto-acento); --bs-btn-active-border-color: var(--crm-acento); font-weight: 600; }
+.btn-accion.principal:hover { filter: brightness(.92); }
+.btn-accion.principal i { color: inherit; }
+.acciones-ficha .dropdown-menu { font-size: .875rem; padding: .35rem; border-color: #d5dde6; box-shadow: 0 8px 24px rgba(27,42,65,.14); }
+.acciones-ficha .dropdown-item { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; border-radius: .3rem; font-weight: 500; color: #1b2a41 !important; }
+.acciones-ficha .dropdown-item:active { background: #e8eef5; }
+.acciones-ficha .dropdown-item:disabled { opacity: .5; }
+.acciones-ficha .dropdown-item i { color: var(--crm-texto-marca); }
+@media (max-width: 576px) {
+  .acciones-ficha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .acciones-ficha .corte { display: none; }
+  .btn-accion { width: 100%; min-height: 42px; padding: .3rem .55rem; font-size: .8rem; text-align: left; }
+  .acciones-ficha .dropdown-item { padding: .65rem .75rem; }
+}
+
+/* Formularios: letra ejecutiva y pareja en campos, listas desplegables y botones (14 px; los principales, 16 px).
+   En celular y tablet los campos siguen en 16 px: con menos, el iPhone acerca la pantalla solo. */
+.form-control, .form-select, .input-group-text { font-size: .875rem; }
+.form-control-lg, .form-select-lg { font-size: 1rem; }
+.form-select optgroup { font-weight: 600; }
+.form-select option { font-weight: 400; }
+.btn:not(.btn-sm):not(.btn-lg) { --bs-btn-font-size: .875rem; }
+.btn-lg { --bs-btn-font-size: 1rem; }
+#form-gestion > .card-header { gap: .5rem; }
+#form-gestion > .card-header .btn { font-size: .75rem; }
+#btnUbicacion, #formGestion [data-tomar] { padding-left: .3rem; padding-right: .3rem; font-size: .8rem; }
+@media (min-width: 1440px) { /* en pantallas más angostas el texto puede bajar a otra línea */
+  #form-gestion > .card-header, #btnUbicacion, #formGestion [data-tomar] { white-space: nowrap; }
+}

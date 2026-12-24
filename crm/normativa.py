@@ -51,12 +51,15 @@ def configurar():
         _guardar("cumplimiento_maximo_diario", str(max(1, request.form.get("maximo", type=int) or 1)))
         _guardar("cumplimiento_modo", "avisar" if request.form.get("modo") == "avisar" else "bloquear")
         _guardar("cumplimiento_feriados", (request.form.get("feriados") or "").strip())
+        _guardar("doble_factor_obligatorio", "1" if request.form.get("doble_factor_obligatorio") else "0")
         auditar("Cumplimiento normativo", f"Reglas de contacto: días {','.join(dias)}, {desde}-{hasta}, "
                                           f"máximo {request.form.get('maximo')}, modo {request.form.get('modo')}")
         db.session.commit()
         flash("Reglas de contacto guardadas.", "success")
         return redirect(url_for("normativa.configurar"))
-    return render_template("normativa/configurar.html", r=reglas(), DIAS_SEMANA=DIAS_SEMANA, MARCO=MARCO_NORMATIVO,
+    fila_2f = db.session.get(Configuracion, "doble_factor_obligatorio")
+    return render_template("normativa/configurar.html", doble_factor_obligatorio=bool(fila_2f and fila_2f.valor == "1"),
+                           r=reglas(), DIAS_SEMANA=DIAS_SEMANA, MARCO=MARCO_NORMATIVO,
                            por_defecto=POR_DEFECTO, anio=ahora().year)
 
 

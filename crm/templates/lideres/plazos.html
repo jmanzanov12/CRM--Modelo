@@ -1,23 +1,32 @@
 {% extends "base.html" %}
-{% block titulo %}Plazos y audiencias{% endblock %}
+{% from "macros.html" import badge_plazo, revisar_plazo %}
+{% block titulo %}Escritos, audiencias y plazos{% endblock %}
 {% block contenido %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-  <h1 class="h4 mb-0"><i class="bi bi-calendar-event"></i> Plazos y audiencias</h1>
-  <div class="btn-group"><a class="btn btn-sm {{ 'btn-primary' if ver == 'pendientes' else 'btn-outline-primary' }}" href="?ver=pendientes">Pendientes</a>
-    <a class="btn btn-sm {{ 'btn-primary' if ver == 'todos' else 'btn-outline-primary' }}" href="?ver=todos">Todos</a></div>
+  <h1 class="h4 mb-0"><i class="bi bi-calendar-event"></i> Escritos, audiencias y plazos</h1>
+  <div class="d-flex gap-2"><a class="btn btn-outline-danger btn-sm" href="{{ url_for('lideres.abandono') }}"><i class="bi bi-hourglass-split"></i> Riesgo de abandono</a>
+    <a class="btn btn-outline-success btn-sm" href="?ver={{ ver }}&tipo={{ tipo }}&exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a></div>
 </div>
-<p class="text-muted small">Se registran desde la ficha del socio (sección <em>Plazos y audiencias</em>). Los términos en días hábiles excluyen sábados, domingos y los feriados configurados. Los vencidos y los de los próximos 3 días aparecen en Alertas y en la agenda diaria por correo.</p>
+<div class="d-flex flex-wrap gap-2 mb-2">
+  <div class="btn-group flex-wrap">
+    {% for k, v in [('pendientes', 'Pendientes'), ('vencidos', 'Vencidos sin revisar'), ('cumplido', 'Cumplidos'), ('incumplido', 'No cumplidos'), ('todos', 'Todos')] %}
+    <a class="btn btn-sm {{ 'btn-primary' if ver == k else 'btn-outline-primary' }}" href="?ver={{ k }}&tipo={{ tipo }}">{{ v }}{% if conteo[k] is defined %} <span class="badge {{ 'text-bg-danger' if k == 'vencidos' and conteo[k] else 'text-bg-light' }}">{{ conteo[k] }}</span>{% endif %}</a>{% endfor %}
+  </div>
+  <div class="btn-group flex-wrap"><a class="btn btn-sm {{ 'btn-secondary' if not tipo else 'btn-outline-secondary' }}" href="?ver={{ ver }}">Todo tipo</a>
+    {% for k, v in TIPOS_PLAZO.items() %}<a class="btn btn-sm {{ 'btn-secondary' if tipo == k else 'btn-outline-secondary' }}" href="?ver={{ ver }}&tipo={{ k }}">{{ v }}</a>{% endfor %}</div>
+</div>
+<p class="text-muted small">Se registran desde la ficha del socio (sección <em>Escritos, audiencias y plazos</em>). Desde los días de aviso elegidos (3 por defecto) aparecen en Alertas y llega un correo diario al responsable y al administrador, hasta que alguien revise si se cumplió o no. Lo vencido sin revisar sigue avisándose cada día.</p>
 <div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
-  <thead><tr><th>Fecha / vence</th><th>Tipo</th><th>Descripción</th><th>Socio</th><th>Juicio</th><th>Responsable</th><th></th></tr></thead>
-  <tbody>{% for p in filas %}{% set vencido = not p.cumplido and p.vence < ahora %}<tr class="{{ 'table-danger' if vencido else ('text-muted' if p.cumplido) }}">
-    <td class="small text-nowrap">{{ p.vence.strftime('%d/%m/%Y %H:%M') }}{% if vencido %}<br><span class="badge text-bg-danger">Vencido</span>{% endif %}</td>
+  <thead><tr><th>Fecha / vence</th><th>Tipo</th><th>Qué es</th><th>Socio</th><th>Juicio</th><th>Responsable</th><th>Estado</th><th></th></tr></thead>
+  <tbody>{% for p in filas %}<tr class="{{ 'table-danger' if p.estado == 'vencido' else ('text-muted' if p.cumplido) }}">
+    <td class="small text-nowrap">{{ p.vence.strftime('%d/%m/%Y %H:%M') }}</td>
     <td class="small">{{ TIPOS_PLAZO[p.tipo] }}</td>
-    <td class="small">{{ p.descripcion }}{% if p.lugar %}<div class="text-muted">{{ p.lugar }}</div>{% endif %}</td>
+    <td class="small"><strong>{{ p.descripcion }}</strong>{% if p.detalle %}<div class="text-muted">{{ p.detalle }}</div>{% endif %}{% if p.lugar %}<div class="text-muted"><i class="bi bi-geo-alt"></i> {{ p.lugar }}</div>{% endif %}</td>
     <td class="small"><a href="{{ url_for('main.ficha', socio_id=p.operacion.socio_id) }}#plazos">{{ p.operacion.socio.nombre }}</a></td>
     <td class="small">{{ p.operacion.numero_juicio or p.operacion.numero }}<div class="text-muted">{{ p.operacion.juzgado or '' }}</div></td>
     <td class="small">{{ p.operacion.asignado_a.nombre if p.operacion.asignado_a else '' }}</td>
-    <td><form method="post" action="{{ url_for('lideres.cumplir_plazo', plazo_id=p.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-      <button class="btn btn-sm {{ 'btn-outline-secondary' if p.cumplido else 'btn-outline-success' }}">{{ 'Reabrir' if p.cumplido else 'Cumplido' }}</button></form></td>
-  </tr>{% else %}<tr><td colspan="7" class="text-center text-muted py-4">No hay plazos {{ 'pendientes' if ver == 'pendientes' }}.</td></tr>{% endfor %}</tbody>
+    <td class="small">{{ badge_plazo(p, ESTADOS_PLAZO) }}{% if p.cumplido %}<div class="text-muted">{{ p.fecha_cumplido.strftime('%d/%m/%Y') if p.fecha_cumplido }}{% if p.cerrado_por %} · {{ p.cerrado_por.nombre }}{% endif %}</div>{% if p.observacion_cierre %}<div class="text-muted">{{ p.observacion_cierre }}</div>{% endif %}{% endif %}</td>
+    <td>{{ revisar_plazo(p) }}</td>
+  </tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-4">No hay registros en esta vista.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% endblock %}

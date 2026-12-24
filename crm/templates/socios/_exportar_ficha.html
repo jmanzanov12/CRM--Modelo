@@ -1,0 +1,53 @@
+{# Ventana para exportar la ficha del socio eligiendo qué secciones salen (Excel o PDF) #}
+<div class="modal fade" id="modalExportarFicha" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+  <form method="get" action="{{ url_for('ficha_exportar.exportar_ficha', socio_id=socio.id) }}" id="formExportarFicha">
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-download"></i> Exportar la ficha de {{ socio.nombre }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted mb-2">Marque lo que quiere que salga. El sistema recuerda su última elección en este equipo.</p>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-exp="todo">Marcar todo</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-exp="nada">Quitar todo</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-exp="basico">Solo lo principal</button>
+    </div>
+    <div class="row row-cols-1 row-cols-md-2 g-1">
+      {% for clave, titulo, defecto, ayuda in SECCIONES_FICHA %}
+      <div class="col"><div class="form-check border rounded px-4 py-1 h-100">
+        <input class="form-check-input" type="checkbox" name="sec" value="{{ clave }}" id="exp_{{ clave }}" data-defecto="{{ '1' if defecto }}" {{ 'checked' if defecto }}>
+        <label class="form-check-label" for="exp_{{ clave }}"><strong>{{ titulo }}</strong><div class="small text-muted">{{ ayuda }}</div></label>
+      </div></div>
+      {% endfor %}
+    </div>
+    <div class="row g-2 mt-2 align-items-end">
+      <div class="col-sm-4"><label class="form-label small mb-0">Historial desde (opcional)</label><input type="date" name="desde" class="form-control form-control-sm"></div>
+      <div class="col-sm-4"><label class="form-label small mb-0">hasta (opcional)</label><input type="date" name="hasta" class="form-control form-control-sm"></div>
+      <div class="col-sm-4 small text-muted">Las fechas acortan gestiones, pagos, acuerdos, documentos, avisos y gastos. Sin fechas sale todo.</div>
+    </div>
+    <div class="small text-danger mt-2 d-none" id="expNada">Marque al menos una sección.</div>
+  </div>
+  <div class="modal-footer justify-content-between">
+    <a class="small" href="{{ url_for('tablero.exportar_socio', socio_id=socio.id) }}" title="Todas las hojas con el detalle completo, para análisis"><i class="bi bi-file-earmark-excel"></i> Histórico completo en Excel</a>
+    <div class="d-flex gap-2">
+      <button class="btn btn-success" name="formato" value="xlsx"><i class="bi bi-file-earmark-excel"></i> Excel</button>
+      <button class="btn btn-danger" name="formato" value="pdf"><i class="bi bi-file-earmark-pdf"></i> PDF</button>
+    </div>
+  </div>
+  </form>
+</div></div></div>
+<script>
+(function () {
+  const f = document.getElementById('formExportarFicha'); if (!f) return;
+  const casillas = [...f.querySelectorAll('input[name=sec]')];
+  const BASICO = ['resumen', 'datos', 'operaciones', 'juicio', 'acuerdos'];
+  try { const g = JSON.parse(localStorage.getItem('exportarFicha') || 'null');
+    if (Array.isArray(g) && g.length) casillas.forEach(c => c.checked = g.includes(c.value)); } catch (e) {}
+  f.querySelectorAll('[data-exp]').forEach(b => b.addEventListener('click', () => {
+    const m = b.dataset.exp; casillas.forEach(c => c.checked = m === 'todo' || (m === 'basico' && BASICO.includes(c.value)));
+  }));
+  f.addEventListener('submit', e => {
+    const marcadas = casillas.filter(c => c.checked).map(c => c.value);
+    document.getElementById('expNada').classList.toggle('d-none', marcadas.length > 0);
+    if (!marcadas.length) { e.preventDefault(); return; }
+    try { localStorage.setItem('exportarFicha', JSON.stringify(marcadas)); } catch (e2) {}
+  });
+})();
+</script>

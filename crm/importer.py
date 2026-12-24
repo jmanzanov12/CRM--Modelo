@@ -27,6 +27,7 @@ from collections import defaultdict
 from openpyxl import load_workbook
 from sqlalchemy import func
 
+from . import gracia, riesgo
 from .models import tipo_proceso_de, Carga, CargaDetalle, HistorialAsignacion, Operacion, Socio, User, db
 from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, limpiar_cedula, limpiar_texto, normalizar
 
@@ -34,22 +35,42 @@ from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, limpiar_cedula,
 # Para aceptar un encabezado nuevo, basta con agregarlo a la lista.
 COLUMNAS = {
     "cedula": ["cedula", "identificacion", "ci", "cedula_socio", "documento", "ruc", "nro_identificacion", "cedula_ruc"],
-    "nombre": ["nombre", "nombres", "socio", "nombre_socio", "cliente", "apellidos_y_nombres", "nombres_completos"],
+    "nombre": ["nombre", "nombres", "socio", "nombre_socio", "cliente", "apellidos_y_nombres", "nombres_completos", "nombre_completo"],
     "numero_operacion": ["numero_operacion", "operacion", "nro_operacion", "no_operacion", "num_operacion",
                          "credito", "numero_credito", "nro_credito", "prestamo", "numero_de_operacion"],
     "tipo_cartera": ["tipo_cartera", "cartera", "tipo"],
     "producto": ["producto", "tipo_credito", "linea_credito", "linea"],
     "agencia": ["agencia", "oficina", "sucursal"],
-    "monto_original": ["monto_original", "monto", "monto_concedido", "monto_credito", "valor_credito"],
+    "monto_original": ["monto_original", "monto", "monto_concedido", "monto_credito", "valor_credito", "monto_desembolsado"],
     "saldo_capital": ["saldo_capital", "capital", "saldo"],
-    "saldo_vencido": ["saldo_vencido", "vencido", "capital_vencido", "valor_vencido"],
-    "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total"],
-    "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso"],
-    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora"],
-    "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento"],
+    # Primero lo que el socio debe pagar para ponerse al día (capital, interés, mora y otros atrasados):
+    # el "saldo vencido" contable del core vale 0 en los primeros días de mora.
+    "saldo_vencido": ["total_atrasado", "valor_atrasado", "total_vencido", "saldo_vencido", "vencido",
+                      "capital_vencido", "valor_vencido"],
+    "saldo_total": ["saldo_total", "total", "total_adeudado", "deuda_total", "valor_total", "total_a_cancelar",
+                    "totala_cancelar", "saldo_a_cancelar"],
+    "saldo_interes": ["saldo_interes", "interes", "intereses", "interes_ordinario", "interes_normal", "interes_corriente",
+                      "interes_vencido", "total_interes", "interes_por_cobrar", "valor_interes"],
+    "saldo_mora": ["interes_mora", "interes_de_mora", "interes_moratorio", "valor_mora", "saldo_mora", "total_mora",
+                   "mora_valor", "interes_por_mora", "interes_mora_atrasado"],
+    "saldo_otros": ["otros", "otros_rubros", "otros_valores", "otros_cargos", "total_otros", "rubros", "otros_conceptos",
+                    "otros_rubros_atrasados"],
+    "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso", "dias_mora_capital"],
+    "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora", "cuotas_atrasadas", "dividendos_vencidos", "cuotas_cap_atrasado",
+                        "cuotas_capital_atrasadas"],
+    "calificacion": ["calificacion", "calificacion_riesgo", "calificacion_de_riesgo", "categoria_riesgo",
+                     "calif", "calificacion_requerida"],
+    # Estado de la cartera del core (VIGENTE / RESOLUCION / VENCIDA / castigo). Si no viene, sale de los días de mora.
+    "estado_cartera": ["estado_cartera", "estado_de_cartera", "estado", "situacion_cartera", "condicion_cartera", "castigado", "castigada", "castigo", "cartera_castigada", "fecha_castigo", "saldo_castigada"],
+    "fecha_concesion": ["fecha_concesion", "fecha_desembolso", "fecha_otorgamiento", "fecha_liquidacion"],
     "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
     "fecha_proximo_pago": ["fecha_proximo_pago", "proximo_pago", "fecha_proxima_cuota", "proxima_cuota",
                            "fecha_proximo_vencimiento"],
+    # Novaciones, refinanciamientos y reestructuraciones con meses de gracia (crm/gracia.py)
+    "origen_operacion": ["origen_operacion", "origen_colocacion", "origen_credito", "origen_de_la_operacion"],
+    "novacion": ["novacion", "es_novacion", "novada", "operacion_novada"],
+    "gracia_meses": ["gracia_capital", "meses_gracia", "meses_de_gracia", "periodo_gracia", "periodo_de_gracia", "gracia"],
+    "fecha_proximo_pago_capital": ["fecha_proximo_pago_capital", "proximo_pago_capital", "fecha_proxima_cuota_capital"],
     "valor_cuota": ["valor_cuota", "cuota", "valor_proxima_cuota", "valor_dividendo", "dividendo", "cuota_mensual"],
     "telefono": ["telefono", "telefono_domicilio", "telefono_fijo", "fono"],
     "celular": ["celular", "movil", "telefono_celular", "whatsapp"],
@@ -59,19 +80,23 @@ COLUMNAS = {
     "direccion_trabajo": ["direccion_trabajo", "direccion_laboral", "lugar_trabajo"],
     "garante": ["garante", "nombre_garante", "garantes"],
     "cedula_garante": ["cedula_garante", "identificacion_garante"],
-    "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso"],
+    "numero_juicio": ["numero_juicio", "juicio", "nro_juicio", "proceso", "numero_proceso", "numero_de_juicio",
+                      "numero_de_proceso", "no_juicio", "nro_proceso", "causa", "numero_causa"],
     "juzgado": ["juzgado", "unidad_judicial", "judicatura"],
     "estado_procesal": ["estado_procesal", "estado_juicio", "etapa_procesal"],
     "tipo_proceso": ["tipo_proceso", "tipo_de_proceso", "procedimiento", "tipo_juicio", "tipo_de_juicio", "via"],
     "asignar_a": ["asignar_a", "responsable", "asignado_a", "usuario_asignado", "abogado", "gestor"],
 }
 OBLIGATORIAS = ("cedula", "nombre", "numero_operacion")
-CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota")
+CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota",
+                           "saldo_interes", "saldo_mora", "saldo_otros")
 CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo", "ciudad")
 CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal",
                           "tipo_proceso")
 
 _ALIAS = {alias: canon for canon, alias_list in COLUMNAS.items() for alias in alias_list}
+# Si el archivo trae dos columnas para el mismo campo, gana la que está antes en la lista de COLUMNAS.
+_RANGO_ALIAS = {alias: i for alias_list in COLUMNAS.values() for i, alias in enumerate(alias_list)}
 
 RESULTADOS = {
     "nuevo": "Nuevo",
@@ -81,6 +106,7 @@ RESULTADOS = {
     "retirado": "Retirado",
     "excluido": "Excluido (doble asignación)",
     "error": "Error",
+    "historico": "Foto histórica",
 }
 
 
@@ -91,46 +117,25 @@ class CargaError(Exception):
     pass
 
 
-def leer_excel(archivo):
-    """Lee la primera hoja del Excel y devuelve una lista de diccionarios con columnas estándar."""
+def leer_excel(archivo, nombre=None, perfil=None):
+    """Lee el archivo de cartera (Excel, .xls, CSV/TXT, ancho fijo, .dbf, XML o JSON) y devuelve una lista
+    de diccionarios con columnas estándar. `perfil` es el perfil del core guardado por el administrador."""
+    from .conectores import FormatoError, aplicar_perfil, leer_tabla
+
     try:
-        wb = load_workbook(archivo, read_only=True, data_only=True)
-    except Exception as exc:  # archivo dañado o no es Excel
-        raise CargaError(f"No se pudo leer el archivo. ¿Es un Excel .xlsx válido? ({exc})")
-    ws = wb.worksheets[0]
-    filas = ws.iter_rows(values_only=True)
-    encabezado = None
-    # Busca la fila de encabezados en las primeras 10 filas (a veces hay títulos arriba).
-    for _ in range(10):
-        fila = next(filas, None)
-        if fila is None:
-            break
-        mapeo = {i: _ALIAS.get(normalizar(c)) for i, c in enumerate(fila)}
-        if sum(1 for v in mapeo.values() if v in OBLIGATORIAS) >= 2:
-            encabezado = mapeo
-            break
+        filas = leer_tabla(archivo, nombre, perfil)
+    except FormatoError as exc:
+        raise CargaError(str(exc))
+    encabezado, resultado = aplicar_perfil(filas, perfil, _ALIAS, OBLIGATORIAS)
     if not encabezado:
         raise CargaError(
             "No se encontró la fila de encabezados. El archivo debe tener al menos las columnas "
-            "Cédula, Nombre y Número de operación. Descargue la plantilla para ver el formato."
+            "Cédula, Nombre y Número de operación (o un perfil del core que diga cómo se llaman). "
+            "Descargue la plantilla para ver el formato."
         )
     faltan = [c for c in OBLIGATORIAS if c not in encabezado.values()]
     if faltan:
         raise CargaError("Faltan columnas obligatorias: " + ", ".join(faltan))
-
-    resultado = []
-    numero_fila = 1
-    for fila in filas:
-        numero_fila += 1
-        if fila is None or all(v is None or str(v).strip() == "" for v in fila):
-            continue
-        registro = {"_fila": numero_fila}
-        for i, valor in enumerate(fila):
-            canon = encabezado.get(i)
-            if canon and canon not in registro:
-                registro[canon] = valor
-        resultado.append(registro)
-    wb.close()
     return resultado
 
 
@@ -181,16 +186,23 @@ class Repartidor:
             self.carga[usuario_id] += delta
 
 
-def asignar(operacion, nuevo_id, motivo, realizado_por=None):
+def asignar(operacion, nuevo_id, motivo, realizado_por=None, causal=None, forma="carga"):
+    """Cambia el responsable y deja el registro (quién, cuándo, de quién a quién, causal, forma y saldo).
+    El registro no se borra nunca. La primera asignación de un caso lleva la causal «Asignación inicial»."""
     if operacion.asignado_a_id == nuevo_id:
         return
+    if operacion.asignado_a_id is None:
+        causal = causal or "Asignación inicial"
     db.session.add(
         HistorialAsignacion(
             operacion=operacion,
             anterior_id=operacion.asignado_a_id,
             nuevo_id=nuevo_id,
-            motivo=motivo,
+            motivo=(motivo or "")[:200],
             realizado_por_id=realizado_por.id if realizado_por else None,
+            causal=(causal or motivo or "")[:120] or None,
+            forma=forma,
+            saldo=operacion.saldo_total,
         )
     )
     operacion.asignado_a_id = nuevo_id
@@ -399,6 +411,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         anterior_tipo = op.tipo_cartera
         saldo_previo = op.saldo_total if resultado != "nuevo" else None
         mora_previa = op.dias_mora if resultado != "nuevo" else None
+        calif_previa = riesgo.de_operacion(op) if resultado != "nuevo" else None
+        estado_previo = riesgo.estado_de_operacion(op) if resultado != "nuevo" else None
         op.tipo_cartera = tipo_cartera
         op.estado = "activa"
         op.fecha_retiro = None
@@ -406,7 +420,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         for campo, valor in datos.items():
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
                 "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante",
-                "fecha_proximo_pago"
+                "fecha_proximo_pago", "calificacion", "estado_cartera", "origen_operacion", "novacion", "gracia_meses",
+                "fecha_proximo_pago_capital"
             ):
                 if valor is None:
                     continue
@@ -416,7 +431,14 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                     continue
                 if campo == "tipo_proceso":
                     valor = tipo_proceso_de(valor)
+                # N° de juicio y procedimiento ya registrados no se cambian con una carga: se mantienen y se avisa
+                # en el detalle de la carga (cambiarlos exige confirmación y motivo en la ficha).
+                if campo in ("numero_juicio", "tipo_proceso") and getattr(op, campo) and str(valor).strip() != getattr(op, campo):
+                    aviso = f"{'N° de juicio' if campo == 'numero_juicio' else 'Procedimiento'} del archivo «{valor}» distinto del registrado «{getattr(op, campo)}»: se mantuvo el registrado."
+                    det.mensaje = (((det.mensaje + " · ") if det.mensaje else "") + aviso)[:300]
+                    continue
                 setattr(op, campo, valor)
+        gracia.actualizar(op)
         if resultado != "nuevo":
             op.saldo_anterior, op.dias_mora_anterior = saldo_previo, mora_previa
         saldo_actual = op.saldo_total or 0
@@ -426,6 +448,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         det.operacion = op
         det.saldo_total, det.saldo_anterior = saldo_actual, saldo_previo
         det.dias_mora, det.dias_mora_anterior = op.dias_mora, mora_previa
+        det.calificacion, det.calificacion_anterior = riesgo.de_operacion(op), calif_previa
+        det.estado_cartera, det.estado_cartera_anterior = riesgo.estado_de_operacion(op), estado_previo
 
         # Asignación
         forzado = datos.get("asignar_a")
@@ -457,7 +481,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                 motivo = "Doble asignación resuelta por la administración: " + texto_decision(conflicto, decision)
                 for o in otras:
                     if o.asignado_a_id == actual:
-                        asignar(o, nuevo, motivo, usuario)
+                        asignar(o, nuevo, motivo, usuario, causal="Doble asignación resuelta", forma="doble")
                     if o.corresponsable_id == nuevo:
                         o.corresponsable_id = None
                 if op.corresponsable_id == nuevo:
@@ -489,7 +513,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         if resultado != "continua" or destino != op.asignado_a_id:
             repartidor.sumar(destino)
         if destino != op.asignado_a_id:
-            asignar(op, destino, motivo, usuario)
+            asignar(op, destino, motivo, usuario,
+                    causal="Doble asignación resuelta" if conflicto and decision != "ambos" else None)
         if op.asignado_a_id:
             responsable_socio[cedula] = op.asignado_a_id
         det.resultado = resultado
@@ -506,18 +531,26 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         raise CargaError("Ninguna fila es válida; no se aplicó ningún cambio. Revise el formato del archivo.")
 
     # Retiros: activas de este tipo que no vinieron en el archivo.
+    # El corte diario del core no trae la cartera castigada (viene en otro reporte): un archivo sin castigadas
+    # no retira las castigadas, y un reporte que solo trae castigadas no retira la cartera normal.
+    trae_castigadas = any(o.estado_cartera == "castigada" for o in operaciones.values() if o.numero in vistos)
+    trae_normales = any(o.estado_cartera != "castigada" for o in operaciones.values() if o.numero in vistos)
     if retirar:
         for op in list(operaciones.values()):
             if op.estado == "activa" and op.tipo_cartera == tipo_cartera and op.numero not in vistos:
                 if op.origen == "manual" and op.ultima_carga_id is None:
                     continue  # registrado a mano y aún no llega del core: no se retira
+                if (op.estado_cartera == "castigada" and not trae_castigadas) or \
+                        (op.estado_cartera != "castigada" and not trae_normales):
+                    continue
                 if solo_usuario is not None and op.asignado_a_id != solo_usuario.id:
                     if op.corresponsable_id == solo_usuario.id:
                         op.corresponsable_id = None  # ya no viene en su cartera: deja de ser corresponsable
                     continue
                 if op.corresponsable_id:
                     # El principal ya no lo trae, pero hay un corresponsable autorizado: queda con él.
-                    asignar(op, op.corresponsable_id, "El responsable principal ya no lo trae en su carga", usuario)
+                    asignar(op, op.corresponsable_id, "El responsable principal ya no lo trae en su carga", usuario,
+                           causal="Pasa al corresponsable")
                     op.corresponsable_id = None
                     continue
                 op.estado = "retirada"
@@ -530,6 +563,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                     nombre=s.nombre if s else None, resultado="retirado", asignado_a_id=op.asignado_a_id,
                     mensaje="No vino en esta carga", saldo_total=0, saldo_anterior=op.saldo_total,
                     dias_mora=op.dias_mora, dias_mora_anterior=op.dias_mora,
+                    calificacion=riesgo.de_operacion(op), calificacion_anterior=riesgo.de_operacion(op),
+                    estado_cartera=riesgo.estado_de_operacion(op), estado_cartera_anterior=riesgo.estado_de_operacion(op),
                 ))
 
     db.session.add_all(detalles)
@@ -556,15 +591,25 @@ def _convertir(fila):
     for campo in CAMPOS_OPERACION_DINERO:
         if campo in fila:
             datos[campo] = a_decimal(fila.get(campo))
-    for campo in ("dias_mora", "cuotas_vencidas"):
+    for campo in ("dias_mora", "cuotas_vencidas", "gracia_meses"):
         if campo in fila:
             datos[campo] = a_entero(fila.get(campo))
-    for campo in ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago"):
+    if "origen_operacion" in fila:
+        datos["origen_operacion"] = gracia.normalizar_origen(fila.get("origen_operacion"))
+    if "novacion" in fila:
+        datos["novacion"] = gracia.leer_novacion(fila.get("novacion"))
+    for campo in ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago", "fecha_proximo_pago_capital"):
         if campo in fila:
             datos[campo] = a_fecha(fila.get(campo))
     for campo in CAMPOS_SOCIO + CAMPOS_OPERACION_TEXTO + ("asignar_a",):
         if campo in fila:
             datos[campo] = limpiar_texto(fila.get(campo))
+    if "calificacion" in fila:
+        from .riesgo import normalizar_calificacion
+        datos["calificacion"] = normalizar_calificacion(fila.get("calificacion"))
+    if "estado_cartera" in fila:
+        # Si el core deja de marcarla (p. ej. se levantó el castigo), se limpia: por eso se guarda también el vacío.
+        datos["estado_cartera"] = riesgo.normalizar_estado_cartera(fila.get("estado_cartera")) or ""
     if "cedula_garante" in fila and fila.get("cedula_garante"):
         datos["cedula_garante"] = limpiar_cedula(fila.get("cedula_garante"))
     if datos.get("saldo_total") is None and datos.get("saldo_capital") is not None:

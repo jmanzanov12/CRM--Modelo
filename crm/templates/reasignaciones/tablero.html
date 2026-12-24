@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block titulo %}Reasignaciones y rotación{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+{% set T = R.total %}
+<style>
+  .viz-root { --serie-1: #257de0; --serie-2: #9bc3f0; --texto-2: #666666; --rejilla: #e9ecef; }
+  .grafico { position: relative; height: 280px; }
+  .kpi .etq { font-size: .8rem; color: #6c757d; }
+  .kpi .cifra { font-size: 1.6rem; font-weight: 600; }
+  .ayuda { cursor: help; color: #6c757d; }
+  .barra { height: 6px; background: var(--rejilla); border-radius: 3px; }
+  .barra > span { display: block; height: 6px; background: var(--serie-1); border-radius: 3px; }
+  @media print { .no-imprimir { display: none !important; } .grafico { height: 200px; } }
+</style>
+<div class="viz-root">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <h1 class="h4 mb-0"><i class="bi bi-arrow-left-right"></i> Reasignaciones y rotación de cartera</h1>
+  <div class="d-flex flex-wrap gap-2 no-imprimir">
+    <a class="btn btn-success" href="{{ url_for('reasignaciones.tablero', exportar=1, **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
+    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir / PDF</button>
+  </div>
+</div>
+<div class="alert alert-secondary small py-2"><i class="bi bi-info-circle"></i> Se puede asignar y reasignar en cualquier fecha, pero <strong>todo queda registrado y no se borra</strong>: quién lo hizo, fecha y hora, de quién a quién y la causal.
+  Lo recuperado en los <strong>primeros {{ DIAS_VENTANA }} días</strong> después de una reasignación se mide aparte, porque puede ser un pago que ya venía. Después de {{ DIAS_VENTANA }} días cuenta como gestión del nuevo responsable (<strong>eficacia general</strong>).
+  Recuperación = baja de saldo entre cortes del core + saldo de las operaciones que salieron.</div>
+
+<form class="card card-body mb-3 py-2 no-imprimir"><div class="row g-2 align-items-end">
+  <div class="col-md-2"><label class="form-label small">Desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ desde.isoformat() }}"></div>
+  <div class="col-md-2"><label class="form-label small">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ hasta.isoformat() }}"></div>
+  <div class="col-md-2"><label class="form-label small">Socio u operación</label><input name="q" class="form-control form-control-sm" placeholder="Cédula, nombre, n.º" value="{{ a.get('q', '') }}"></div>
+  <div class="col-md-2"><label class="form-label small">Causal</label><select name="causal" class="form-select form-select-sm"><option value="">Todas</option>{% for c in causales %}<option {{ 'selected' if a.get('causal') == c }}>{{ c }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Recibe</label><select name="recibe" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('recibe')|int == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Se le quitó a</label><select name="quita" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('quita')|int == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Reasignado por</label><select name="por" class="form-select form-select-sm"><option value="">Todos</option>{% for u in reasignadores %}<option value="{{ u.id }}" {{ 'selected' if a.get('por')|int == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Forma</label><select name="forma" class="form-select form-select-sm"><option value="">Todas</option>{% for k, v in FORMAS.items() %}<option value="{{ k }}" {{ 'selected' if a.get('forma') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Cartera</label><select name="tipo" class="form-select form-select-sm"><option value="">Toda</option>{% for k, v in TIPOS_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if a.get('tipo') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-auto"><button class="btn btn-primary btn-sm">Ver</button> <a class="btn btn-link btn-sm" href="{{ url_for('reasignaciones.tablero') }}">Quitar filtros</a></div>
+</div></form>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg"><div class="card h-100 kpi"><div class="card-body">
+    <div class="etq">Reasignaciones <i class="bi bi-info-circle ayuda" title="Casos (operaciones) que pasaron de un responsable a otro en el periodo. La primera asignación de un caso no cuenta como reasignación."></i></div>
+    <div class="cifra">{{ T.n }}</div><div class="etq">Saldo reasignado {{ T.saldo|dinero }}</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi border-warning"><div class="card-body">
+    <div class="etq">Recuperado en los primeros {{ DIAS_VENTANA }} días <i class="bi bi-info-circle ayuda" title="Lo que bajó el saldo (o salió de cartera) entre la reasignación y {{ DIAS_VENTANA }} días después, mientras el caso seguía con el nuevo responsable. Es lo que hay que mirar con lupa."></i></div>
+    <div class="cifra">{{ T.rec30|dinero }}</div><div class="etq">{{ T.pct30 }} % del saldo · {{ T.n_rec30 }} caso(s) ({{ T.pct_casos30 }} %)</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi {{ 'border-danger' if T.semana }}"><div class="card-body">
+    <div class="etq">Recuperaron en la primera semana <i class="bi bi-info-circle ayuda" title="Casos cuya primera recuperación o pago llegó dentro de los {{ DIAS_SEMANA }} días siguientes a la reasignación: la señal más fuerte de un pago que ya venía."></i></div>
+    <div class="cifra">{{ T.semana }}</div><div class="etq">{{ T.rec_semana|dinero }}</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi border-primary"><div class="card-body">
+    <div class="etq">Eficacia general <i class="bi bi-info-circle ayuda" title="Todo lo recuperado mientras el caso estuvo con el nuevo responsable ÷ saldo reasignado. Lo de después de {{ DIAS_VENTANA }} días ya es gestión propia del nuevo responsable."></i></div>
+    <div class="cifra">{{ T.eficacia }} %</div><div class="etq">Después de {{ DIAS_VENTANA }} días: {{ T.rec_despues|dinero }}</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi"><div class="card-body">
+    <div class="etq">Permanencia promedio <i class="bi bi-info-circle ayuda" title="Días que el responsable anterior tuvo el caso antes de que se lo quitaran, y días que lo lleva (o lo tuvo) el nuevo."></i></div>
+    <div class="cifra">{{ T.permanencia_anterior if T.permanencia_anterior is not none else '—' }} <small class="fs-6">días</small></div><div class="etq">Con el nuevo: {{ T.permanencia_nuevo if T.permanencia_nuevo is not none else '—' }} días</div></div></div></div>
+</div>
+
+{% if R.mes %}
+<div class="card mb-3"><div class="card-header">Reasignaciones por mes: recuperado en los primeros {{ DIAS_VENTANA }} días y después</div>
+  <div class="card-body"><div class="grafico"><canvas id="gMes" aria-label="Recuperado por mes de reasignación"></canvas></div></div></div>
+{% endif %}
+
+{% macro tabla_grupo(titulo, lista, etiqueta, ayuda, extra=None) %}
+<div class="card mb-3"><div class="card-header">{{ titulo }} <i class="bi bi-info-circle ayuda small" title="{{ ayuda }}"></i></div>
+<div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+  <thead><tr><th>{{ etiqueta }}</th><th class="text-end">Reasign.</th><th class="text-end">Saldo</th><th class="text-end">Recup. {{ DIAS_VENTANA }} días</th><th style="width:110px">% {{ DIAS_VENTANA }} días</th><th class="text-end">1.ª semana</th><th class="text-end">Después</th><th class="text-end">Eficacia</th><th class="text-end">Perm. anterior</th>{% if extra %}<th class="text-end">{{ extra[0] }}</th>{% endif %}</tr></thead>
+  <tbody>{% for x in lista %}<tr><td class="small">{{ x.nombre }}</td><td class="small text-end">{{ x.n }}</td><td class="small text-end">{{ x.saldo|dinero }}</td><td class="small text-end">{{ x.rec30|dinero }}</td>
+    <td class="small"><div class="d-flex align-items-center gap-1"><div class="barra flex-grow-1"><span style="width: {{ [x.pct30, 100]|min }}%"></span></div>{{ x.pct30 }}%</div></td>
+    <td class="small text-end {{ 'text-danger fw-semibold' if x.semana }}">{{ x.semana }}</td><td class="small text-end">{{ x.rec_despues|dinero }}</td><td class="small text-end">{{ x.eficacia }} %</td>
+    <td class="small text-end">{{ x.permanencia_anterior ~ ' d' if x.permanencia_anterior is not none else '—' }}</td>{% if extra %}<td class="small text-end">{{ extra[1](x) }}</td>{% endif %}</tr>
+  {% else %}<tr><td colspan="10" class="text-center text-muted py-3">Sin reasignaciones en el periodo.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endmacro %}
+
+<div class="row g-3">
+  <div class="col-xl-6">{{ tabla_grupo('Por causal', R.causal, 'Causal', 'Por qué se reasignó: renuncia, terminación del contrato, redistribución… La causal es obligatoria cuando una persona reasigna.') }}</div>
+  <div class="col-xl-6">{{ tabla_grupo('Por quién reasignó', R.por, 'Reasignado por', 'Quién hizo la reasignación. Fíjese en quien tiene muchos casos que recuperaron en la primera semana.') }}</div>
+  <div class="col-xl-6">{{ tabla_grupo('Por responsable que recibe', R.recibe, 'Nuevo responsable', 'A quién se le dieron los casos: cuánto recuperó en los primeros días (dudoso) y después (gestión propia).') }}</div>
+  <div class="col-xl-6">{{ tabla_grupo('Por responsable al que se le quitó', R.quita, 'Responsable anterior', 'A quién se le quitaron los casos y cuánto tiempo los tuvo antes. Si se recupera poco después de quitárselos, quizá el pago lo gestionó él.') }}</div>
+</div>
+
+{% if R.rotan %}
+<div class="card mb-3"><div class="card-header">Casos que más rotan <i class="bi bi-info-circle ayuda small" title="Casos reasignados en el periodo que han cambiado de responsable dos o más veces en toda su historia."></i></div>
+<div class="table-responsive"><table class="table table-sm tabla-compacta mb-0"><thead><tr><th>Socio</th><th>Operación</th><th class="text-end">Reasignaciones (histórico)</th><th>Responsable actual</th><th class="text-end">Saldo</th></tr></thead><tbody>
+{% for f in R.rotan %}<tr><td class="small"><a href="{{ url_for('main.ficha', socio_id=f.op.socio_id) }}#historial-asignacion">{{ f.op.socio.nombre }}</a><div class="text-muted">{{ f.op.socio.cedula }}</div></td><td class="small">{{ f.op.numero }}</td><td class="small text-end fw-semibold">{{ f.cambios_caso }}</td><td class="small">{{ f.op.asignado_a.nombre if f.op.asignado_a else 'Sin asignar' }}</td><td class="small text-end">{{ f.op.saldo_total|dinero }}</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endif %}
+
+<div class="card mb-3"><div class="card-header">Detalle de reasignaciones ({{ n_filas }}{% if n_filas > filas|length %}, se muestran las {{ filas|length }} más recientes; el Excel trae todas{% endif %})</div>
+<div class="table-responsive"><table class="table table-sm tabla-compacta table-hover mb-0">
+  <thead><tr><th>Fecha y hora</th><th>Socio</th><th>Operación</th><th>De → a</th><th>Causal</th><th>Hecho por</th><th class="text-end">Saldo</th><th class="text-end">Recup. {{ DIAS_VENTANA }} días</th><th class="text-end">1.ª recup.</th><th class="text-end">Después</th><th class="text-end">Días con el anterior</th></tr></thead>
+  <tbody>{% for f in filas %}{% set h = f.h %}<tr class="{{ 'table-warning' if f.semana }}">
+    <td class="small text-nowrap">{{ h.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+    <td class="small"><a href="{{ url_for('main.ficha', socio_id=f.op.socio_id) }}#historial-asignacion">{{ f.op.socio.nombre }}</a><div class="text-muted">{{ f.op.socio.cedula }}</div></td>
+    <td class="small">{{ f.op.numero }}</td>
+    <td class="small">{{ h.anterior.nombre if h.anterior else '' }} → <strong>{{ h.nuevo.nombre if h.nuevo else '' }}</strong></td>
+    <td class="small">{{ h.causal_txt }}{% if h.motivo and h.motivo != h.causal_txt %}<div class="text-muted">{{ h.motivo }}</div>{% endif %}</td>
+    <td class="small">{{ h.realizado_por.nombre if h.realizado_por else 'Sistema' }}<div class="text-muted">{{ h.forma_nombre }}</div></td>
+    <td class="small text-end">{{ f.saldo|dinero }}</td>
+    <td class="small text-end">{{ f.rec30|dinero }}{% if not f.ventana_cerrada %}<div class="text-muted">en curso</div>{% endif %}</td>
+    <td class="small text-end">{% if f.primera is not none %}{{ f.primera }} día(s){% else %}—{% endif %}</td>
+    <td class="small text-end">{{ f.rec_despues|dinero }}</td>
+    <td class="small text-end">{{ f.dias_con_anterior if f.dias_con_anterior is not none else '—' }}</td></tr>
+  {% else %}<tr><td colspan="11" class="text-center text-muted py-3">Sin reasignaciones en el periodo.</td></tr>{% endfor %}</tbody>
+</table></div>
+<div class="card-footer small text-muted">En amarillo: casos cuya primera recuperación llegó en los {{ DIAS_SEMANA }} días siguientes a la reasignación.</div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+(function () {
+  const el = document.getElementById('gMes'); if (!el) return;
+  const css = getComputedStyle(document.querySelector('.viz-root'));
+  const C1 = css.getPropertyValue('--serie-1').trim(), C2 = css.getPropertyValue('--serie-2').trim();
+  const TXT = css.getPropertyValue('--texto-2').trim(), GRID = css.getPropertyValue('--rejilla').trim();
+  Chart.defaults.color = TXT;
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  const dinero = v => '$ ' + Number(v).toLocaleString('es-EC', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  new Chart(el, {type: 'bar', data: {labels: {{ R.mes|map(attribute='nombre')|list|tojson }}, datasets: [
+      {label: 'Primeros {{ DIAS_VENTANA }} días', data: {{ R.mes|map(attribute='rec30')|map('float')|list|tojson }}, backgroundColor: C1, borderRadius: 4, maxBarThickness: 36},
+      {label: 'Después de {{ DIAS_VENTANA }} días', data: {{ R.mes|map(attribute='rec_despues')|map('float')|list|tojson }}, backgroundColor: C2, borderRadius: 4, maxBarThickness: 36}]},
+    options: {maintainAspectRatio: false, plugins: {legend: {position: 'bottom'}, tooltip: {callbacks: {label: c => c.dataset.label + ': ' + dinero(c.parsed.y)}}},
+      scales: {x: {stacked: true, grid: {display: false}, border: {color: GRID}}, y: {stacked: true, beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {callback: v => dinero(v).replace(',00', '')}}}}});
+})();
+</script>
+{% endblock %}

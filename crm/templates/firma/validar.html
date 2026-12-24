@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Validar firma electrónica{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-patch-check"></i> Validar firma electrónica</h1>
+<p class="text-muted small">Suba un PDF firmado electrónicamente (estado de cuenta, certificado, acta, pagaré…). El CRM revisa que no haya sido modificado después de firmarse, quién lo firmó, con qué certificado y si la entidad que lo emitió es de confianza. Los PDF que se cargan en la ficha del socio se revisan solos.</p>
+<div class="row g-3">
+  <div class="col-lg-6">
+    <form method="post" enctype="multipart/form-data" class="card">{{ csrf() }}<div class="card-body">
+      <label class="form-label">Documento PDF</label>
+      <input type="file" name="archivo" accept="application/pdf,.pdf" class="form-control mb-3" required>
+      <p class="small text-muted mb-0">Después de validarlo podrá asignarlo a un socio: queda en su ficha y en su historial de gestión.</p>
+    </div><div class="card-footer bg-white"><button class="btn btn-primary"><i class="bi bi-search"></i> Validar</button></div></form>
+  </div>
+  <div class="col-lg-6">
+    {% if resultado %}
+    <div class="card"><div class="card-header"><i class="bi bi-file-earmark-pdf"></i> {{ nombre }}</div><div class="card-body">
+      {% with res = resultado %}{% include "firma/_resultado.html" %}{% endwith %}
+    </div>
+    {% if token %}<div class="card-footer bg-white">
+      <form method="get" action="{{ url_for('firma.asignar', token=token) }}" class="row g-2 align-items-end">
+        <div class="col-sm-8"><label class="form-label small mb-1"><i class="bi bi-person-plus"></i> Asignar a un socio</label>
+          <input name="q" class="form-control" placeholder="Cédula o nombre del socio" required autofocus></div>
+        <div class="col-sm-4"><button class="btn btn-primary w-100"><i class="bi bi-search"></i> Buscar socio</button></div>
+      </form>
+    </div>{% endif %}</div>
+    {% else %}
+    <div class="card bg-light border-0"><div class="card-body small">
+      <p class="mb-2"><strong>¿Qué significa cada resultado?</strong></p>
+      <p class="mb-1"><span class="badge text-bg-success">Firma válida</span> No fue alterado y el certificado es de una entidad de confianza.</p>
+      <p class="mb-1"><span class="badge text-bg-warning">Firmado, revisar emisor</span> No fue alterado, pero la entidad que emitió el certificado no está en la lista de confianza (agréguela abajo) o no hubo conexión para revisar si fue revocado.</p>
+      <p class="mb-1"><span class="badge text-bg-danger">Firma NO válida</span> Se modificó después de firmar, la firma no corresponde o el certificado está revocado. No lo acepte.</p>
+      <p class="mb-0"><span class="badge text-bg-secondary">Sin firma electrónica</span> Es un PDF sin firma (una imagen escaneada de una firma a mano no es firma electrónica).</p>
+      <p class="mt-2 mb-0 text-muted">Para un respaldo oficial también puede usar el validador de FirmaEC del Ministerio de Telecomunicaciones.</p>
+    </div></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mt-4" id="confianza">
+  <div class="card-header"><i class="bi bi-shield-lock"></i> Entidades de certificación de confianza ({{ raices|length }})</div>
+  <div class="card-body small">
+    <p class="text-muted">Certificados raíz o intermedios de las entidades de certificación acreditadas (Banco Central del Ecuador, Security Data, ANF AC, Consejo de la Judicatura, Uanataca y otras acreditadas por ARCOTEL). Cada entidad los publica en su sitio web como archivo .cer, .crt o .pem.</p>
+    {% if raices %}<ul class="list-group mb-3">{% for r in raices %}<li class="list-group-item d-flex justify-content-between align-items-center">
+      <div><strong>{{ r.nombre }}</strong><div class="text-muted">Emisor: {{ r.emisor }} · vigente {{ r.desde }} al {{ r.hasta }}</div></div>
+      {% if current_user.rol == 'admin' %}<form method="post" action="{{ url_for('firma.confianza') }}">{{ csrf() }}<input type="hidden" name="quitar" value="{{ r.huella }}">
+        <button class="btn btn-sm btn-outline-danger" data-confirmar="¿Quitar esta entidad de la lista de confianza?"><i class="bi bi-trash"></i></button></form>{% endif %}
+    </li>{% endfor %}</ul>
+    {% else %}<p class="text-warning"><i class="bi bi-exclamation-triangle"></i> Aún no hay entidades cargadas: las firmas íntegras aparecerán como «Firmado, revisar emisor».</p>{% endif %}
+    {% if current_user.rol == 'admin' %}
+    <form method="post" action="{{ url_for('firma.confianza') }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-2">{{ csrf() }}
+      <input type="file" name="certificado" class="form-control w-auto" accept=".cer,.crt,.pem,.der" multiple required>
+      <button class="btn btn-outline-primary"><i class="bi bi-plus-circle"></i> Agregar certificados</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

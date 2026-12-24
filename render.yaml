@@ -1,0 +1,42 @@
+# Versión de prueba de ManzCore 360 en Render (https://render.com), plan gratuito.
+# SOLO datos ficticios: no cargue aquí cartera real ni datos de socios reales.
+# Uso: en Render, "New" > "Blueprint", elija este repositorio y esta rama.
+# Render pedirá CRM_ADMIN_CLAVE (clave temporal del usuario admin) y CRM_DEMO_CLAVE
+# (clave de los usuarios de ejemplo); se escriben en Render, nunca en el repositorio.
+services:
+  - type: web
+    name: manzcore360-prueba
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerCommand: sh iniciar-nube.sh
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: manzcore360-prueba-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CRM_ADMIN_CLAVE
+        sync: false
+      - key: CRM_DEMO_CLAVE
+        sync: false
+      - key: CRM_INSTITUCION
+        value: Cooperativa Demo
+      - key: CRM_DETRAS_DE_PROXY
+        value: "1"
+      - key: CRM_SIN_CORREOS
+        value: "1"
+      - key: CRM_SIN_MENSAJES
+        value: "1"
+      - key: CRM_SIN_RESPALDOS
+        value: "1"
+      - key: CRM_SIN_INTEGRACION
+        value: "1"
+databases:
+  - name: manzcore360-prueba-db
+    plan: free
+    region: oregon
+    databaseName: crm
+    user: crm

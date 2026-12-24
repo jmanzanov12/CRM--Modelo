@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "macros.html" import paginacion, firma_fisica %}
+{% block titulo %}Documentos cargados{% endblock %}
+{% block contenido %}
+{% set a = request.args %}
+{% set args_sin_causal = a.to_dict() %}{% set _ = args_sin_causal.pop('causal', None) %}{% set _ = args_sin_causal.pop('page', None) %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-folder2-open"></i> Documentos cargados <small class="text-muted fs-6">{{ total }} en total</small></h1>
+  <a class="btn btn-success" href="{{ url_for('main.exportar_documentos', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar lista</a>
+</div>
+<p class="small text-muted">Todo lo que se sube desde el celular o la web queda guardado en el servidor de la institución, por causal (tipo de documento) y del más reciente al más antiguo. Cada persona ve solo lo de su cartera.</p>
+<form class="card card-body mb-3 py-2">{% if causal %}<input type="hidden" name="causal" value="{{ causal }}">{% endif %}<div class="row g-2 align-items-end">
+  <div class="col-md-3"><label class="form-label">Socio, cédula o archivo</label><input name="q" value="{{ a.get('q', '') }}" class="form-control form-control-sm"></div>
+  <div class="col-md-3"><label class="form-label">Lo que dice el documento</label><input name="contenido" value="{{ a.get('contenido', '') }}" class="form-control form-control-sm" placeholder="Ej.: pagaré, citación, 17230-2026" title="Busca dentro del texto de Word, PDF, fotos y escaneos"></div>
+  <div class="col-md-2"><label class="form-label">Cargado desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ a.get('desde', '') }}"></div>
+  <div class="col-md-2"><label class="form-label">Hasta</label><input type="date" name="hasta" class="form-control form-control-sm" value="{{ a.get('hasta', '') }}"></div>
+  {% if usuarios %}<div class="col-md-2"><label class="form-label">Cargado por</label><select name="usuario" class="form-select form-select-sm"><option value="">Todos</option>{% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if a.get('usuario') == u.id|string }}>{{ u.nombre }}</option>{% endfor %}</select></div>{% endif %}
+  <div class="col-md-1"><label class="form-label">Origen</label><select name="origen" class="form-select form-select-sm"><option value="">Todos</option>{% for k, v in [('movil', 'Celular'), ('web', 'Web'), ('generado', 'Generado')] %}<option value="{{ k }}" {{ 'selected' if a.get('origen') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label">Firma electrónica</label><select name="firma" class="form-select form-select-sm"><option value="">Todas</option><option value="con" {{ 'selected' if a.get('firma') == 'con' }}>Firmados</option>{% for k in ['valida', 'integra', 'invalida'] %}<option value="{{ k }}" {{ 'selected' if a.get('firma') == k }}>{{ ESTADOS_FIRMA[k][0] }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label">Firma física</label><select name="soporte" class="form-select form-select-sm"><option value="">Todas</option>{% for k, v in [('cualquiera', 'Con firma física'), ('original', 'Original'), ('copia', 'Copia simple'), ('copia_certificada', 'Copia certificada'), ('revisar', 'Por revisar (no cuadra)')] %}<option value="{{ k }}" {{ 'selected' if a.get('soporte') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-auto"><div class="form-check"><input class="form-check-input" type="checkbox" name="gps" value="1" id="fGps" {{ 'checked' if a.get('gps') }}><label class="form-check-label small" for="fGps">Con GPS</label></div></div>
+  <div class="col-md-auto"><button class="btn btn-primary btn-sm">Filtrar</button></div>
+</div></form>
+<div class="row g-3">
+  <div class="col-lg-3"><div class="list-group">
+    <a class="list-group-item list-group-item-action d-flex justify-content-between {{ 'active' if not causal }}" href="{{ url_for('main.documentos_cargados', **args_sin_causal) }}">Todas las causales <span class="badge text-bg-light border">{{ total }}</span></a>
+    {% for nombre, n in causales %}<a class="list-group-item list-group-item-action d-flex justify-content-between {{ 'active' if causal == nombre }}" href="{{ url_for('main.documentos_cargados', causal=nombre, **args_sin_causal) }}">{{ nombre }} <span class="badge text-bg-light border">{{ n }}</span></a>{% endfor %}
+  </div></div>
+  <div class="col-lg-9"><div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0 align-middle">
+    <thead><tr><th>Cargado</th><th>Causal</th><th>Documento</th><th>Socio</th><th>Operación / juicio</th><th>Por</th></tr></thead>
+    <tbody>{% for d in pagina.items %}<tr>
+      <td class="small text-nowrap">{{ d.fecha.strftime('%d/%m/%Y %H:%M') }}{% if d.origen == 'movil' %} <i class="bi bi-phone" title="Desde el celular"></i>{% elif d.origen == 'generado' %} <i class="bi bi-file-earmark-word" title="Generado con un modelo"></i>{% endif %}</td>
+      <td class="small"><span class="badge bg-light text-dark border">{{ d.tipo or 'Sin clasificar' }}</span></td>
+      <td class="small"><div class="d-flex gap-2 align-items-center">{% if d.es_imagen %}<a href="{{ url_for('main.leer', doc_id=d.id) }}" class="miniaturas"><img src="{{ url_for('main.ver_documento', doc_id=d.id) }}" alt="" loading="lazy"></a>{% endif %}
+        <div><a href="{{ url_for('main.leer', doc_id=d.id, buscar=request.args.get('contenido', '')) }}" title="Ver y leer dentro del CRM">{{ d.nombre_original }}</a>
+        {% if d.firma_estado and d.firma_estado != 'sin_firma' %}{% set ef = ESTADOS_FIRMA.get(d.firma_estado, ESTADOS_FIRMA['error']) %}<span class="badge text-bg-{{ ef[1] }}"><i class="bi {{ ef[2] }}"></i> {{ ef[0] }}</span>{% endif %}
+        <div>{{ firma_fisica(d, detalle=false) }}</div>
+        <div class="text-muted">{{ d.descripcion or '' }}{% if d.mapa_url %} · <a href="{{ d.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> GPS</a>{% endif %}</div></div></div></td>
+      <td class="small"><a href="{{ url_for('main.ficha', socio_id=d.socio_id) }}#documentos">{{ d.socio.nombre }}</a><div class="text-muted">{{ d.socio.cedula }}</div></td>
+      <td class="small">{{ d.operacion.numero if d.operacion else 'General' }}{% if d.operacion and d.operacion.numero_juicio %}<div class="text-muted">Juicio {{ d.operacion.numero_juicio }}</div>{% endif %}</td>
+      <td class="small">{{ d.usuario.nombre if d.usuario else '' }}</td>
+    </tr>{% else %}<tr><td colspan="6" class="text-center text-muted py-4">No hay documentos con estos filtros.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+  {{ paginacion(pagina, 'main.documentos_cargados') }}</div>
+</div>
+{% endblock %}

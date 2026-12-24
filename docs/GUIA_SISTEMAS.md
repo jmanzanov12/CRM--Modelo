@@ -56,13 +56,16 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `CRM_DETRAS_DE_PROXY` | `1` si está detrás de un proxy HTTPS (activa cookies seguras). |
 | `CRM_HOST`, `PORT` | Dirección y puerto donde escucha (por defecto `0.0.0.0:8000`). |
 | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_USE_TLS` | Correo para alertas (Office 365, Gmail o servidor propio). |
+| `CRM_REMITENTE_USUARIO` | `1` (por defecto): los correos al socio salen desde el correo institucional del usuario si es del mismo dominio que `MAIL_FROM`. La cuenta `MAIL_USERNAME` necesita permiso de **enviar como** (*Send As* en Microsoft 365 o Exchange; alias o relay autorizado en otros servidores) sobre esos usuarios. Si el servidor lo rechaza, el correo sale de la cuenta general con el nombre del usuario y *Responder a* su dirección. `0`: siempre desde la cuenta general. |
 | `CRM_HORA_CORREOS` | Hora de la agenda diaria (por defecto 07:00). |
 | `CRM_SESION_MINUTOS` | Minutos de inactividad antes de cerrar sesión (por defecto 60). |
-| `MAX_UPLOAD_MB` | Tamaño máximo de archivo (por defecto 25). |
+| `MAX_UPLOAD_MB` | Tamaño máximo de archivo (por defecto 100; los cortes completos del core pueden pasar de 50 MB). |
 | `CRM_HORA_RESPALDO` | Hora del respaldo diario (por defecto 02:00). |
 | `CRM_DIAS_RESPALDO` | Días que se conservan los respaldos (por defecto 30). |
 | `CRM_CARPETA_RESPALDOS` | Carpeta de respaldos (por defecto `instance/respaldos`). |
 | `CRM_SIN_MENSAJES` | `1` = no envía SMS ni WhatsApp de verdad (quedan como simulados). Para pruebas. |
+| `CRM_FIRMA_REVOCACION` | `1` (por defecto) consulta en línea (OCSP/CRL) si el certificado de una firma electrónica fue revocado. `0` si el servidor no tiene salida a Internet. |
+| `CRM_MAPA_MOSAICOS` | Capa de calles de los mapas (por defecto OpenStreetMap). Para uso intensivo, un proveedor propio de mosaicos. |
 | `CRM_PG_DUMP` | Ruta de `pg_dump` si no está en el PATH (Windows: `C:\Program Files\PostgreSQL\16\bin\pg_dump.exe`). |
 
 ### Actualizaciones
@@ -79,6 +82,21 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 - Copie esa carpeta fuera del servidor cada día (otro disco o la nube).
 - Documentos: la carpeta `instance/` (o el volumen `datos_crm` en Docker).
 - Pruebe la restauración al menos una vez al trimestre.
+
+### Compatibilidad
+
+- **Usuarios:** cualquier navegador actual (Chrome, Edge, Firefox, Safari) en Windows, Mac y Linux, y en
+  celulares y tabletas Android y iPhone/iPad. En el celular se instala como aplicación desde el navegador
+  (Android: Chrome → *Instalar aplicación*; iPhone: Safari → *Compartir* → *Agregar a inicio*); no
+  depende de tiendas de aplicaciones.
+- **Cámara, GPS y seguimiento en línea** necesitan HTTPS (los navegadores no los permiten sin él). Las
+  fotos HEIC del iPhone se convierten a JPG para verse en cualquier equipo.
+- **Servidor:** Windows Server o Windows 10/11, Linux o Docker, con Python 3.12 o superior; base de datos
+  SQLite (pruebas) o PostgreSQL (recomendado); MySQL o SQL Server son posibles con su controlador y `DATABASE_URL`.
+- **Archivos:** PDF, JPG, PNG, WEBP, HEIC, Word, Excel, TXT y correos (MSG/EML). Exportaciones en Excel
+  y Word.
+- **Otros sistemas:** API REST con llave (docs/API.md) e importación por Excel, para conectar cualquier
+  core financiero.
 
 ## 4. Integración con el core financiero
 

@@ -20,7 +20,7 @@ VISTAS = {
     "acuerdos": "Todos con acuerdo vigente",
     "sin_gestion": "Sin gestión reciente",
     "sin_acuerdo": "Sin acuerdo",
-    "reclamos": "Con reclamo SEPS",
+    "reclamos": "Con reclamo",
     "todos": "Todos los casos",
 }
 
@@ -51,11 +51,9 @@ def _casos():
     from .reclamos import reclamos_abiertos
 
     reclamos = reclamos_abiertos({o.socio_id for o in ops})
-    orden = {"fundado": 0, "en_tramite": 1, "infundado": 2}
     casos = []
     for op in ops:
-        rec = sorted([r for r in reclamos.get(op.socio_id, []) if r.afecta(op.id)],
-                     key=lambda r: orden.get(r.calificacion, 3))
+        rec = [r for r in reclamos.get(op.socio_id, []) if r.afecta(op.id)]  # el más restrictivo primero
         a = acuerdos.get(op.id)
         vencidas = [c for c in a.cuotas if not c.pagada and c.fecha_vencimiento < h] if a else []
         prox = next((c for c in a.cuotas if not c.pagada and c.fecha_vencimiento >= h), None) if a else None
@@ -129,13 +127,13 @@ def exportar_lista():
             g.fecha if g else None, (g.tipo + (f" · {g.resultado}" if g.resultado else "")) if g else "",
             c["dias_sin_gestion"], g.fecha_proxima_accion if g else None, g.proxima_accion if g else "",
             c["socio"].celular,
-            (f"{c['reclamo'].tipo_nombre}: {c['reclamo'].calificacion_nombre}") if c["reclamo"] else "",
+            (f"{c['reclamo'].causa_nombre}: {c['reclamo'].regla_corta}") if c["reclamo"] else "",
         ])
     return exportar.excel(f"seguimiento_{vista}", VISTAS.get(vista, "Seguimiento")[:31], [
         "Cédula", "Socio", "Operación", "Cartera", "Saldo", "Días mora", "Estado procesal", "Responsable",
         "Acuerdo", "Monto acuerdo", "Pagado", "Pagos vencidos", "Monto vencido", "Próximo pago", "Valor próximo pago",
         "Última gestión", "Detalle última gestión", "Días sin gestión", "Próxima acción", "Detalle próxima acción",
-        "Celular", "Reclamo SEPS",
+        "Celular", "Reclamo",
     ], filas)
 
 
@@ -151,7 +149,7 @@ def notificar():
     enviados = sin_correo = repetidos = errores = con_reclamo = por_norma = 0
     for c in _filtrar(casos, vista if vista in VISTAS else "todos", h)[:1000]:
         op = c["op"]
-        if c["reclamo"] and c["reclamo"].calificacion != "infundado":
+        if c["reclamo"]:
             con_reclamo += 1  # los casos con reclamo se contactan uno a uno, con cuidado
             continue
         if not c["socio"].email:
@@ -178,7 +176,7 @@ def notificar():
     if sin_correo:
         partes.append(f"{sin_correo} socio(s) sin correo registrado")
     if con_reclamo:
-        partes.append(f"{con_reclamo} omitido(s) por tener reclamo ante el ente de control")
+        partes.append(f"{con_reclamo} omitido(s) por tener un reclamo abierto")
     if por_norma:
         partes.append(f"{por_norma} no enviado(s) por la norma de contacto (horario, límite diario o el socio pidió "
                       "no recibir correos)")

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, badge_tipo, mora %}
+{% block titulo %}Registrar gestión · {{ socio.nombre }}{% endblock %}
+{% block contenido %}
+{% set activas = operaciones|selectattr('estado', 'equalto', 'activa')|list %}
+{% set op_wa = (activas or [none])[0] %}
+{% set rec_abiertos = reclamos_abiertos %}{% include "reclamos/_aviso.html" %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+  <div>
+    <h1 class="h4 mb-0"><i class="bi bi-pencil-square"></i> Registrar gestión · {{ socio.nombre }}</h1>
+    <div class="text-muted">C.I. <strong class="text-body">{{ socio.cedula }}</strong>
+      {% for j in activas if j.numero_juicio or j.tipo_cartera == 'judicial' %} · <span class="badge bg-danger-subtle text-danger-emphasis fw-normal"><i class="bi bi-bank"></i> Juicio {{ j.numero_juicio or 'sin número' }}{% if j.tipo_proceso %} · {{ TIPOS_PROCESO.get(j.tipo_proceso, j.tipo_proceso).split(' (')[0] }}{% endif %} · {{ j.estado_procesal or 'sin etapa' }}</span>{% endfor %}
+      {% if acuerdo_vigente %} · <span class="badge bg-success-subtle text-success-emphasis fw-normal"><i class="bi bi-file-earmark-check"></i> {{ acuerdo_vigente.tipo_nombre }} vigente</span>{% endif %}</div>
+  </div>
+  {% if not request.args.get('embebido') %}<a class="btn btn-outline-secondary" href="{{ url_for('main.ficha', socio_id=socio.id) }}"><i class="bi bi-person-vcard"></i> Ver la ficha completa</a>{% endif %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3"><div class="card-header bg-primary text-white"><i class="bi bi-plus-circle"></i> Nueva gestión</div>
+      <div class="card-body">
+      {% if reservado %}<p class="mb-0"><i class="bi bi-shield-lock fs-4" style="color:#6f42c1"></i><br>Este socio tiene un reclamo con la <strong>cobranza suspendida</strong>: solo el administrador gestiona.</p>
+      {% elif not activas %}<p class="text-muted mb-0">Este socio no tiene operaciones activas.</p>
+      {% else %}{% with amplio = true %}{% include "socios/_registro_gestion.html" %}{% endwith %}{% endif %}
+      </div></div>
+
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-lightning"></i> Otras acciones sobre el socio</div>
+      <div class="card-body d-flex flex-wrap gap-2">
+        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado or not activas }}><i class="bi bi-file-earmark-check"></i> Acuerdo / acta transaccional</button>
+        <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
+        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
+        <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalPlazo"><i class="bi bi-calendar-event"></i> Escrito, audiencia o plazo</button>
+        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalGasto"><i class="bi bi-receipt"></i> Gasto judicial</button>
+        {% if activas %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Alivio / diferimiento</button>{% endif %}
+        <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
+        {% if op_wa %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAviso" {{ 'disabled' if reservado }}><i class="bi bi-bell"></i> Aviso de pago o mora</button>{% endif %}
+        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Teléfono, correo o dirección nuevos</button>
+        <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalExportarFicha"><i class="bi bi-download"></i> Exportar ficha</button>
+      </div></div>
+  </div>
+
+  <div class="col-lg-4">
+    {% set R = resumen %}
+    <div class="card mb-3 registro-resumen"><div class="card-header"><i class="bi bi-cash-stack"></i> Deuda</div>
+      <div class="card-body py-2">
+        <div class="d-flex justify-content-between"><span>Saldo total</span><span class="valor">{{ R.saldo_total|dinero }}</span></div>
+        <div class="d-flex justify-content-between"><span>Saldo vencido</span><span class="{{ 'text-danger' if R.saldo_vencido > 0 }}">{{ R.saldo_vencido|dinero }}</span></div>
+        <div class="d-flex justify-content-between small text-muted"><span>Días de mora / cuotas atrasadas</span><span>{{ R.dias_mora }} / {{ R.cuotas_atrasadas }}</span></div>
+      </div>
+      <ul class="list-group list-group-flush small">
+        {% for op in activas %}<li class="list-group-item">
+          <div class="d-flex justify-content-between"><strong>{{ op.numero }}</strong>{{ badge_tipo(op.tipo_cartera) }}</div>
+          <div class="d-flex flex-wrap gap-2 text-muted">{% if op.saldo_capital is not none %}<span>Capital {{ op.saldo_capital|dinero }}</span>{% endif %}
+            {% if op.saldo_interes is not none %}<span>Interés {{ op.saldo_interes|dinero }}</span>{% endif %}
+            {% if op.saldo_mora is not none %}<span>Mora {{ op.saldo_mora|dinero }}</span>{% endif %}
+            {% if op.saldo_otros is not none %}<span>Otros {{ op.saldo_otros|dinero }}</span>{% endif %}</div>
+          <div>Total {{ op.saldo_total|dinero }} · {{ mora(op.dias_mora) }}</div>
+          {% if op.numero_juicio or op.estado_procesal %}<div class="text-danger-emphasis"><i class="bi bi-bank"></i> {{ op.numero_juicio or 's/n' }} · {{ op.estado_procesal or 'sin etapa' }}</div>{% endif %}
+        </li>{% endfor %}
+      </ul>
+    </div>
+    {% if acuerdo_vigente %}<div class="card mb-3"><div class="card-header"><i class="bi bi-file-earmark-check"></i> Acuerdo vigente</div>
+      <div class="card-body small">{{ acuerdo_vigente.tipo_nombre }} · {{ acuerdo_vigente.monto_total|dinero }} · saldo {{ acuerdo_vigente.saldo|dinero }}
+        {% if acuerdo_vigente.cuotas_vencidas %}<div class="text-danger">{{ acuerdo_vigente.cuotas_vencidas|length }} cuota(s) vencida(s)</div>{% endif %}</div></div>{% endif %}
+    <div class="card mb-3"><div class="card-header d-flex justify-content-between"><span><i class="bi bi-clock-history"></i> Últimas gestiones</span>
+      <a class="small" href="{{ url_for('main.ficha', socio_id=socio.id) }}#historial" target="_top">Ver todo</a></div>
+      <ul class="list-group list-group-flush small">
+        {% for item in linea[:12] %}{% set x = item.obj %}<li class="list-group-item">
+          {% if item.tipo == 'gestion' %}<div class="d-flex justify-content-between"><strong>{{ 'Avance procesal' if x.categoria == 'judicial' else x.tipo }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>
+            <div>{{ x.resultado or x.estado_procesal or '' }}</div>{% if x.observacion %}<div class="text-muted">{{ x.observacion|truncate(140) }}</div>{% endif %}
+            <div class="text-muted">{{ x.usuario.nombre if x.usuario else '' }}</div>
+          {% elif item.tipo == 'reclamo' %}<div class="d-flex justify-content-between"><strong style="color:#6f42c1">{{ item.texto }}</strong><span class="text-muted">{{ item.fecha|fecha }}</span></div>
+          {% else %}<div class="d-flex justify-content-between"><strong class="text-success">Pago {{ x.monto|dinero }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>{% endif %}
+        </li>{% else %}<li class="list-group-item text-muted">Sin gestiones.</li>{% endfor %}
+      </ul></div>
+  </div>
+</div>
+{% include "socios/_modales.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ estatico('plan_pagos.js') }}"></script>
+<script src="{{ estatico('fotos.js') }}"></script>
+{% include "socios/_scripts_ficha.html" %}
+<script>
+// Cada formulario de esta pestaña vuelve a esta misma pantalla al guardar
+document.querySelectorAll('form[method=post]').forEach(f => {
+  const v = document.createElement('input'); v.type = 'hidden'; v.name = 'volver';
+  v.value = location.pathname + (new URLSearchParams(location.search).get('embebido') ? '?embebido=1' : ''); f.appendChild(v);
+});
+</script>
+{% endblock %}

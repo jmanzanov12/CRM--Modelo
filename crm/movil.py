@@ -6,16 +6,17 @@ from flask import Blueprint, current_app, jsonify, make_response, render_templat
 
 bp = Blueprint("movil", __name__)
 
-VERSION_CACHE = "crm-v1"
+VERSION_CACHE = "crm-v2"
 
 
 @bp.route("/manifest.webmanifest")
 def manifest():
     nombre = current_app.config.get("NOMBRE_INSTITUCION", "Cooperativa")
     resp = jsonify({
-        "name": f"CRM Cobranza · {nombre}", "short_name": f"CRM {nombre}"[:24], "lang": "es",
+        "name": f"{current_app.config.get('MARCA', 'ManzCore 360')} · {nombre}",
+        "short_name": current_app.config.get("MARCA", "ManzCore 360")[:24], "lang": "es",
         "start_url": url_for("main.inicio"), "scope": (request.script_root or "") + "/", "display": "standalone",
-        "background_color": "#ffffff", "theme_color": "#1f4e79",
+        "background_color": "#ffffff", "theme_color": "#1b2a41",
         "icons": [
             {"src": url_for("static", filename="iconos/icono-192.png"), "sizes": "192x192", "type": "image/png"},
             {"src": url_for("static", filename="iconos/icono-512.png"), "sizes": "512x512", "type": "image/png",

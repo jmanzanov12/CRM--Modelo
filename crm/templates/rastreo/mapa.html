@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Equipo en línea{% endblock %}
+{% block contenido %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <h1 class="h4 mb-0"><i class="bi bi-broadcast"></i> Equipo en línea</h1>
+  <span class="small text-muted">Actualizado <span id="hora">—</span> · se actualiza cada minuto</span>
+</div>
+<p class="text-muted small mb-3">Gestores y cobradores con <em>Seguimiento en línea</em> activado en su usuario. Su ubicación se comparte solo mientras tienen la jornada iniciada, dentro del horario {{ reglas.desde.strftime('%H:%M') }}–{{ reglas.hasta.strftime('%H:%M') }} ({% for d in reglas.dias|sort %}{{ DIAS_SEMANA[d][:3] }}{{ ', ' if not loop.last }}{% endfor %}), y con el CRM abierto en el celular.</p>
+{% if not usuarios %}
+<div class="alert alert-info"><i class="bi bi-info-circle"></i> Nadie tiene el seguimiento activado. Actívelo en <a href="{{ url_for('admin.usuarios') if current_user.rol in ('admin', 'jefe_agencia') else '#' }}">Usuarios</a> → editar → «Seguimiento en línea», solo para quien lo requiera, y avísele.</div>
+{% endif %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card mb-3"><div class="list-group list-group-flush" id="equipo"><div class="list-group-item text-muted small">Cargando…</div></div></div>
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-signpost-split"></i> Recorrido del día</div><div class="card-body">
+      <div class="row g-2 mb-2">
+        <div class="col-7"><select id="selUsuario" class="form-select form-select-sm"><option value="">Elija una persona…</option>
+          {% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if sel == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></div>
+        <div class="col-5"><input type="date" id="selFecha" class="form-control form-control-sm" value="{{ dia.isoformat() }}" max="{{ hoy().isoformat() }}"></div>
+      </div>
+      <div id="resumen" class="small text-muted">Elija una persona para ver su recorrido, las visitas registradas con GPS y los kilómetros.</div>
+      <a id="btnExportar" class="btn btn-sm btn-outline-success mt-2 d-none" href="#"><i class="bi bi-file-earmark-excel"></i> Exportar recorrido</a>
+    </div></div>
+    {% if current_user.rol == 'admin' %}
+    <div class="card"><div class="card-header"><a href="#" data-bs-toggle="collapse" data-bs-target="#horario" class="text-decoration-none"><i class="bi bi-clock"></i> Horario y conservación</a></div>
+      <form method="post" action="{{ url_for('rastreo.horario') }}" class="collapse card-body small" id="horario">{{ csrf() }}
+        <div class="d-flex flex-wrap gap-2 mb-2">{% for d in DIAS_SEMANA %}<div class="form-check"><input class="form-check-input" type="checkbox" name="dias" value="{{ loop.index0 }}" id="d{{ loop.index0 }}" {{ 'checked' if loop.index0 in reglas.dias }}><label class="form-check-label" for="d{{ loop.index0 }}">{{ d[:3] }}</label></div>{% endfor %}</div>
+        <div class="row g-2 mb-2"><div class="col-6"><label class="form-label">Desde</label><input type="time" name="desde" class="form-control form-control-sm" value="{{ reglas.desde.strftime('%H:%M') }}"></div>
+          <div class="col-6"><label class="form-label">Hasta</label><input type="time" name="hasta" class="form-control form-control-sm" value="{{ reglas.hasta.strftime('%H:%M') }}"></div></div>
+        <label class="form-label">Conservar las ubicaciones (días)</label><input type="number" name="conservar" min="1" max="3650" class="form-control form-control-sm mb-2" value="{{ reglas.conservar }}">
+        <button class="btn btn-sm btn-primary">Guardar</button></form></div>
+    {% endif %}
+  </div>
+  <div class="col-lg-8"><div id="mapa" class="mapa-grande border rounded"></div>
+    <div class="small text-muted mt-1"><span class="punto en_linea"></span> En línea · <span class="punto sin_senal"></span> Jornada iniciada sin señal reciente · <span class="punto fuera"></span> Fuera de jornada (última posición conocida) · <i class="bi bi-geo-alt-fill text-danger"></i> Visita registrada con GPS</div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+const URL_DATOS = "{{ url_for('rastreo.datos') }}", URL_EXPORTAR = "{{ url_for('rastreo.exportar') }}";
+const COLOR = {en_linea: '#198754', sin_senal: '#fd7e14', fuera: '#6c757d'};
+const ESTADO = {en_linea: 'En línea', sin_senal: 'Sin señal reciente', fuera: 'Fuera de jornada'};
+const mapa = L.map('mapa').setView([-1.8, -78.5], 7);  // Ecuador
+L.tileLayer({{ mapa_mosaicos|tojson }}, {maxZoom: 19, attribution: {{ mapa_atribucion|tojson }}}).addTo(mapa);
+const capaEquipo = L.layerGroup().addTo(mapa), capaRuta = L.layerGroup().addTo(mapa);
+let primeraVez = true;
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const selU = document.getElementById('selUsuario'), selF = document.getElementById('selFecha');
+
+function pintarEquipo(equipo) {
+  capaEquipo.clearLayers();
+  const lista = document.getElementById('equipo'), limites = [];
+  lista.innerHTML = equipo.length ? '' : '<div class="list-group-item text-muted small">Sin personas con seguimiento.</div>';
+  equipo.forEach(p => {
+    const item = document.createElement('a');
+    item.href = '#'; item.className = 'list-group-item list-group-item-action small' + (selU.value == p.id ? ' active' : '');
+    item.innerHTML = `<div class="d-flex justify-content-between"><strong><span class="punto ${p.estado}"></span> ${esc(p.nombre)}</strong><span>${p.gestiones_hoy} gest. hoy</span></div>
+      <div class="${selU.value == p.id ? '' : 'text-muted'}">${ESTADO[p.estado]}${p.jornada_desde ? ' · jornada desde ' + p.jornada_desde : ''}${p.ultima ? ' · visto ' + (p.hace_min < 60 ? 'hace ' + p.hace_min + ' min' : p.ultima) : ' · sin ubicaciones'}${p.bateria != null ? ' · 🔋' + p.bateria + '%' : ''}</div>`;
+    item.addEventListener('click', e => { e.preventDefault(); selU.value = p.id; cargar(true); });
+    lista.appendChild(item);
+    if (p.lat != null) {
+      const m = L.circleMarker([p.lat, p.lng], {radius: 9, color: '#fff', weight: 2, fillColor: COLOR[p.estado], fillOpacity: 1})
+        .bindTooltip(esc(p.nombre), {permanent: p.estado !== 'fuera', direction: 'top', offset: [0, -8]})
+        .bindPopup(`<strong>${esc(p.nombre)}</strong><br>${esc(p.rol)}${p.agencia ? ' · ' + esc(p.agencia) : ''}<br>${ESTADO[p.estado]} · ${esc(p.ultima)}${p.precision ? '<br>Precisión ± ' + p.precision + ' m' : ''}${p.telefono ? `<br><a href="tel:${esc(p.telefono)}">${esc(p.telefono)}</a>` : ''}<br><a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank">Abrir en Google Maps</a>`);
+      m.addTo(capaEquipo); limites.push([p.lat, p.lng]);
+    }
+  });
+  if (primeraVez && limites.length && !selU.value) { mapa.fitBounds(limites, {padding: [40, 40], maxZoom: 15}); }
+}
+
+function pintarRuta(r, centrar) {
+  capaRuta.clearLayers();
+  const res = document.getElementById('resumen'), exp = document.getElementById('btnExportar');
+  if (!r) { exp.classList.add('d-none'); return; }
+  exp.href = `${URL_EXPORTAR}?usuario=${selU.value}&fecha=${selF.value}`; exp.classList.remove('d-none');
+  res.innerHTML = r.puntos.length || r.visitas.length
+    ? `<div><strong>${r.km} km</strong> recorridos${r.inicio ? ` · de ${r.inicio} a ${r.fin}` : ''}</div><div>${r.gestiones} gestiones registradas · ${r.visitas.length} con GPS</div>`
+    : 'No hay ubicaciones ni visitas con GPS ese día.';
+  const linea = r.puntos.map(p => [p.lat, p.lng]);
+  if (linea.length) {
+    L.polyline(linea, {color: '#0d6efd', weight: 4, opacity: .75}).addTo(capaRuta);
+    r.puntos.forEach((p, i) => { if (i === 0 || i === r.puntos.length - 1 || p.evento !== 'posicion')
+      L.circleMarker([p.lat, p.lng], {radius: 5, color: '#0d6efd', fillColor: '#fff', fillOpacity: 1}).bindTooltip(`${p.hora} ${p.evento === 'inicio' ? '(inicio)' : p.evento === 'fin' ? '(fin)' : ''}`).addTo(capaRuta); });
+  }
+  r.visitas.forEach(v => {
+    L.marker([v.lat, v.lng]).bindPopup(`<strong>${v.hora} · ${esc(v.tipo)}</strong><br><a href="${v.url}">${esc(v.socio)}</a><br>${esc(v.resultado)}${v.distancia_domicilio ? '<br>A ' + v.distancia_domicilio + ' del domicilio registrado' : ''}`).addTo(capaRuta);
+    linea.push([v.lat, v.lng]);
+  });
+  if (centrar && linea.length) mapa.fitBounds(linea, {padding: [40, 40], maxZoom: 16});
+}
+
+async function cargar(centrar) {
+  const params = new URLSearchParams();
+  if (selU.value) { params.set('usuario', selU.value); params.set('fecha', selF.value); if (centrar) params.set('registrar', '1'); }
+  try {
+    const d = await (await fetch(`${URL_DATOS}?${params}`, {credentials: 'same-origin'})).json();
+    document.getElementById('hora').textContent = d.hora;
+    pintarEquipo(d.equipo); pintarRuta(d.recorrido, centrar); primeraVez = false;
+  } catch (e) { document.getElementById('hora').textContent = 'sin conexión'; }
+}
+selU.addEventListener('change', () => cargar(true));
+selF.addEventListener('change', () => cargar(true));
+cargar(!!selU.value);
+setInterval(() => cargar(false), 60000);
+</script>
+{% endblock %}

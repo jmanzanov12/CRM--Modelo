@@ -90,6 +90,25 @@ a mano y los acuerdos nunca se sobrescriben con las cargas del core.
   botón para enviar una prueba a su propio celular o correo.
 - Salen solos cada mañana, respetan la norma de contacto, no se repiten y quedan en el historial del
   socio y en el informe SEPS. También se envían a mano desde la ficha (*Aviso de pago o mora*).
+- **Llamada con bot:** el CRM llama al socio y una voz automática lee un guion preestablecido (se edita en
+  pantalla, con los mismos campos). Proveedor: Twilio (voz) o la central telefónica / IVR de su proveedor
+  por dirección web. El guion leído queda escrito en la gestión.
+- **Modo simulación:** para probar sin proveedor; no se envía nada real, pero todo queda registrado como
+  «simulado».
+
+**Gestión automática diaria** (menú *Gestión automática*): si el responsable no registró ninguna gestión
+con un socio en mora hasta la **hora límite** (por defecto 15:00), el CRM le hace hasta **3 gestiones**
+ese día por canales sorteados al azar (correo, llamada con bot, SMS o WhatsApp) y a horas al azar hasta la
+última hora permitida. Con la norma de una gestión diaria por medio, las 3 salen por correo, llamada y
+mensaje (WhatsApp o SMS). Si un canal no se puede usar (sin dato, sin proveedor o fuera de la norma) se
+prueba otro canal libre. Si el asesor gestiona antes, las pendientes se cancelan solas. Solo días hábiles,
+solo al titular y por los medios que él entregó. La pantalla muestra lo programado, lo realizado, lo
+cancelado y los socios sin gestión del asesor por responsable, y se exporta a Excel.
+
+**Varios teléfonos, correos y direcciones por socio** (ficha → *Teléfonos, correos y direcciones*):
+cada dato nuevo se agrega con la **causa** por la que se agrega (obligatoria), de quién es (socio,
+codeudor o garante; nunca terceros), si es el principal y si el socio lo entregó para recibir avisos.
+Nada se borra: un dato que ya no sirve se da de baja con su causa y queda en el historial.
 - La carga de cartera necesita las columnas **Fecha próximo pago** y **Valor cuota** (ya están en la
   plantilla). Los créditos al día se cargan como cartera extrajudicial con 0 días de mora.
 
@@ -136,7 +155,7 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
   20:00, sin feriados, una gestión diaria por medio y por socio (LODC art. 49). Se aplican a todos los
   usuarios, también a las empresas externas, en el formulario, en los correos y en WhatsApp. La API
   registra lo que viene de otros sistemas y marca las observaciones.
-- **Con quién se habló:** cada contacto lo registra. Con terceros no se negocia (norma de datos
+- **Persona contactada:** cada contacto lo registra. Con terceros no se negocia (norma de datos
   crediticios SPDP 2026).
 - **Medios que el socio pidió no usar:** se marcan en la ficha y quedan en la bitácora.
 - **Informe SEPS** (ficha del socio, administración y líderes): Word con marco normativo, resumen de
@@ -162,14 +181,44 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
 - **Metas y comparativo:** metas mensuales de recuperación, acuerdos y gestiones, con avance y
   ranking, contactabilidad, reclamos y gestiones con observación de la norma.
 
-## 11. Control
+## 11. Trabajo de campo, firma electrónica y seguimiento en línea
+
+- **Fotos y GPS:** las fotos de documentos y visitas se toman desde el celular (CRM instalado como
+  aplicación, con HTTPS). Varias fotos se unen en un PDF; cada una guarda dónde se tomó.
+- **Georreferencia del socio:** domicilio y trabajo se fijan en la visita o pegando coordenadas o un
+  enlace de Google Maps. Las visitas muestran la distancia al domicilio: una visita a varios
+  kilómetros merece revisión.
+- **Firma electrónica:** en *Validar firma electrónica → Entidades de confianza* cargue los
+  certificados raíz de las entidades de certificación acreditadas (Banco Central, Security Data, ANF,
+  Consejo de la Judicatura, Uanataca y demás acreditadas por ARCOTEL; cada una los publica en su sitio).
+  Sin ellos, las firmas íntegras salen como *Firmado, revisar emisor*. El servidor consulta en línea si
+  el certificado fue revocado (necesita salida a Internet). Con un PDF ya cargado, el botón
+  <i>Revisar firma</i> lo valida de nuevo. Para respaldo oficial existe el validador de FirmaEC.
+- **Firma física:** cada documento con firma a mano guarda el soporte declarado (original, copia simple o
+  certificada), si fue foto o escaneo (según los datos internos del archivo: marca y modelo del celular,
+  programa del escáner) y si la firma tiene tinta azul. En *Documentos cargados* filtre «Por revisar»
+  para ver los declarados como original sin tinta de color. Pida a los gestores fotos a color: el
+  modo «Es un documento» quita el color y la tinta ya no se puede analizar en el archivo guardado (el
+  análisis se hace antes, sobre la foto original).
+- **Seguimiento en línea:** se activa por usuario (*Usuarios → editar → Seguimiento en línea*), solo
+  para quien lo requiera, y el jefe de agencia puede hacerlo con sus oficiales. Avise por escrito al
+  trabajador (Ley Orgánica de Protección de Datos Personales): solo se registra durante la jornada que
+  él inicia, dentro del horario configurado en *Equipo en línea → Horario y conservación*
+  (por defecto lunes a viernes de 07:00 a 20:00) y las ubicaciones se borran a los 90 días.
+  Ver o exportar un recorrido queda en la bitácora.
+- **Límite técnico:** al ser una aplicación web, el celular envía la ubicación mientras el CRM está
+  abierto (en pantalla o recién minimizado). Si el gestor cierra la aplicación o bloquea el teléfono
+  por mucho tiempo, aparecerá *sin señal reciente*. Un rastreo continuo con la pantalla apagada
+  requeriría una aplicación nativa (Android/iPhone).
+
+## 12. Control
 
 - **Bitácora:** cargas, reasignaciones, cambios de usuarios, acuerdos y configuración, con fecha y
   usuario.
 - **Tablero:** indicadores de recuperación y de gestión, exportables a Excel e imprimibles.
 - **Usuarios inactivos:** al desactivar un usuario, sus casos se reparten entre los demás.
 
-## 12. Buenas prácticas
+## 13. Buenas prácticas
 
 - Haga la carga completa con la misma frecuencia (por ejemplo, cada lunes) para que la comparación sea
   fiel.

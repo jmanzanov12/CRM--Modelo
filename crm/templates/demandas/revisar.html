@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Revisar lote de demandas{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h4 mb-0"><i class="bi bi-collection"></i> Revisar lote de demandas</h1>
+    <div class="text-muted small">Procedimiento: <strong>{{ PROCEDIMIENTOS[procedimiento].split(' (')[0] }}</strong> · Documento que sustenta: <strong>{{ documento }}</strong>
+      · Modelo: <strong>{{ plantilla.nombre if plantilla else 'Predeterminado del sistema' }}</strong>
+      · Saldos del CRM{% if fecha_corte %} (última carga {{ fecha_corte|fecha }}){% endif %}</div></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('demandas.inicio', _anchor='masivas') }}"><i class="bi bi-arrow-left"></i> Cambiar</a>
+</div>
+{% if desconocidos %}<div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> El modelo tiene campos que el sistema no reconoce y que tampoco vienen en el Excel: {% for c in desconocidos %}<code>{{ '{{' ~ c ~ '}}' }}</code> {% endfor %}. Saldrán como «[COMPLETAR: …]».</div>{% endif %}
+{% if extras %}<div class="alert alert-light border small"><i class="bi bi-table"></i> Columnas extra del Excel que se usarán como campos: {% for c in extras %}<code>{{ '{{' ~ c ~ '}}' }}</code> {% endfor %}</div>{% endif %}
+<div class="row g-3 mb-3">
+  <div class="col-4"><div class="card kpi border-success"><div class="card-body"><div class="etiqueta text-success"><i class="bi bi-check-circle"></i> Listas</div><div class="valor">{{ cuenta.verde }}</div></div></div></div>
+  <div class="col-4"><div class="card kpi border-warning"><div class="card-body"><div class="etiqueta text-warning-emphasis"><i class="bi bi-exclamation-circle"></i> Se generan con avisos</div><div class="valor">{{ cuenta.amarillo }}</div></div></div></div>
+  <div class="col-4"><div class="card kpi border-danger"><div class="card-body"><div class="etiqueta text-danger"><i class="bi bi-x-circle"></i> Quedan fuera</div><div class="valor">{{ cuenta.rojo }}</div></div></div></div>
+</div>
+{% if cuenta.verde + cuenta.amarillo %}
+<form method="post" action="{{ url_for('demandas.generar_lote', token=token) }}" class="mb-3">{{ csrf() }}
+  <button class="btn btn-danger btn-lg" data-confirmar="¿Generar {{ cuenta.verde + cuenta.amarillo }} demandas en procedimiento {{ procedimiento }}?"><i class="bi bi-file-zip"></i> Generar {{ cuenta.verde + cuenta.amarillo }} demanda{{ 's' if cuenta.verde + cuenta.amarillo != 1 }}</button>
+  <span class="small text-muted ms-2">Las rojas no se generan.</span></form>
+{% endif %}
+<div class="card"><div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+  <thead><tr><th></th><th>Fila</th><th>Socio</th><th>Operación</th><th>Estado</th><th class="text-end">Saldo (CRM)</th><th>Observaciones</th></tr></thead>
+  <tbody>{% for c in casos %}<tr class="{{ {'verde': '', 'amarillo': 'table-warning', 'rojo': 'table-danger'}[c.color] }}">
+    <td><i class="bi bi-{{ {'verde': 'check-circle-fill text-success', 'amarillo': 'exclamation-circle-fill text-warning', 'rojo': 'x-circle-fill text-danger'}[c.color] }}"></i></td>
+    <td class="small">{{ c.n }}</td>
+    <td>{{ c.nombre or '—' }}<div class="small text-muted">{{ c.cedula }}</div></td>
+    <td class="small">{{ c.operacion }}</td><td class="small">{{ c.estado or '' }}</td>
+    <td class="text-end small">{{ c.saldo|dinero if c.saldo is defined else '' }}</td>
+    <td class="small">{{ c.notas|join(' ') if c.notas else 'Lista' }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

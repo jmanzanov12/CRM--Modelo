@@ -1,0 +1,275 @@
+{% from "macros.html" import csrf, confirmar_reclamo %}
+{% set activas = activas if activas is defined else operaciones|selectattr('estado', 'equalto', 'activa')|list %}
+{% set op_wa = op_wa if op_wa is defined else (activas or [none])[0] %}
+{# ---------- Ventanas (modales) ---------- #}
+<div class="modal fade" id="modalAcuerdo" tabindex="-1"><div class="modal-dialog modal-xl"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.nuevo_acuerdo') }}" enctype="multipart/form-data">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Nuevo acuerdo de pago / acta transaccional</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% if not activas %}<p class="text-muted">No hay operaciones activas.</p>{% elif bloqueo_acuerdo %}<div class="alert alert-danger mb-0"><i class="bi bi-shield-lock"></i> {{ bloqueo_acuerdo }}</div>{% else %}
+    <div class="row g-3">
+      <div class="col-md-3"><label class="form-label">Tipo</label><select name="tipo" class="form-select"><option value="acuerdo">Acuerdo de pago</option><option value="acta">Acta transaccional</option></select></div>
+      <div class="col-md-3"><label class="form-label">Forma del acuerdo</label><select name="formalidad" class="form-select" title="Formal: escrito y firmado. Verbal: pactado por llamada o visita. El acta siempre es formal."><option value="formal">Formal (escrito y firmado)</option><option value="verbal">Verbal</option></select></div>
+      <div class="col-md-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" id="acOp">
+        {% for op in activas %}<option value="{{ op.id }}" data-saldo="{{ op.saldo_total or 0 }}">{{ op.numero }} · saldo {{ op.saldo_total|dinero }}</option>{% endfor %}</select></div>
+      {% if reclamos %}<div class="col-12"><label class="form-label"><i class="bi bi-shield-exclamation"></i> ¿El acuerdo sale de un reclamo?</label>
+        <select name="reclamo_id" class="form-select"><option value="">No, es un acuerdo normal</option>{% for r in reclamos %}<option value="{{ r.id }}" {{ 'selected' if not r.cerrado and r.calificacion == 'fundado' }}>Sí: {{ r.tipo_nombre }} {{ r.fecha|fecha }}{% if r.numero_tramite %} · {{ r.numero_tramite }}{% endif %} · {{ r.calificacion_nombre }}</option>{% endfor %}</select>
+        <div class="form-text">Así todos los usuarios sabrán que es un acuerdo derivado de un reclamo y que la negociación es diferente.</div></div>{% endif %}
+      <div class="col-md-6"><label class="form-label">Fecha del acuerdo</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
+      <div class="col-md-6"><label class="form-label">Forma de pago</label>
+        <div class="btn-group w-100" role="group">
+          <input type="radio" class="btn-check" name="modo_plan" value="personalizado" id="mpPers" checked><label class="btn btn-outline-primary" for="mpPers">Plan de pagos libre</label>
+          <input type="radio" class="btn-check" name="modo_plan" value="iguales" id="mpIg"><label class="btn btn-outline-primary" for="mpIg">Cuotas iguales</label>
+        </div></div>
+      <div class="col-12" id="bloquePers">
+        <p class="small text-muted mb-2">Defina cada fecha y valor. Puede variar montos y agregar abonos extraordinarios (ej.: 500 los días 5, un abono de 2.000, luego 500).</p>
+        {% set plan_inicial = [] %}{% include "_plan_pagos.html" %}
+      </div>
+      <div class="col-12" id="bloqueIguales" style="display:none"><div class="row g-3">
+        <div class="col-md-4"><label class="form-label">Monto total acordado</label><input name="monto_total" id="acMonto" type="number" step="0.01" min="0.01" class="form-control" value="{{ activas[0].saldo_total or '' }}"></div>
+        <div class="col-md-4"><label class="form-label">Cuota inicial (entrada)</label><input name="cuota_inicial" id="acEntrada" type="number" step="0.01" min="0" class="form-control" value="0"></div>
+        <div class="col-md-4"><label class="form-label">N° de cuotas</label><input name="numero_cuotas" id="acCuotas" type="number" min="0" max="360" class="form-control" value="6"></div>
+        <div class="col-md-6"><label class="form-label">Primera cuota</label><input name="fecha_primera_cuota" type="date" class="form-control"></div>
+        <div class="col-md-6"><label class="form-label">Frecuencia</label><select name="frecuencia_dias" class="form-select"><option value="30">Mensual</option><option value="15">Quincenal</option><option value="7">Semanal</option></select></div>
+        <div class="col-12"><div class="alert alert-info py-2 mb-0 small" id="acResumen"></div></div>
+      </div></div>
+      <div class="col-12"><div class="row g-2 p-2 bg-light rounded mx-0">
+        <div class="col-12 small fw-semibold"><i class="bi bi-percent"></i> Condonación (si se perdona parte de la deuda)</div>
+        <div class="col-md-4"><label class="form-label">Deuda reconocida a la fecha</label><input name="deuda_original" id="acDeuda" type="number" step="0.01" min="0" class="form-control" value="{{ activas[0].saldo_total or '' }}"></div>
+        <div class="col-md-4"><label class="form-label">Valor condonado</label><input name="valor_condonado" id="acCondonado" type="number" step="0.01" min="0" class="form-control" placeholder="Se calcula solo"></div>
+        <div class="col-md-4"><label class="form-label">Motivo de la condonación</label><input name="motivo_condonacion" class="form-control" placeholder="Ej.: condonación de intereses de mora"></div>
+        <div class="col-12 small text-muted" id="acCondTexto">Si deja vacío el valor condonado, se calcula como deuda menos el total acordado. Las cargas del core no cambian estos valores.</div>
+      </div></div>
+      <div class="col-12"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="2"></textarea></div>
+      <div class="col-md-6"><label class="form-label"><i class="bi bi-file-earmark-word text-primary"></i> Generar el documento del acuerdo (opcional)</label>
+        <select name="modelo_doc" class="form-select"><option value="">No generar</option>{% for m in modelos_doc if m.tipo in ('acta', 'acuerdo') %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select>
+        <div class="form-text">Se llena solo con los datos del socio y el plan de pagos, y se guarda en Documentos.</div></div>
+      <div class="col-md-6"><label class="form-label">Documento firmado (opcional)</label><input type="file" name="archivo" class="form-control"></div>
+    </div>
+    <p class="small text-muted mt-2 mb-0">El responsable del caso recibirá por correo un aviso antes de cada fecha de pago, el mismo día y si se vence. Si la operación ya tiene un acuerdo vigente, el anterior queda anulado y reemplazado.</p>
+    <div class="mt-2">{{ confirmar_reclamo(reclamos_abiertos|default([]), 'guardar el acuerdo') }}</div>
+    {% endif %}
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>{% if not bloqueo_acuerdo %}<button class="btn btn-success">Guardar acuerdo</button>{% endif %}</div>
+  </form>
+</div></div></div>
+
+{% if op_wa %}
+<div class="modal fade" id="modalAviso" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" id="formAviso" action="{{ url_for('notificaciones.notificar_manual', op_id=op_wa.id) }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-bell"></i> Aviso al socio</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-3"><label class="form-label">Operación</label>
+      <select class="form-select" onchange="document.getElementById('formAviso').action = this.value">{% for o in operaciones if o.estado == 'activa' %}<option value="{{ url_for('notificaciones.notificar_manual', op_id=o.id) }}">{{ o.numero }} · {{ o.dias_mora or 0 }} días de mora{% if o.fecha_proximo_pago %} · próximo pago {{ o.fecha_proximo_pago|fecha }}{% endif %}</option>{% endfor %}</select></div>
+    <div class="mb-3"><label class="form-label">Aviso</label>
+      <div class="form-check"><input class="form-check-input" type="radio" name="tipo" value="preventiva" id="avP" {{ 'checked' if not op_wa.dias_mora }}><label class="form-check-label" for="avP">Recordatorio de pago próximo (cartera preventiva)</label></div>
+      <div class="form-check"><input class="form-check-input" type="radio" name="tipo" value="temprana" id="avT" {{ 'checked' if op_wa.dias_mora }}><label class="form-check-label" for="avT">Aviso amistoso de mora: días de atraso y valor vencido (cartera temprana)</label></div></div>
+    <div class="mb-2"><label class="form-label">Enviar por</label>
+      <div class="d-flex gap-3">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="correo" id="avC" {{ 'checked' if socio.email }}><label class="form-check-label" for="avC">Correo</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="whatsapp" id="avW"><label class="form-check-label" for="avW">WhatsApp</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="sms" id="avS"><label class="form-check-label" for="avS">SMS</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="canal" value="llamada" id="avL"><label class="form-check-label" for="avL">Llamada (bot)</label></div></div></div>
+    <div class="form-text">El texto y el guion de la llamada salen del modelo configurado por la administración. Respeta la norma de contacto y queda en el historial.</div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary"><i class="bi bi-send"></i> Enviar aviso</button></div>
+  </form></div></div></div>
+{% endif %}
+<div class="modal fade" id="modalGenerar" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" id="formGenerar" action="">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Generar documento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% if not modelos_doc %}<p class="text-muted mb-0">No hay modelos activos. Créelos en <a href="{{ url_for('modelos.lista') }}">Modelos de documentos</a>.</p>{% else %}
+    <div class="mb-2"><label class="form-label">Operación</label><select class="form-select" id="genOp">{% for op in operaciones %}<option value="{{ url_for('modelos.generar', op_id=op.id) }}">{{ op.numero }} · {{ op.tipo_nombre }}</option>{% endfor %}</select></div>
+    <div class="mb-2"><label class="form-label">Modelo</label><select name="modelo_id" class="form-select">{% for m in modelos_doc %}<option value="{{ m.id }}">{{ m.tipo_nombre }} · {{ m.nombre }}</option>{% endfor %}</select></div>
+    <p class="small text-muted mb-0">Se llena con los datos del socio, de la operación y de su acuerdo vigente, se descarga en Word y queda guardado en Documentos.</p>
+    {% endif %}
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>{% if modelos_doc %}<button class="btn btn-primary" onclick="this.form.action=document.getElementById('genOp').value; setTimeout(()=>location.reload(), 1500)">Generar y descargar</button>{% endif %}</div>
+  </form>
+</div></div></div>
+
+{% if puede_reclamos %}
+<div class="modal fade" id="modalReclamo" tabindex="-1"><div class="modal-dialog modal-xl"><div class="modal-content">
+  <form method="post" action="{{ url_for('reclamos.nuevo', socio_id=socio.id) }}" enctype="multipart/form-data">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted">El trámite sigue en la plataforma de reclamos de la cooperativa. Aquí se registra lo que todos los que atienden al socio deben saber para no perjudicar el reclamo.</p>
+    {% set r = none %}{% include "reclamos/_campos.html" %}
+    <div class="fw-semibold mt-3 mb-1">Documentos (opcional; también se cargan después)</div>
+    <div class="row g-2">{% for k, v in DOCS_RECLAMO_FORM.items() %}<div class="col-md-4"><label class="form-label small">{{ v }}</label><input type="file" name="doc_{{ k }}" class="form-control form-control-sm" multiple></div>{% endfor %}</div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-dark">Guardar reclamo</button></div>
+  </form>
+</div></div></div>
+{% endif %}
+
+<div class="modal fade" id="modalDatos" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('contactos.nuevo', socio_id=socio.id) }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Agregar teléfono, correo o dirección</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-muted">Puede registrar varios. Los anteriores no se borran: quedan en la lista y en el historial, y las cargas del core ya no sobrescriben lo que usted registre.</p>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label">¿Qué dato?</label><select name="tipo" class="form-select" required>{% for k, v in contactos_mod.TIPOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-6"><label class="form-label">De quién</label><select name="pertenece" class="form-select">{% for k, v in contactos_mod.PERTENECE.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-12"><label class="form-label">Número, correo o dirección</label><input name="valor" class="form-control" required></div>
+      <div class="col-12"><label class="form-label">Causa por la que lo agrega <span class="text-danger">*</span></label>
+        <textarea name="causa" class="form-control" rows="2" required minlength="4" placeholder="Ej.: el socio entregó un número nuevo en la visita; el anterior no contesta"></textarea>
+        <div class="form-text">Ideas: {% for x in contactos_mod.CAUSAS_SUGERIDAS[:4] %}<a href="#" class="causa-sugerida">{{ x }}</a>{{ ' · ' if not loop.last }}{% endfor %}</div></div>
+      <div class="col-12"><label class="form-label">Etiqueta (opcional)</label><input name="etiqueta" class="form-control" placeholder="Ej.: celular del trabajo, casa de la madre"></div>
+      <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="principal" value="1" id="cPrin" checked><label class="form-check-label" for="cPrin">Usar como principal (el que se ve arriba en la ficha)</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="autorizado_avisos" value="1" id="cAut" checked><label class="form-check-label" for="cAut">El socio lo entregó para recibir avisos (se usa en avisos y gestiones automáticas)</label></div>
+        <div class="form-text">Solo datos del socio, su codeudor o su garante: la norma prohíbe usar datos de familiares o terceros para cobrar.</div></div>
+    </div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Guardar</button></div>
+  </form>
+</div></div></div>
+<script>document.querySelectorAll('.causa-sugerida').forEach(a => a.addEventListener('click', e => { e.preventDefault(); a.closest('.col-12').querySelector('textarea').value = a.textContent; }));</script>
+
+<div class="modal fade" id="modalPago" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.nuevo_pago') }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Registrar pago</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% if not activas %}<p class="text-muted">No hay operaciones activas.</p>{% else %}
+    <div class="mb-2"><label class="form-label">Operación</label><select name="operacion_id" class="form-select">{% for op in activas %}<option value="{{ op.id }}">{{ op.numero }}</option>{% endfor %}</select></div>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label">Monto</label><input name="monto" type="number" step="0.01" min="0.01" class="form-control" required></div>
+      <div class="col-6"><label class="form-label">Fecha</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
+    </div>
+    <div class="mt-2"><label class="form-label">Referencia / comprobante</label><input name="referencia" class="form-control"></div>
+    <p class="small text-muted mt-2 mb-0">El pago se aplica automáticamente a las cuotas pendientes del acuerdo vigente. Si el core está integrado, los pagos llegan solos.</p>
+    {% endif %}
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Registrar pago</button></div>
+  </form>
+</div></div></div>
+
+<div class="modal fade" id="modalPlazo" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" id="formPlazo">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Escrito, audiencia o plazo</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-2"><label class="form-label">Operación</label><select class="form-select" id="plazoOp" required>
+      {% for op in operaciones if op.estado == 'activa' %}<option value="{{ url_for('lideres.nuevo_plazo', op_id=op.id) }}">{{ op.numero }}{% if op.numero_juicio %} · juicio {{ op.numero_juicio }}{% endif %}</option>{% endfor %}</select></div>
+    <div class="mb-2"><label class="form-label">Tipo</label><select name="tipo" class="form-select" id="plazoTipo">
+      {% for k, v in TIPOS_PLAZO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="mb-2"><label class="form-label" id="plazoEtiqueta">¿Qué escrito hay que ingresar?</label><input name="descripcion" id="plazoDesc" class="form-control" required maxlength="200" list="sugEscritos" placeholder="Ej.: Escrito de impulso · Solicitud de citación">
+      <datalist id="sugEscritos">{% for x in ESCRITOS_SUGERIDOS %}<option>{{ x }}</option>{% endfor %}</datalist>
+      <datalist id="sugAudiencias">{% for x in AUDIENCIAS_SUGERIDAS %}<option>{{ x }}</option>{% endfor %}</datalist></div>
+    <div class="mb-2"><label class="form-label" id="plazoEtiquetaDet">Contenido o puntos del escrito (opcional)</label><textarea name="detalle" class="form-control" rows="2" maxlength="4000" placeholder="Qué se pide, providencia que lo ordena, documentos que adjuntar…"></textarea></div>
+    <div id="plazoTermino" class="row g-2 mb-2">
+      <div class="col-5"><label class="form-label">Notificado el</label><input type="date" name="fecha_inicio" class="form-control" value="{{ ahora_dt.strftime('%Y-%m-%d') }}"></div>
+      <div class="col-3"><label class="form-label">Días</label><input type="number" min="1" max="365" name="dias" class="form-control"></div>
+      <div class="col-4"><label class="form-label">Cómputo</label><select name="habiles" class="form-select"><option value="1">Hábiles</option><option value="0">Calendario</option></select></div>
+      <div class="form-text">Se excluyen sábados, domingos y los feriados de <em>Cumplimiento normativo</em>. O indique la fecha exacta abajo.</div>
+    </div>
+    <div class="row g-2"><div class="col-7"><label class="form-label">Fecha y hora</label><input type="datetime-local" name="vence" class="form-control"></div>
+      <div class="col-5"><label class="form-label">Lugar</label><input name="lugar" class="form-control" placeholder="Sala, unidad judicial o enlace"></div></div>
+    <div class="mt-2"><label class="form-label">Avisar desde</label><div class="input-group"><input type="number" name="dias_aviso" min="0" max="30" value="3" class="form-control"><span class="input-group-text">días antes</span></div>
+      <div class="form-text">Le llega una alerta y un correo (a usted y al administrador) cada día desde entonces hasta que alguien marque si se cumplió o no.</div></div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-danger">Guardar</button></div></form>
+</div></div></div>
+<div class="modal fade" id="modalGasto" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" id="formGasto">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title">Gasto judicial</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-2"><label class="form-label">Operación</label><select class="form-select" id="gastoOp" required>
+      {% for op in operaciones if op.estado == 'activa' %}<option value="{{ url_for('lideres.nuevo_gasto', op_id=op.id) }}">{{ op.numero }}</option>{% endfor %}</select></div>
+    <div class="alert alert-secondary small py-1 px-2"><i class="bi bi-shield-lock"></i> Indicador interno de cuánto cuesta el juicio: <strong>no se carga al socio</strong> ni a su deuda.</div>
+    <div class="mb-2"><label class="form-label">Tipo de gasto</label><select name="tipo" class="form-select" required>
+      {% for k, v in TIPOS_GASTO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="mb-2"><label class="form-label">Detalle <span class="text-muted small">(opcional)</span></label><input name="concepto" class="form-control" maxlength="150" placeholder="Ej.: avalúo del inmueble, perito Juan Pérez"></div>
+    <div class="row g-2"><div class="col-6"><label class="form-label">Valor</label><input type="number" step="0.01" min="0.01" name="valor" class="form-control" required></div>
+      <div class="col-6"><label class="form-label">Fecha</label><input type="date" name="fecha" class="form-control" value="{{ ahora_dt.strftime('%Y-%m-%d') }}"></div>
+      <div class="col-6"><label class="form-label">Comprobante</label><input name="comprobante" class="form-control"></div>
+      <div class="col-6 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" name="pendiente" value="1" id="gPend" onchange="document.getElementById('gLim').disabled = !this.checked"><label class="form-check-label" for="gPend">Pendiente de pago</label></div></div>
+      <div class="col-6"><label class="form-label small">Pagar hasta (alerta)</label><input type="date" name="fecha_limite" id="gLim" class="form-control" disabled></div></div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-primary">Guardar</button></div></form>
+</div></div></div>
+<div class="modal fade" id="modalAlivio" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('alivios.nuevo', socio_id=socio.id) }}">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-umbrella"></i> Registrar alivio financiero / diferimiento de cuotas</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    {% include "alivios/_campos.html" %}
+    <div class="mt-3"><label class="form-label">Documento de sustento <span class="text-muted small">(solicitud física o electrónica, aceptación del socio, tabla de amortización actualizada)</span></label>
+      <input type="file" name="archivo" multiple class="form-control" accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.eml,.msg">
+      <div class="form-text">Puede registrarlo sin documento: quedará marcado <strong>sin sustento</strong> en alertas y en el tablero hasta que lo suba. El documento se guarda en el expediente del socio.</div></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Registrar alivio</button></div>
+  </form></div></div></div>
+
+{% include "socios/_exportar_ficha.html" %}
+
+<div class="modal fade" id="modalDocumento" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" action="{{ url_for('main.nuevo_documento') }}" enctype="multipart/form-data">{{ csrf() }}
+  <input type="hidden" name="socio_id" value="{{ socio.id }}">
+  <div class="modal-header"><h5 class="modal-title">Subir documento</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-2" data-fotos><input type="file" name="archivo" class="form-control d-none" multiple data-destino>
+      <div class="d-flex gap-2"><button type="button" class="btn btn-outline-primary flex-fill" data-tomar><i class="bi bi-camera"></i> Tomar foto</button>
+        <button type="button" class="btn btn-outline-secondary flex-fill" data-elegir><i class="bi bi-folder2-open"></i> Elegir archivos</button></div>
+      <div class="form-text">Con el celular, tome una foto por página (puede tomar varias seguidas). También PDF, Word o Excel. Los PDF firmados electrónicamente se validan solos.</div>
+      <div class="small text-success mt-1" data-cuenta></div><div class="miniaturas d-flex flex-wrap gap-2 mt-1"></div>
+      <div class="form-check mt-2 d-none" data-si-varias><input class="form-check-input" type="checkbox" name="unir_pdf" value="1" id="dUnir" checked><label class="form-check-label" for="dUnir">Unir las fotos en un solo PDF (una página por foto)</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="modo_documento" value="1" id="dModo"><label class="form-check-label" for="dModo">Es un documento: mejorar la lectura (blanco y negro con más contraste)</label></div>
+      <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="firma_fisica" value="1" id="dFirma"
+        onchange="document.getElementById('dSoporte').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="dFirma"><i class="bi bi-vector-pen"></i> Tiene <strong>firma física</strong> (a mano)</label></div>
+      <div class="border rounded p-2 mt-1 small d-none" id="dSoporte">
+        <div class="mb-1">¿Qué está fotografiando o escaneando?</div>
+        <div class="d-flex flex-wrap gap-3">{% for k, v in [('original', 'El original'), ('copia', 'Una copia simple'), ('copia_certificada', 'Copia certificada / notarizada'), ('no_sabe', 'No sé')] %}
+          <div class="form-check"><input class="form-check-input" type="radio" name="soporte" value="{{ k }}" id="sop{{ k }}"><label class="form-check-label" for="sop{{ k }}">{{ v }}</label></div>{% endfor %}</div>
+        <div class="text-muted mt-1">El CRM detecta si es foto o escaneo y busca tinta azul en la firma (indicio de original). Tome la foto a color y sin marcar «Es un documento».</div>
+      </div></div>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label">Tipo</label><select name="tipo" class="form-select">{% for t in tipos_documento %}<option>{{ t }}</option>{% endfor %}</select></div>
+      <div class="col-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select"><option value="">General del socio</option>{% for op in operaciones %}<option value="{{ op.id }}">{{ op.numero }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="mt-2"><label class="form-label">Descripción</label><input name="descripcion" class="form-control"></div>
+    <div class="mt-2"><input type="hidden" name="latitud" id="dLat"><input type="hidden" name="longitud" id="dLng">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-ubicacion="d"><i class="bi bi-geo-alt"></i> Agregar dónde se tomó (GPS)</button><span class="ms-2" id="dTxt"></span></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Subir</button></div>
+  </form>
+</div></div></div>
+
+<div class="modal fade" id="modalJuicio" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+  <form method="post" id="formJuicio" action="">{{ csrf() }}
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-bank"></i> Datos del juicio · <span id="mjNumero"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <div class="mb-2"><label class="form-label">N° de juicio</label><input name="numero_juicio" id="mjJuicio" class="form-control" maxlength="60" placeholder="Ej.: 10333-2026-00123"></div>
+    <div class="mb-2"><label class="form-label">Procedimiento</label><select name="tipo_proceso" id="mjProceso" class="form-select"><option value="">Seleccione…</option>
+      {% for k, v in TIPOS_PROCESO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+    <div class="mb-2"><label class="form-label">Juzgado / unidad judicial</label><input name="juzgado" id="mjJuzgado" class="form-control" maxlength="150"></div>
+    <div class="alert alert-danger py-2 small mb-0" id="mjAviso" style="display:none">
+      <i class="bi bi-exclamation-triangle-fill"></i> <strong>Atención:</strong> está cambiando un N° de juicio o un procedimiento ya guardado. Si es un error, pulse Cancelar.
+      <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="confirmar_cambio_juicio" value="1" id="mjConfirma">
+        <label class="form-check-label" for="mjConfirma">Confirmo el cambio</label></div>
+      <input name="motivo_cambio_juicio" id="mjMotivo" class="form-control form-control-sm mt-1" maxlength="300" placeholder="Motivo del cambio (obligatorio)"></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Guardar</button></div>
+  </form>
+</div></div></div>
+<script>
+(() => {
+  const f = document.getElementById('formJuicio'); if (!f) return;
+  let orig = {};
+  const revisar = () => {
+    const cambia = (orig.juicio && document.getElementById('mjJuicio').value.trim() !== orig.juicio) ||
+                   (orig.proceso && document.getElementById('mjProceso').value !== orig.proceso);
+    document.getElementById('mjAviso').style.display = cambia ? '' : 'none';
+    document.getElementById('mjConfirma').required = !!cambia; document.getElementById('mjMotivo').required = !!cambia;
+  };
+  document.querySelectorAll('.btn-juicio').forEach(b => b.addEventListener('click', () => {
+    orig = {juicio: b.dataset.juicio, proceso: b.dataset.proceso};
+    f.action = '{{ url_for("registro.datos_juicio", op_id=0) }}'.replace('/0/', '/' + b.dataset.op + '/');
+    document.getElementById('mjNumero').textContent = b.dataset.numero;
+    document.getElementById('mjJuicio').value = b.dataset.juicio; document.getElementById('mjProceso').value = b.dataset.proceso;
+    document.getElementById('mjJuzgado').value = b.dataset.juzgado; document.getElementById('mjConfirma').checked = false;
+    document.getElementById('mjMotivo').value = ''; revisar();
+  }));
+  ['mjJuicio', 'mjProceso'].forEach(id => document.getElementById(id).addEventListener('input', revisar));
+  document.getElementById('mjProceso').addEventListener('change', revisar);
+})();
+</script>

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Exportar a Excel{% endblock %}
+{% macro fila(icono, titulo, texto, url) %}
+<a class="list-group-item list-group-item-action d-flex gap-3 align-items-start" href="{{ url }}">
+  <i class="bi bi-{{ icono }} fs-4 text-success"></i><div><div class="fw-semibold">{{ titulo }}</div><div class="small text-muted">{{ texto }}</div></div>
+  <i class="bi bi-file-earmark-excel ms-auto fs-5 text-success"></i></a>
+{% endmacro %}
+{% block contenido %}
+<h1 class="h4 mb-1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</h1>
+<p class="text-muted">Todo lo registrado en el CRM se descarga en Excel. Cada archivo trae primero la <strong>Cédula</strong> y la <strong>Operación</strong>,
+  para cruzarlo con otros Excel (BUSCARV / BUSCARX o tablas dinámicas). Solo sale la información que usted puede ver.</p>
+
+<div class="card mb-3"><div class="card-header"><i class="bi bi-bank"></i> Socios con juicio</div>
+  <div class="card-body">
+    <form class="row g-2 align-items-end" action="{{ url_for('registro.exportar_juicios') }}">
+      <div class="col-md-3"><label class="form-label small">Procedimiento</label><select name="tipo_proceso" class="form-select form-select-sm"><option value="">Todos</option>
+        {% for k, v in TIPOS_PROCESO.items() %}<option value="{{ k }}">{{ v.split(' (')[0] }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label small">Etapa procesal</label><select name="estado_procesal" class="form-select form-select-sm"><option value="">Todas</option>
+        {% for e in etapas %}<option>{{ e }}</option>{% endfor %}</select></div>
+      <div class="col-md-3"><label class="form-label small">Cédula, nombre, operación o N° juicio</label><input name="q" class="form-control form-control-sm"></div>
+      <div class="col-md-2"><button class="btn btn-success btn-sm w-100"><i class="bi bi-download"></i> Descargar</button></div>
+    </form>
+    <div class="small text-muted mt-2">Socio, cédula, operación, N° de juicio, procedimiento, juzgado, etapa procesal y su fecha, días sin avance, capital, interés, interés de mora, otros,
+      saldo vencido y total, días de mora, calificación, acuerdo vigente y su saldo, último pago, última gestión, próximo escrito o audiencia, gastos judiciales (indicador interno),
+      alivio financiero, cambios de N° de juicio o procedimiento y datos de contacto.</div>
+  </div></div>
+
+<div class="card mb-3"><div class="card-header"><i class="bi bi-diagram-3"></i> Base completa para cruzar</div>
+  <div class="list-group list-group-flush">
+    {{ fila('database', 'Base completa (un libro con todo)', 'Hojas: Socios, Operaciones, Juicios, Gestiones, Acuerdos, Cuotas, Pagos, Escritos y audiencias, Gastos judiciales, Cambios de juicio, Documentos y Alivios.', url_for('registro.exportar_base')) }}
+    {{ fila('bank', 'Base completa solo de socios con juicio', 'El mismo libro, solo con las operaciones que tienen juicio.', url_for('registro.exportar_base', solo_juicios=1)) }}
+    {{ fila('archive', 'Base completa incluyendo operaciones retiradas', 'Activas y retiradas (historial de cargas anteriores).', url_for('registro.exportar_base', estado='')) }}
+  </div></div>
+
+<div class="card mb-3"><div class="card-header"><i class="bi bi-list-ul"></i> Listados</div>
+  <div class="list-group list-group-flush">
+    {{ fila('folder2-open', 'Cartera', 'Operaciones con saldos, mora, juicio y responsable (use los filtros de la pantalla Cartera para acotar).', url_for('main.exportar_cartera')) }}
+    {{ fila('telephone', 'Gestiones', 'Todas las gestiones (cobranza y judiciales) con fecha, hora y usuario.', url_for('main.exportar_gestiones', desde='2000-01-01')) }}
+    {{ fila('file-earmark-check', 'Acuerdos y actas', 'Acuerdos de pago, compromisos y actas transaccionales.', url_for('main.exportar_acuerdos', estado='')) }}
+    {{ fila('calendar-check', 'Cuotas de acuerdos', 'Plan de pagos de cada acuerdo, pagadas y pendientes.', url_for('main.exportar_cuotas')) }}
+    {{ fila('calendar-event', 'Escritos y audiencias', 'Plazos, escritos y audiencias con su cumplimiento.', url_for('lideres.plazos', exportar=1)) }}
+    {{ fila('hourglass-split', 'Riesgo de abandono', 'Juicios sin avance útil y tiempo que falta para el abandono.', url_for('lideres.abandono', exportar=1)) }}
+    {{ fila('receipt', 'Gastos judiciales', 'Indicador interno de gastos por socio, juicio y tipo.', url_for('lideres.gastos', exportar=1)) }}
+    {{ fila('umbrella', 'Alivios financieros', 'Socios con alivio o diferimiento y fechas.', url_for('alivios.exportar_lista')) }}
+    {{ fila('folder2-open', 'Documentos cargados', 'Documentos subidos por causal y fecha.', url_for('main.exportar_documentos')) }}
+    {{ fila('clock-history', 'Histórico completo por socio', 'Gestiones, acuerdos y pagos de todos los periodos.', url_for('tablero.exportar_historico', todo=1)) }}
+  </div></div>
+{% endblock %}

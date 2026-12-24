@@ -1,0 +1,43 @@
+{# Aviso del reclamo en la ficha del socio (y en el registro en otra pestaña). Variables: rec_abiertos, socio,
+   COLORES_REGLA, FONDOS_REGLA, REGLAS_RECLAMO_DETALLE, puede_reclamos #}
+{% from "macros.html" import csrf %}
+{% for r in rec_abiertos %}{% set regla = r.regla_efectiva %}
+<div class="mb-3 rounded-3 p-3 aviso-reclamo" id="aviso-reclamo-{{ r.id }}" style="background:{{ FONDOS_REGLA[regla] }};border:2px solid {{ COLORES_REGLA[regla] }}">
+  <div class="d-flex flex-wrap gap-3 align-items-start">
+    <i class="bi {{ 'bi-shield-lock' if regla == 'suspendida' else 'bi-shield-exclamation' }} fs-1" style="color:{{ COLORES_REGLA[regla] }}"></i>
+    <div class="flex-grow-1" style="min-width:260px">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="fw-bold fs-5">{{ r.tipo_nombre }}: {{ r.causa_nombre }}</span>
+        <span class="badge" style="background:{{ COLORES_REGLA[regla] }};{{ 'color:#000' if regla == 'precaucion' else 'color:#fff' }}">{{ r.regla_corta }}</span>
+        <span class="badge text-bg-light border">{{ r.estado_nombre }}</span>
+      </div>
+      <div class="small text-muted">{{ r.origen or 'Origen sin indicar' }}{% if r.numero_tramite %} · Trámite {{ r.numero_tramite }}{% endif %} · desde el {{ r.fecha|fecha }} ({{ r.dias_abierto }} días) · Op. {{ r.operacion.numero if r.operacion else 'todas' }}{% if r.responsable %} · Responsable: {{ r.responsable.nombre }}{% endif %}</div>
+      <div class="mt-2 p-2 bg-white rounded border"><div class="small text-uppercase fw-semibold" style="color:{{ COLORES_REGLA[regla] }}">Lo establecido</div>
+        <div class="fw-semibold">{{ r.instrucciones or 'Sin indicación escrita: consulte al administrador.' }}</div>
+        <div class="small text-muted">{{ REGLAS_RECLAMO_DETALLE[regla] }}</div></div>
+      {% if r.estado_efectivo != 'en_tramite' and r.comentario_cierre %}<div class="mt-2 p-2 bg-white rounded border"><div class="small text-uppercase fw-semibold" style="color:{{ COLORES_REGLA[regla] }}">{{ r.estado_nombre }}{% if r.fecha_resultado %} · {{ r.fecha_resultado|fecha }}{% endif %}</div><div>{{ r.comentario_cierre }}</div></div>{% endif %}
+      {% if r.estado_efectivo == 'con_acuerdo' and not r.acuerdos_reclamo.count() %}<div class="small mt-2 text-danger"><i class="bi bi-exclamation-triangle"></i> Falta registrar el acuerdo alcanzado en el reclamo.</div>{% endif %}
+      {% if r.motivo %}<div class="small mt-2"><strong>Detalle:</strong> {{ r.motivo }}</div>{% endif %}
+      {% if r.resolucion %}<div class="small"><strong>Resolución u orden de la autoridad{% if r.fecha_resolucion %} ({{ r.fecha_resolucion|fecha }}){% endif %}:</strong> {{ r.resolucion }}</div>{% endif %}
+      {% if r.plazo_cumplimiento and not r.fecha_cumplimiento %}<div class="small {{ 'text-danger fw-semibold' if r.plazo_vencido }}"><i class="bi bi-hourglass-split"></i> Plazo para cumplir: {{ r.plazo_cumplimiento|fecha }}{% if r.plazo_vencido %} (vencido){% endif %}</div>{% endif %}
+      {% for a in r.acuerdos_reclamo.filter_by(estado='vigente').all() + r.acuerdos_reclamo.filter_by(estado='incumplido').all() %}{% set venc = a.cuotas_vencidas %}{% set prox = a.proxima_cuota %}
+      <div class="small mt-2 p-2 rounded {{ 'bg-danger-subtle' if venc else 'bg-success-subtle' }}"><i class="bi bi-file-earmark-check"></i> <strong>{{ a.tipo_nombre }} del reclamo</strong> (aparte de los saldos del CRM):
+        {% if a.monto_acordado is not none %}acordado {{ a.monto_acordado|dinero }}{% endif %}{% if a.saldo_crm is not none %} · saldo CRM al acordar {{ a.saldo_crm|dinero }}{% endif %}{% if a.cuotas %} · pagado {{ a.total_pagado|dinero }}{% endif %}
+        {% if venc %} · <strong class="text-danger">{{ venc|length }} cuota(s) vencida(s)</strong>{% elif prox %} · próxima cuota {{ prox.pendiente|dinero }} el {{ prox.fecha|fecha }}{% endif %}
+        <div class="text-muted">{{ a.descripcion }}</div></div>{% endfor %}
+      {% set pend = r.recordatorios.filter_by(hecho=False).all() %}
+      {% if pend %}<div class="small mt-2">{% for x in pend[:3] %}<div class="{{ 'text-danger fw-semibold' if x.vencido }}"><i class="bi bi-alarm"></i> {{ x.fecha|fecha }}{% if x.hora %} {{ x.hora }}{% endif %}: {{ x.texto }} <span class="text-muted">({{ x.para.nombre if x.para else '' }})</span></div>{% endfor %}</div>{% endif %}
+      {% set ult = r.novedades.first() %}{% if ult %}<div class="small mt-2 text-muted"><i class="bi bi-chat-left-text"></i> Última novedad, {{ ult.fecha|fecha }}{% if ult.usuario %} · {{ ult.usuario.nombre }}{% endif %}: {{ ult.texto|truncate(160) }}</div>{% endif %}
+    </div>
+    <div class="d-flex flex-column gap-2 no-imprimir">
+      <a class="btn btn-sm btn-dark" href="{{ url_for('reclamos.ver', reclamo_id=r.id) }}"><i class="bi bi-folder2-open"></i> Ver reclamo completo</a>
+      <button class="btn btn-sm btn-outline-dark" type="button" data-bs-toggle="collapse" data-bs-target="#novRec{{ r.id }}"><i class="bi bi-chat-left-text"></i> Agregar novedad</button>
+    </div>
+  </div>
+  <form method="post" action="{{ url_for('reclamos.novedad', reclamo_id=r.id) }}" enctype="multipart/form-data" class="collapse mt-2 no-imprimir" id="novRec{{ r.id }}">{{ csrf() }}
+    <input type="hidden" name="volver" value="{{ url_for('main.ficha', socio_id=socio.id) }}">
+    <div class="d-flex flex-wrap gap-2"><input name="texto" class="form-control form-control-sm flex-grow-1" style="min-width:240px" required placeholder="Ej.: el socio llamó y se le recordó lo acordado en el reclamo">
+      <input type="file" name="archivo" class="form-control form-control-sm w-auto"><button class="btn btn-sm btn-primary">Guardar novedad</button></div>
+  </form>
+</div>
+{% endfor %}

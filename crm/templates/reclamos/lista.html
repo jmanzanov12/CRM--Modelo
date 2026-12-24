@@ -1,34 +1,155 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge_reclamo, badge_estado_acuerdo %}
+{% from "macros.html" import badge_reclamo %}
 {% block titulo %}Reclamos{% endblock %}
 {% block contenido %}
-{% set a = request.args %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-  <h1 class="h4 mb-0"><i class="bi bi-shield-exclamation"></i> Reclamos y denuncias ante el ente de control</h1>
-  <a class="btn btn-success" href="{{ url_for('reclamos.exportar_lista', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar</a>
+<style>
+  .viz-root { --serie-1: #257de0; --serie-2: #8a5cd0; --serie-3: #e0a225; --serie-4: #2a9d8f; --texto-2: #666666; --rejilla: #e9ecef; }
+  .grafico { position: relative; height: 260px; }
+  .kpi .etq { font-size: .8rem; color: #6c757d; }
+  .kpi .cifra { font-size: 1.6rem; font-weight: 600; line-height: 1.2; }
+  .ayuda { cursor: help; color: #6c757d; }
+  @media print { .no-imprimir { display: none !important; } .grafico { height: 200px; } }
+</style>
+<div class="viz-root">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+  <h1 class="h4 mb-0"><i class="bi bi-shield-exclamation"></i> Tablero de reclamos</h1>
+  <div class="d-flex flex-wrap gap-2 no-imprimir">
+    <a class="btn btn-success" href="{{ url_for('reclamos.exportar_lista', **f) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
+    <button class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir / PDF</button>
+  </div>
 </div>
+<div class="alert alert-secondary small py-2"><i class="bi bi-info-circle"></i> El trámite de cada reclamo sigue en la plataforma de reclamos de la cooperativa. Este tablero muestra lo que el CRM debe respetar: socios con reclamo, la regla vigente, los acuerdos u órdenes (aparte de los saldos del CRM) y lo que está por vencer. Los reclamos se registran desde la ficha del socio{% if puede %}, botón <em>Registrar reclamo</em>{% endif %}.</div>
+
+{# ---------- Filtros: búsqueda, periodo (rango, mes, año o día) y categorías ---------- #}
+{% set modo = 'dia' if f.get('dia') else ('mes' if f.get('mes') else ('anio' if f.get('anio') else 'rango')) %}
+<form class="card card-body mb-3 py-2 no-imprimir" id="filtros"><div class="row g-2 align-items-end">
+  <div class="col-md-3"><label class="form-label small">Socio o trámite</label><input name="q" class="form-control form-control-sm" placeholder="Cédula, nombre o n.º de trámite" value="{{ f.get('q', '') }}"></div>
+  <div class="col-md-2"><label class="form-label small">Periodo</label><select class="form-select form-select-sm" id="modoPeriodo">
+    {% for k, v in [('rango', 'Desde / hasta'), ('mes', 'Un mes'), ('anio', 'Un año'), ('dia', 'Un día')] %}<option value="{{ k }}" {{ 'selected' if modo == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-3" data-periodo="rango"><label class="form-label small">Desde · hasta</label><div class="d-flex gap-1"><input type="date" name="desde" class="form-control form-control-sm" value="{{ f.get('desde', '') }}"><input type="date" name="hasta" class="form-control form-control-sm" value="{{ f.get('hasta', '') }}"></div></div>
+  <div class="col-md-2" data-periodo="mes"><label class="form-label small">Mes</label><input type="month" name="mes" class="form-control form-control-sm" value="{{ f.get('mes', '') }}"></div>
+  <div class="col-md-2" data-periodo="anio"><label class="form-label small">Año</label><select name="anio" class="form-select form-select-sm"><option value="">—</option>{% for a in anios %}<option {{ 'selected' if f.get('anio') == a|string }}>{{ a }}</option>{% endfor %}</select></div>
+  <div class="col-md-2" data-periodo="dia"><label class="form-label small">Día</label><input type="date" name="dia" class="form-control form-control-sm" value="{{ f.get('dia', '') }}"></div>
+  <div class="col-md-2"><label class="form-label small">Causa</label><select name="causa" class="form-select form-select-sm"><option value="">Todas</option>{% for c in CAUSAS %}<option {{ 'selected' if f.get('causa') == c }}>{{ c }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Origen</label><select name="origen" class="form-select form-select-sm"><option value="">Todos</option>{% for o in ORIGENES %}<option {{ 'selected' if f.get('origen') == o }}>{{ o }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Estado</label><select name="estado" class="form-select form-select-sm"><option value="">Todos</option><option value="abiertos" {{ 'selected' if f.get('estado') == 'abiertos' }}>Solo abiertos</option>{% for k, v in ESTADOS.items() %}<option value="{{ k }}" {{ 'selected' if f.get('estado') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Regla</label><select name="regla" class="form-select form-select-sm"><option value="">Todas</option>{% for k, v in REGLAS.items() %}<option value="{{ k }}" {{ 'selected' if f.get('regla') == k }}>{{ v.split(':')[0] }}</option>{% endfor %}</select></div>
+  <div class="col-md-auto"><button class="btn btn-primary btn-sm">Ver</button>{% if filtrado %} <a class="btn btn-link btn-sm" href="{{ url_for('reclamos.lista') }}">Quitar filtros</a>{% endif %}</div>
+</div></form>
+{% set d, h = R.periodo %}
+{% if d or h %}<div class="small text-muted mb-2"><i class="bi bi-calendar3"></i> Periodo: {{ d|fecha if d else 'inicio' }} a {{ h|fecha if h else 'hoy' }} (por fecha del reclamo)</div>{% endif %}
+
+{# ---------- Indicadores ---------- #}
 <div class="row g-3 mb-3">
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Fundados (abiertos)</div><div class="fs-3 fw-semibold">{{ conteo.fundado }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">En trámite</div><div class="fs-3 fw-semibold">{{ conteo.en_tramite }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Sin fundamento (abiertos)</div><div class="fs-3 fw-semibold">{{ conteo.infundado }}</div></div></div></div>
-  <div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-muted">Cerrados</div><div class="fs-3 fw-semibold">{{ conteo.cerrados }}</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi border-primary"><div class="card-body">
+    <div class="etq">Reclamos vigentes <i class="bi bi-info-circle ayuda" title="Reclamos que aún pesan sobre la gestión (en trámite, atendidos o con acuerdo por cumplir). Debajo: improcedentes y con acuerdo cumplido, que ya siguen la cobranza normal."></i></div>
+    <div class="cifra">{{ R.abiertos }}</div><div class="etq">{{ R.total }} en el periodo · {{ R.por_estado.improcedente }} improcedentes · {{ R.cerrados - R.por_estado.improcedente }} con acuerdo cumplido</div></div></div></div>
+  <div class="col-6 col-lg"><a class="text-decoration-none text-body" href="{{ url_for('reclamos.lista', regla='suspendida') }}"><div class="card h-100 kpi" style="border-color:{{ COLORES.suspendida }}"><div class="card-body">
+    <div class="etq">Cobranza suspendida <i class="bi bi-info-circle ayuda" title="Socios a los que no se les llama, escribe ni demanda hasta nueva orden."></i></div>
+    <div class="cifra" style="color:{{ COLORES.suspendida }}">{{ R.por_regla.suspendida }}</div>
+    <div class="etq">Con acuerdo o según lo establecido: {{ R.por_regla.segun_establecido }} · Atendidos (no se recomienda gestionar): {{ R.por_regla.no_recomendado }} · Precaución: {{ R.por_regla.precaucion }}</div></div></div></a></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi {{ 'border-danger' if R.incumplidos }}"><div class="card-body">
+    <div class="etq">Acuerdos del reclamo activos <i class="bi bi-info-circle ayuda" title="Acuerdos, actas u órdenes de la autoridad vigentes o incumplidos. Debajo, cuántos tienen cuotas vencidas."></i></div>
+    <div class="cifra">{{ R.acuerdos_activos }}</div><div class="etq {{ 'text-danger fw-semibold' if R.incumplidos }}">{{ R.incumplidos|length }} con cuotas vencidas</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi"><div class="card-body">
+    <div class="etq">Acordado vs. saldo del CRM <i class="bi bi-info-circle ayuda" title="Monto que los socios pagarán según los acuerdos activos y la diferencia con el saldo que tenía el CRM al acordar (lo que el acuerdo deja de cobrar)."></i></div>
+    <div class="cifra">{{ R.monto_acordado|dinero }}</div><div class="etq">Diferencia con el CRM {{ R.diferencia_crm|dinero }} · pagado {{ R.pagado_acuerdos|dinero }}</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi {{ 'border-warning' if R.plazos_vencidos or R.recordatorios_vencidos }}"><div class="card-body">
+    <div class="etq">Por atender <i class="bi bi-info-circle ayuda" title="Plazos para cumplir lo acordado u ordenado que ya vencieron sin cumplirse, y recordatorios vencidos sin marcar como hechos."></i></div>
+    <div class="cifra">{{ R.plazos_vencidos|length + R.recordatorios_vencidos|length }}</div><div class="etq">{{ R.plazos_vencidos|length }} plazo(s) vencido(s) · {{ R.recordatorios_vencidos|length }} recordatorio(s) vencido(s) · {{ R.recordatorios_hoy|length }} para hoy</div></div></div></div>
+  <div class="col-6 col-lg"><div class="card h-100 kpi"><div class="card-body">
+    <div class="etq">Monto en controversia <i class="bi bi-info-circle ayuda" title="Suma de lo que reclaman los socios en los reclamos abiertos, y cuántos días llevan abiertos en promedio."></i></div>
+    <div class="cifra">{{ R.monto_controversia|dinero }}</div><div class="etq">{{ R.dias_promedio }} días abiertos en promedio</div></div></div></div>
 </div>
-<form class="d-flex flex-wrap gap-2 mb-3">
-  <input name="q" class="form-control form-control-sm w-auto" placeholder="Cédula, nombre o trámite" value="{{ a.get('q', '') }}">
-  <select name="calificacion" class="form-select form-select-sm w-auto"><option value="">Todas las calificaciones</option>{% for k, v in CALIF.items() %}<option value="{{ k }}" {{ 'selected' if a.get('calificacion') == k }}>{{ v }}</option>{% endfor %}</select>
-  <select name="estado" class="form-select form-select-sm w-auto">{% for k, v in [('abiertos', 'Abiertos'), ('cerrados', 'Cerrados'), ('todos', 'Todos')] %}<option value="{{ k }}" {{ 'selected' if a.get('estado', 'abiertos') == k }}>{{ v }}</option>{% endfor %}</select>
-  <button class="btn btn-sm btn-primary">Filtrar</button>
-</form>
-<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
-  <thead><tr><th>Fecha</th><th>Socio</th><th>Reclamo</th><th>Motivo / resolución</th><th>Trato a seguir</th><th>Acuerdos derivados</th><th></th></tr></thead>
-  <tbody>{% for r in reclamos %}
+
+{# ---------- Gráficos ---------- #}
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Evolución mensual: reclamos nuevos y cerrados (12 meses)</div><div class="card-body"><div class="grafico"><canvas id="gMes"></canvas></div></div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Año contra año: reclamos nuevos por mes</div><div class="card-body">{% if R.por_anio %}<div class="grafico"><canvas id="gAnio"></canvas></div>{% else %}<p class="text-muted small mb-0">Aún no hay reclamos.</p>{% endif %}</div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Reclamos por causa</div><div class="card-body">{% if R.por_causa %}<div class="grafico"><canvas id="gCausa"></canvas></div>{% else %}<p class="text-muted small mb-0">Sin datos con estos filtros.</p>{% endif %}</div></div></div>
+  <div class="col-lg-3"><div class="card h-100"><div class="card-header small fw-semibold">Vigentes por regla</div><div class="card-body"><div class="grafico"><canvas id="gRegla"></canvas></div></div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header small fw-semibold">Resultado de los reclamos</div><div class="card-body"><div class="grafico"><canvas id="gResultado"></canvas></div></div></div></div>
+  <div class="col-lg-3"><div class="card h-100"><div class="card-header small fw-semibold">Acuerdos del reclamo por estado</div><div class="card-body"><div class="grafico"><canvas id="gAcuerdos"></canvas></div></div></div></div>
+</div>
+
+{% if R.incumplidos or R.plazos_vencidos or R.recordatorios_vencidos %}
+<div class="card mb-3 border-danger"><div class="card-header bg-danger-subtle small fw-semibold"><i class="bi bi-exclamation-octagon"></i> Para atender hoy</div>
+  <ul class="list-group list-group-flush small">
+    {% for a in R.incumplidos %}<li class="list-group-item"><a href="{{ url_for('reclamos.ver', reclamo_id=a.reclamo_id) }}#acuerdo">{{ a.socio.nombre }}</a> · {{ a.tipo_nombre }}: {{ a.cuotas_vencidas|length }} cuota(s) vencida(s) desde el {{ a.cuotas_vencidas[0].fecha|fecha }}</li>{% endfor %}
+    {% for r in R.plazos_vencidos %}<li class="list-group-item"><a href="{{ url_for('reclamos.ver', reclamo_id=r.id) }}">{{ r.socio.nombre }}</a> · plazo para cumplir vencido el {{ r.plazo_cumplimiento|fecha }} ({{ r.causa_nombre }})</li>{% endfor %}
+    {% for x in R.recordatorios_vencidos %}<li class="list-group-item"><a href="{{ url_for('reclamos.ver', reclamo_id=x.reclamo_id) }}#recordatorios">{{ x.reclamo.socio.nombre }}</a> · recordatorio del {{ x.fecha|fecha }}: {{ x.texto }} ({{ x.para.nombre if x.para else '' }})</li>{% endfor %}
+  </ul></div>
+{% endif %}
+
+<div class="card"><div class="card-header small fw-semibold">Reclamos ({{ reclamos|length }})</div><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Fecha</th><th>Socio</th><th>Reclamo</th><th>Estado</th><th>Lo establecido</th><th>Acuerdo del reclamo</th><th class="text-end">Días</th><th></th></tr></thead>
+  <tbody>{% for r in reclamos %}{% set ac = r.acuerdos_reclamo.all() %}
   <tr><td class="small">{{ r.fecha|fecha }}</td>
-    <td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=r.socio_id) }}#reclamos">{{ r.socio.nombre }}</a><div class="small text-muted">{{ r.socio.cedula }} · Op. {{ r.operacion.numero if r.operacion else 'todas' }}</div></td>
-    <td>{{ badge_reclamo(r) }}{% if r.cerrado %} <span class="badge bg-secondary">Cerrado</span>{% endif %}<div class="small text-muted">{{ r.origen or '' }}{% if r.numero_tramite %} · {{ r.numero_tramite }}{% endif %}</div></td>
-    <td class="small">{{ (r.motivo or '')|truncate(90) }}{% if r.resolucion %}<div class="text-muted">Resolución: {{ r.resolucion|truncate(90) }}</div>{% endif %}</td>
-    <td class="small">{{ r.instrucciones or '—' }}</td>
-    <td class="small">{% for ac in acuerdos.get(r.id, []) %}<div>{{ ac.tipo_nombre }} {{ badge_estado_acuerdo(ac.estado) }}</div>{% else %}—{% endfor %}</td>
-    <td><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('reclamos.editar', reclamo_id=r.id) }}">Abrir</a></td></tr>
-  {% else %}<tr><td colspan="7" class="text-center text-muted py-4">No hay reclamos con estos filtros. Se registran desde la ficha del socio, botón <em>Registrar reclamo</em>.</td></tr>{% endfor %}</tbody>
+    <td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=r.socio_id) }}">{{ r.socio.nombre }}</a><div class="small text-muted">{{ r.socio.cedula }} · Op. {{ r.operacion.numero if r.operacion else 'todas' }}</div></td>
+    <td>{{ badge_reclamo(r) }}<div class="small text-muted">{{ r.origen or '' }}{% if r.numero_tramite %} · {{ r.numero_tramite }}{% endif %}</div></td>
+    <td class="small">{{ r.estado_nombre }}{% if r.plazo_vencido %}<div class="text-danger">Plazo vencido</div>{% endif %}</td>
+    <td class="small">{{ (r.instrucciones or '—')|truncate(110) }}</td>
+    <td class="small">{% for a in ac %}<div>{{ a.tipo_nombre }} · {{ a.estado_nombre }}{% if a.cuotas_vencidas and a.estado in ('vigente', 'incumplido') %} <span class="text-danger">({{ a.cuotas_vencidas|length }} vencidas)</span>{% endif %}</div>{% else %}—{% endfor %}</td>
+    <td class="small text-end">{{ r.dias_abierto }}</td>
+    <td><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('reclamos.ver', reclamo_id=r.id) }}">Abrir</a></td></tr>
+  {% else %}<tr><td colspan="8" class="text-center text-muted py-4">No hay reclamos con estos filtros.</td></tr>{% endfor %}</tbody>
 </table></div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+(function () {
+  // Periodo: muestra solo el selector elegido y vacía los demás para que no se mezclen
+  const modo = document.getElementById('modoPeriodo');
+  function periodo() {
+    document.querySelectorAll('[data-periodo]').forEach(function (d) {
+      const activo = d.dataset.periodo === modo.value;
+      d.classList.toggle('d-none', !activo);
+      d.querySelectorAll('input,select').forEach(function (i) { i.disabled = !activo; });
+    });
+  }
+  modo.addEventListener('change', periodo); periodo();
+
+  const css = getComputedStyle(document.querySelector('.viz-root'));
+  const S = [1, 2, 3, 4].map(n => css.getPropertyValue('--serie-' + n).trim());
+  const TXT = css.getPropertyValue('--texto-2').trim(), GRID = css.getPropertyValue('--rejilla').trim();
+  Chart.defaults.color = TXT;
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  const ejeValor = {beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {precision: 0}};
+  const ejeCat = {grid: {display: false}, border: {color: GRID}};
+  function crear(id, cfg) { const el = document.getElementById(id); if (el) new Chart(el, cfg); }
+  const leyenda = {display: true, position: 'bottom', labels: {boxWidth: 12}};
+
+  crear('gMes', {type: 'bar', data: {labels: {{ R.meses|tojson }}, datasets: [
+      {label: 'Nuevos', data: {{ R.nuevos_mes|tojson }}, backgroundColor: S[0], borderRadius: 4, maxBarThickness: 22},
+      {label: 'Cerrados', data: {{ R.cerrados_mes|tojson }}, backgroundColor: S[3], borderRadius: 4, maxBarThickness: 22}]},
+    options: {maintainAspectRatio: false, plugins: {legend: leyenda}, scales: {x: ejeCat, y: ejeValor}}});
+
+  const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const porAnio = {{ R.por_anio|tojson }};
+  crear('gAnio', {type: 'line', data: {labels: meses, datasets: Object.keys(porAnio).map((a, i) => (
+      {label: a, data: porAnio[a], borderColor: S[i % 4], backgroundColor: S[i % 4], tension: .25, pointRadius: 3}))},
+    options: {maintainAspectRatio: false, plugins: {legend: leyenda}, scales: {x: ejeCat, y: ejeValor}}});
+
+  crear('gCausa', {type: 'bar', data: {labels: {{ R.por_causa|map('first')|list|tojson }}, datasets: [
+      {data: {{ R.por_causa|map('last')|list|tojson }}, backgroundColor: S[0], borderRadius: 4, maxBarThickness: 22}]},
+    options: {indexAxis: 'y', maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: ejeValor, y: ejeCat}}});
+
+  crear('gRegla', {type: 'bar', data: {labels: ['Suspendida', 'Según lo acordado', 'No recomendado', 'Precaución'], datasets: [
+      {data: [{{ R.por_regla.suspendida }}, {{ R.por_regla.segun_establecido }}, {{ R.por_regla.no_recomendado }}, {{ R.por_regla.precaucion }}],
+       backgroundColor: {{ [COLORES.suspendida, COLORES.segun_establecido, COLORES.no_recomendado, COLORES.precaucion]|tojson }}, borderRadius: 4, maxBarThickness: 36}]},
+    options: {maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: ejeCat, y: ejeValor}}});
+
+  crear('gResultado', {type: 'bar', data: {labels: {{ ESTADOS.values()|map('replace', ': cobranza normal', '')|list|tojson }}, datasets: [
+      {data: {{ R.por_estado.values()|list|tojson }}, backgroundColor: S[0], borderRadius: 4, maxBarThickness: 22}]},
+    options: {indexAxis: 'y', maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: ejeValor, y: ejeCat}}});
+
+  crear('gAcuerdos', {type: 'bar', data: {labels: ['Vigente', 'Incumplido', 'Cumplido', 'Anulado'], datasets: [
+      {data: [{{ R.acuerdos_por_estado.vigente }}, {{ R.acuerdos_por_estado.incumplido }}, {{ R.acuerdos_por_estado.cumplido }}, {{ R.acuerdos_por_estado.anulado }}],
+       backgroundColor: [S[3], '#b00020', S[0], '#adb5bd'], borderRadius: 4, maxBarThickness: 36}]},
+    options: {maintainAspectRatio: false, plugins: {legend: {display: false}}, scales: {x: ejeCat, y: ejeValor}}});
+})();
+</script>
 {% endblock %}

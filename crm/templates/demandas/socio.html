@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titulo %}Demandas de {{ socio.nombre }}{% endblock %}
+{% block contenido %}
+<h1 class="h4"><i class="bi bi-hammer"></i> Demandas de {{ socio.nombre }} <small class="text-muted">C.C. {{ socio.cedula }}</small></h1>
+<div class="list-group mb-3">
+{% for x in demandas %}
+  <div class="list-group-item {{ 'list-group-item-success' if x.id == nueva }} d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div><strong>{{ x.procedimiento_nombre }}</strong> · {{ x.garantia_nombre }} · {{ x.medida_nombre }}
+      <div class="small text-muted">Operación {{ x.operacion.numero }} · {{ x.fecha|fecha }} · {{ x.usuario.nombre }} · Cuantía {{ x.cuantia|dinero }}</div>
+      {% if x.procedimiento_sugerido and x.procedimiento_sugerido != x.procedimiento %}<div class="small text-muted">El sistema sugería {{ x.procedimiento_sugerido }}: {{ x.motivo_sugerencia }}</div>{% endif %}
+      {% if x.campos_pendientes %}<div class="small"><mark>{{ x.campos_pendientes }} dato{{ 's' if x.campos_pendientes != 1 }} resaltado{{ 's' if x.campos_pendientes != 1 }} en amarillo por completar</mark></div>{% endif %}</div>
+    {% if x.documento_id %}<a class="btn btn-primary" href="{{ url_for('main.ver_documento', doc_id=x.documento_id) }}"><i class="bi bi-download"></i> Descargar Word</a>{% endif %}
+  </div>
+{% endfor %}
+</div>
+<a class="btn btn-outline-secondary" href="{{ url_for('main.ficha', socio_id=socio.id) }}"><i class="bi bi-arrow-left"></i> Volver a la ficha</a>
+<a class="btn btn-outline-secondary" href="{{ url_for('demandas.inicio') }}">Ir a Demandas</a>
+{% endblock %}

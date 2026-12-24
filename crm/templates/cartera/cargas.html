@@ -2,7 +2,7 @@
 {% from "macros.html" import csrf %}
 {% block titulo %}Cargar cartera{% endblock %}
 {% block contenido %}
-<h1 class="h4 mb-3"><i class="bi bi-cloud-upload"></i> Cargar cartera desde Excel</h1>
+<h1 class="h4 mb-3"><i class="bi bi-cloud-upload"></i> Carga masiva de cartera</h1>
 <div class="row g-3">
   <div class="col-lg-6">
     <div class="card"><div class="card-body">
@@ -11,8 +11,11 @@
           <div class="d-flex gap-2">{% for k, v in TIPOS_CARTERA.items() %}
             <input type="radio" class="btn-check" name="tipo_cartera" id="t{{ k }}" value="{{ k }}" required>
             <label class="btn btn-outline-primary flex-fill" for="t{{ k }}">{{ v }}<div class="small opacity-75">{{ receptores[k] }} usuario(s) la reciben</div></label>{% endfor %}</div></div>
-        <div class="mb-3"><label class="form-label">2. Archivo Excel (.xlsx)</label><input type="file" name="archivo" accept=".xlsx,.xlsm" class="form-control" required>
-          <div class="form-text"><a href="{{ url_for('main.plantilla') }}"><i class="bi bi-download"></i> Descargar plantilla</a> · también acepta el reporte del core con nombres de columna habituales.</div></div>
+        <div class="mb-3"><label class="form-label" for="archivoCarga">2. Archivo del core</label><input type="file" name="archivo" id="archivoCarga" accept=".xlsx,.xlsm,.xls,.csv,.txt,.prn,.dat,.dbf,.xml,.json" class="form-control" required>
+          <div class="form-text"><a href="{{ url_for('main.plantilla') }}"><i class="bi bi-download"></i> Descargar plantilla</a> · acepta Excel (.xlsx y .xls antiguo), texto separado por ; , | o tabulador (.csv, .txt), ancho fijo, FoxPro (.dbf), XML y JSON.</div>
+          {% if perfiles %}<label class="form-label mt-2 small" for="perfilCarga">Perfil del core (opcional)</label>
+          <select name="perfil" id="perfilCarga" class="form-select form-select-sm"><option value="">Automático: reconocer columnas habituales</option>{% for p in perfiles %}<option>{{ p }}</option>{% endfor %}</select>
+          {% elif current_user.rol == 'admin' %}<div class="form-text">¿El reporte de su core tiene otros nombres de columna o es de ancho fijo? Cree un <a href="{{ url_for('admin.perfiles') }}">perfil del core</a> una sola vez.</div>{% endif %}</div>
         <div class="mb-3"><label class="form-label">3. ¿De quién es la cartera?</label>
           <select name="usuario_destino" class="form-select" id="destino">
             <option value="">Masiva: toda la institución (asignación automática)</option>
@@ -22,7 +25,11 @@
           <div class="form-text">Sin asignar: al terminar, el sistema le muestra los casos nuevos y le pregunta cómo repartirlos (al azar con parámetros, a un usuario, a un usuario nuevo o socio por socio). Por usuario: todo el archivo queda asignado a esa persona y solo se retiran operaciones suyas que no vengan.</div></div>
         <div class="mb-3"><label class="form-label">4. Modo</label>
           <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="completa" id="mc" checked><label class="form-check-label" for="mc"><strong>Carga completa</strong> (recomendada): el archivo trae toda la cartera vigente. Lo que no venga se marca como <em>retirado</em>.</label></div>
-          <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="parcial" id="mp"><label class="form-check-label" for="mp"><strong>Carga parcial</strong>: solo agrega o actualiza; no retira nada.</label></div></div>
+          <div class="form-check"><input class="form-check-input" type="radio" name="modo" value="parcial" id="mp"><label class="form-check-label" for="mp"><strong>Carga parcial</strong>: solo agrega o actualiza; no retira nada.</label></div>
+          {% if current_user.rol == 'admin' %}<div class="form-check"><input class="form-check-input" type="radio" name="modo" value="historica" id="mh"><label class="form-check-label" for="mh"><strong>Carga histórica</strong>: un corte antiguo, solo para el tablero por fechas y los comparativos. No reasigna, no retira y no cambia la cartera actual.</label></div>
+          <div class="ms-4 mt-1" id="fechaCorteBox" hidden><label class="form-label small mb-1" for="fechaCorte">Fecha del corte</label>
+            <input type="date" name="fecha_corte" id="fechaCorte" class="form-control form-control-sm w-auto">
+            <div class="form-text">Si la deja vacía, se toma del nombre del archivo (p. ej. «Cartera 17 diciembre 2026 8 am.xlsx» o «Cartera noviembre 2023», que toma el último día del mes).</div></div>{% endif %}</div>
         <button class="btn btn-primary btn-lg w-100" data-confirmar="¿Aplicar esta carga de cartera?"><i class="bi bi-upload"></i> Cargar y asignar</button>
       </form>
     </div></div>
@@ -41,10 +48,32 @@
     </div></div>
   </div>
 </div>
+{% if current_user.rol == 'admin' %}
+<div class="card mt-3" id="corte"><div class="card-header"><i class="bi bi-arrow-repeat"></i> Corte diario automático desde una carpeta</div>
+<form method="post" action="{{ url_for('admin.corte_diario') }}">{{ csrf() }}<div class="card-body">
+  <p class="small text-muted">Deje cada día el reporte de cartera del core en una carpeta (puede tener subcarpetas por mes). El CRM la revisa cada 10 minutos y, cuando aparece un archivo más nuevo que el último cargado, lo aplica como <strong>carga completa</strong> con asignación automática. Solo lee la carpeta: no mueve ni borra sus archivos. Los socios con doble asignación se excluyen hasta que usted los revise.</p>
+  <div class="row g-2 align-items-end">
+    <div class="col-md-6"><label class="form-label small">Carpeta</label><input name="carpeta" class="form-control form-control-sm" value="{{ conf('corte_carpeta') }}" placeholder="Ej.: D:\Cartera Alianza  o  \\servidor\compartida\Cartera"></div>
+    <div class="col-md-2"><label class="form-label small">Tipo de cartera</label><select name="tipo" class="form-select form-select-sm">{% for k, v in TIPOS_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if conf('corte_tipo', 'extrajudicial') == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="col-md-2"><label class="form-label small">Perfil del core</label><select name="perfil" class="form-select form-select-sm"><option value="">Automático</option>{% for p in perfiles %}<option {{ 'selected' if conf('corte_perfil') == p }}>{{ p }}</option>{% endfor %}</select></div>
+    <div class="col-md-2"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="activo" id="cActivo" {{ 'checked' if conf('corte_activo') == '1' }}><label class="form-check-label small" for="cActivo">Activado</label></div></div>
+  </div>
+  {% if corte.archivo %}<div class="small mt-2 {{ 'text-success' if corte.ok else 'text-danger' }}"><i class="bi {{ 'bi-check-circle' if corte.ok else 'bi-x-circle' }}"></i> Último corte: <strong>{{ corte.archivo }}</strong> ({{ corte.fecha }}) · {{ corte.resumen }}</div>{% endif %}
+  <div class="small text-muted mt-2">En el servidor Windows, la cuenta con la que corre el servicio del CRM necesita permiso de lectura sobre esa carpeta. En la versión de prueba en internet no hay acceso a carpetas de su red: ahí use la carga manual.</div>
+</div><div class="card-footer bg-white d-flex gap-2"><button class="btn btn-primary btn-sm">Guardar</button><button class="btn btn-outline-secondary btn-sm" name="accion" value="revisar">Revisar la carpeta ahora</button></div></form></div>
+{% endif %}
 <div class="card mt-3"><div class="card-header">Historial de cargas</div><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
   <thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Archivo</th><th>Modo</th><th>Por</th><th class="text-end">Filas</th><th class="text-end">Nuevos</th><th class="text-end">Continúan</th><th class="text-end">Reingresos</th><th class="text-end">Cambio tipo</th><th class="text-end">Retirados</th><th class="text-end">Errores</th></tr></thead>
   <tbody>{% for c in historial %}
     <tr><td><a href="{{ url_for('main.detalle_carga', carga_id=c.id) }}">{{ c.id }}</a></td><td>{{ c.fecha|fecha }}</td><td>{{ TIPOS_CARTERA.get(c.tipo_cartera) }}</td><td class="small">{{ c.archivo }}{% if c.origen == 'api' %} <span class="badge bg-dark">API</span>{% endif %}</td>
       <td class="small">{{ c.modo_nombre }}{% if c.usuario_destino %}: {{ c.usuario_destino.nombre }}{% endif %}</td><td class="small">{{ c.usuario.nombre if c.usuario else 'Sistema' }}</td><td class="text-end">{{ c.total_filas }}</td><td class="text-end">{{ c.nuevos }}</td><td class="text-end">{{ c.continuan }}</td><td class="text-end">{{ c.reingresos }}</td><td class="text-end">{{ c.cambios_tipo }}</td><td class="text-end">{{ c.retirados }}</td><td class="text-end {{ 'text-danger fw-bold' if c.errores }}">{{ c.errores }}</td></tr>
   {% else %}<tr><td colspan="13" class="text-center text-muted py-3">Aún no hay cargas.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('input[name=modo]').forEach(r => r.addEventListener('change', () => {
+  const box = document.getElementById('fechaCorteBox');
+  if (box) box.hidden = document.querySelector('input[name=modo]:checked').value !== 'historica';
+}));
+</script>
 {% endblock %}

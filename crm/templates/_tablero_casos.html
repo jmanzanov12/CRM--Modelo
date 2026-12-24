@@ -1,0 +1,176 @@
+{# ======================= CASOS (conteos y cortes de la cartera activa) ======================= #}
+<div class="tab-pane fade {{ 'show active' if seccion == 'casos' }}" id="casos">
+  <p class="small text-muted">Cartera total cargada (todos los estados, con y sin juicio; sin las que ya no vienen en el corte), con los filtros de cartera, responsable y agencia (las fechas no aplican a estos conteos).</p>
+  <div class="row g-2 mb-3">
+    {% for etiqueta, n in d.conteos_casos %}
+    <div class="col-6 col-md-4 col-xl-3"><div class="card kpi h-100"><div class="card-body py-2">
+      <div class="etiqueta">{{ etiqueta }}</div><div class="valor fs-4">{{ n }}</div>
+      {% if not loop.first and d.conteos_casos[0][1] %}<div class="sub">{{ (n * 100 / d.conteos_casos[0][1])|round(1) }}% de los casos</div>{% endif %}
+    </div></div></div>
+    {% endfor %}
+  </div>
+  <div class="card mb-3">
+    <div class="card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
+      <span><i class="bi bi-bar-chart"></i> Casos y saldos por</span>
+      <select id="selDimension" class="form-select form-select-sm w-auto" aria-label="Agrupar casos por">
+        {% for k, (titulo, filas) in d.dimensiones.items() %}<option value="{{ k }}">{{ titulo }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="card-body">
+      <div class="grafico mb-3"><canvas id="gDimension" role="img" aria-label="Saldo por grupo"></canvas></div>
+      {% for k, (titulo, filas) in d.dimensiones.items() %}
+      <div class="table-responsive tabla-dimension" data-dim="{{ k }}" {{ 'hidden' if not loop.first }}>
+        <table class="table table-sm tabla-compacta mb-0">
+          <thead><tr><th>{{ titulo }}</th><th class="text-end">Casos</th><th class="text-end">Socios</th><th class="text-end">Saldo total</th><th class="text-end">Saldo vencido</th><th class="text-end">% del saldo</th></tr></thead>
+          <tbody>{% for x in filas %}<tr><td>{{ x.grupo }}</td><td class="text-end">{{ x.casos }}</td><td class="text-end">{{ x.socios }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.vencido|dinero }}</td><td class="text-end">{{ x.pct }}%</td></tr>
+          {% else %}<tr><td colspan="6" class="text-muted">Sin casos.</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+{# ======================= CALIFICACIÓN DE RIESGO ======================= #}
+<div class="tab-pane fade {{ 'show active' if seccion == 'riesgo' }}" id="riesgo">
+  <p class="small text-muted">La calificación es la que envía el core; si no la envía, el CRM la calcula con los días de mora y el segmento del crédito (tabla de la SEPS para cooperativas). Cada pago guarda la calificación que tenía el socio el día que pagó.</p>
+  <div class="row g-3 mb-3">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Cartera total por calificación (A1 a E)</div><div class="card-body">
+      {% set cal = d.dimensiones.calificacion[1] %}
+      <div class="grafico"><canvas id="gCalif" role="img" aria-label="Saldo de la cartera por calificación de riesgo"></canvas></div>
+      <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">
+        <thead><tr><th>Calificación</th><th class="text-end">Casos</th><th class="text-end">Saldo total</th><th class="text-end">Saldo vencido</th><th class="text-end">%</th></tr></thead>
+        <tbody>{% for x in cal %}<tr><td><span class="badge text-bg-{{ color_calif(x.grupo) }}">{{ x.grupo }}</span> <span class="small text-muted">{{ NOMBRES_RIESGO.get(x.grupo, '') }}</span></td><td class="text-end">{{ x.casos }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.vencido|dinero }}</td><td class="text-end">{{ x.pct }}%</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">¿En qué calificación pagaron? (pagos del periodo)</div><div class="card-body">
+      {% if d.pagos_calificacion %}
+      <div class="grafico"><canvas id="gPagosCalif" role="img" aria-label="Monto pagado según la calificación al pagar"></canvas></div>
+      <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">
+        <thead><tr><th>Calificación al pagar</th><th class="text-end">Pagos</th><th class="text-end">Socios</th><th class="text-end">Monto</th><th class="text-end">%</th><th class="text-end">Mora prom.</th></tr></thead>
+        <tbody>{% for x in d.pagos_calificacion %}<tr><td><span class="badge text-bg-{{ color_calif(x.calificacion) }}">{{ x.calificacion }}</span></td><td class="text-end">{{ x.pagos }}</td><td class="text-end">{{ x.socios }}</td><td class="text-end">{{ x.monto|dinero }}</td><td class="text-end">{{ x.pct }}%</td><td class="text-end">{{ x.dias_promedio }} d</td></tr>{% endfor %}
+          <tr class="fw-semibold"><td>Total</td><td class="text-end">{{ d.pagos_calificacion|sum(attribute='pagos') }}</td><td></td><td class="text-end">{{ d.pagos_calificacion_total|dinero }}</td><td></td><td></td></tr></tbody>
+      </table></div>
+      {% else %}<p class="text-muted mb-0">No hay pagos registrados en el periodo.</p>{% endif %}
+    </div></div></div>
+  </div>
+  {# ---------- Tendencia de los últimos 12 meses ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-graph-up"></i> Tendencia: saldo por estado al cierre de cada mes <span class="fw-normal text-muted small">(últimos 12 meses con cortes)</span></div><div class="card-body">
+    {% if d.tendencia %}
+    <div class="grafico"><canvas id="gTendencia" role="img" aria-label="Saldo por estado al cierre de cada mes"></canvas></div>
+    <div class="table-responsive mt-2"><table class="table table-sm tabla-compacta mb-0 text-end small">
+      <thead><tr><th class="text-start text-nowrap">Mes</th>{% for x in d.tendencia %}<th><a href="{{ url_for('tablero.tablero', vista='mes', periodo=x.periodo, seccion='riesgo') }}">{{ x.etiqueta }}</a></th>{% endfor %}</tr></thead>
+      <tbody>
+        <tr><td class="text-start text-nowrap">Cartera total</td>{% for x in d.tendencia %}<td class="text-nowrap" title="{{ x.saldo|dinero }}">$ {{ '%.2f'|format(x.saldo / 1000000) }} M</td>{% endfor %}</tr>
+        <tr><td class="text-start text-nowrap">% en mora</td>{% for x in d.tendencia %}<td>{{ x.pct_mora }}%</td>{% endfor %}</tr>
+        <tr><td class="text-start text-nowrap">Casos con juicio</td>{% for x in d.tendencia %}<td>{{ x.con_juicio }}</td>{% endfor %}</tr>
+        <tr class="small text-muted"><td class="text-start text-nowrap">Corte usado</td>{% for x in d.tendencia %}<td>{{ x.fecha_corte.strftime('%d/%m') if x.fecha_corte }}</td>{% endfor %}</tr>
+      </tbody></table></div>
+    {% else %}<p class="text-muted mb-0">Aún no hay cortes cargados. Para ver meses o años anteriores, suba cortes antiguos como <a href="{{ url_for('main.cargas') }}">carga histórica</a>.</p>{% endif %}
+  </div></div>
+
+  {# ---------- Cómo se movió la cartera (por estado, en lenguaje sencillo) ---------- #}
+  <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-arrow-left-right"></i> ¿Cómo se movió la cartera del {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}?</div><div class="card-body">
+    {% if d.flujo_estados %}
+    <p class="small text-muted mb-2">Cada fila toma los casos que estaban en ese estado al inicio del periodo y muestra dónde terminaron.
+      <span class="text-nowrap"><span class="mt-leyenda fl-salio"></span> pagaron o salieron</span> ·
+      <span class="text-nowrap"><span class="mt-leyenda fl-mejor"></span> mejoraron (bajó su mora)</span> ·
+      <span class="text-nowrap"><span class="mt-leyenda fl-igual"></span> siguen igual</span> ·
+      <span class="text-nowrap"><span class="mt-leyenda fl-peor"></span> empeoraron (subió su mora)</span></p>
+    {% for x in d.flujo_estados %}
+    <div class="border rounded p-2 mb-2">
+      <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
+        <div><span class="ec-punto" style="background: {{ x.color }}"></span> <strong>{{ x.nombre }}</strong>
+          <span class="text-muted small">· {{ x.operaciones }} caso{{ '' if x.operaciones == 1 else 's' }} al inicio · saldo {{ x.saldo|dinero }}</span></div>
+        <div class="small">Recuperado: <strong>{{ x.recuperado|dinero }}</strong> <span class="text-muted">({{ x.pct_recuperado }}% de su saldo)</span></div>
+      </div>
+      <div class="flujo-barra" role="img" aria-label="Dónde terminaron los casos que empezaron en {{ x.nombre }}">
+        {% for y in x.destinos %}<div class="fl-{{ y.mov }}" style="width: {{ y.pct }}%" title="{{ y.n }} a {{ y.hacia }} ({{ y.pct }}%)">{% if y.pct >= 9 %}{{ y.n }}{% endif %}</div>{% endfor %}
+      </div>
+      <div class="small mt-1">
+        {% if x.estado == 'Ingresó' %}Llegaron en el periodo y hoy están en: {% else %}De cada 100, <strong>{{ x.pct_salieron|round|int }}</strong> pagaron o salieron, <strong>{{ x.pct_mejoraron|round|int }}</strong> mejoraron, <strong>{{ x.pct_igual|round|int }}</strong> siguen igual y <strong class="{{ 'text-danger' if x.empeoraron }}">{{ x.pct_empeoraron|round|int }}</strong> empeoraron. Detalle: {% endif %}
+        {% for y in x.destinos %}<span class="text-nowrap">{{ y.n }} {{ 'a ' if y.clave != 'Salió' }}{{ y.hacia if y.clave != 'Salió' else 'pagaron o salieron' }}</span>{{ ' · ' if not loop.last }}{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    {% else %}<p class="text-muted mb-0">No hay cargas de cartera en el periodo. Este cuadro compara los cortes que se cargan (idealmente uno por día).</p>{% endif %}
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">Evolución del saldo por estado de la cartera (cargas completas) <i class="bi bi-info-circle small" title="Saldo de la cartera en cada carga completa, separado por estado. Si crecen En resolución, Vencida y Castigada, la cartera se está deteriorando; si crece Preventiva, mejora."></i></div><div class="card-body">
+    {% if d.evolucion_estados %}<div class="grafico"><canvas id="gEvolEstado" role="img" aria-label="Saldo de la cartera por estado en cada carga"></canvas></div>
+    {% else %}<p class="text-muted mb-0">Aún no hay cargas completas.</p>{% endif %}
+  </div></div>
+
+  <details class="card mb-3 detalle-tecnico"><summary class="card-header" style="cursor: pointer"><i class="bi bi-sliders"></i> Detalle técnico por calificación A1 a E (para el área de riesgos)</summary><div class="card-body">
+  {# ---------- Evolución: transición entre calificaciones ---------- #}
+  {% set ayuda_mig = 'Se compara la calificación de cada operación al inicio del periodo (la del corte anterior a su primera carga del periodo) con la del último corte del periodo. «Salió» = dejó de venir en la carga (normalmente pagó o canceló). «Ingresó» = llegó por primera vez en el periodo.' %}
+  <div class="card mb-3"><div class="card-header">Evolución de la calificación en el periodo <i class="bi bi-info-circle small" title="{{ ayuda_mig }}"></i></div><div class="card-body">
+    {% if d.migracion_operaciones %}
+    <div class="row g-2 mb-3">
+      {% set ayudas = {'mejoraron': 'Terminaron el periodo en una calificación mejor (menos riesgo) que la del inicio. Ej.: de B1 a A2.', 'se mantuvieron': 'Terminaron en la misma calificación con la que empezaron.', 'empeoraron': 'Terminaron en una calificación peor (más días de mora). Ej.: de A3 a B2.', 'salieron': 'Dejaron de venir en la carga del core: normalmente las pagaron o cancelaron.', 'ingresaron': 'Operaciones que llegaron por primera vez en el periodo.'} %}
+      {% for m in d.migracion_resumen %}
+      <div class="col-6 col-md"><div class="border rounded p-2 h-100" title="{{ ayudas[m.movimiento] }}">
+        <div class="small text-muted text-capitalize">{{ m.movimiento }} <i class="bi bi-info-circle"></i></div>
+        <div class="fs-5 fw-semibold {{ 'text-danger' if m.movimiento == 'empeoraron' else '' }}">{{ m.operaciones }} <span class="fs-6 text-muted">({{ m.pct }}%)</span></div>
+        <div class="small text-muted">Saldo al inicio {{ m.saldo|dinero }}</div></div></div>
+      {% endfor %}
+    </div>
+    <h2 class="h6">Matriz de transición <i class="bi bi-info-circle small" title="Cada fila es la calificación al inicio del periodo y cada columna la calificación al final. El número es la cantidad de operaciones y el % es sobre el total de la fila. La diagonal (recuadro) son las que se mantuvieron; a la izquierda mejoraron y a la derecha empeoraron. Pase el cursor sobre una celda para ver el saldo."></i></h2>
+    <div class="table-responsive"><table class="table table-sm table-bordered tabla-compacta text-center matriz-transicion mb-3">
+      <thead><tr><th class="text-start">Al inicio ↓ / al final →</th>{% for c in d.matriz_columnas %}<th>{% if c in NOMBRES_RIESGO %}<span class="badge text-bg-{{ color_calif(c) }}">{{ c }}</span>{% else %}{{ c }}{% endif %}</th>{% endfor %}<th>Total</th></tr></thead>
+      <tbody>{% for f in d.matriz_transicion %}<tr>
+        <th class="text-start">{% if f.desde in NOMBRES_RIESGO %}<span class="badge text-bg-{{ color_calif(f.desde) }}">{{ f.desde }}</span>{% else %}{{ f.desde }}{% endif %}</th>
+        {% for x in f.celdas %}
+          <td class="{{ x.clase if x.n }}" title="{{ x.n }} operaciones · saldo al inicio {{ x.saldo|dinero }}">{% if x.n %}{{ x.n }}<div class="small text-muted">{{ x.pct }}%</div>{% else %}<span class="text-muted">·</span>{% endif %}</td>
+        {% endfor %}
+        <td class="fw-semibold">{{ f.total }}<div class="small text-muted">{{ f.saldo|dinero }}</div></td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="small text-muted"><span class="mt-leyenda mt-mejor"></span> mejoró · <span class="mt-leyenda mt-igual"></span> se mantuvo · <span class="mt-leyenda mt-peor"></span> empeoró · <span class="mt-leyenda mt-salio"></span> salió de la cartera</p>
+    <h2 class="h6">¿Cuánto de la cartera de cada calificación se recuperó? <i class="bi bi-info-circle small" title="Toma la cartera que estaba en cada calificación al inicio del periodo y suma lo que se recuperó de ella (baja de saldo entre cargas + saldo de las operaciones que salieron). % recuperado = recuperado ÷ saldo que tenía al inicio. Ej.: había $100.000 en B1 y se recuperaron $12.000 → 12%."></i></h2>
+    <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+      <thead><tr><th>Calificación al inicio</th><th class="text-end">Operaciones</th><th class="text-end">Saldo al inicio</th><th class="text-end">Recuperado</th>
+        <th class="text-end" title="Recuperado ÷ saldo al inicio de esa calificación">% recuperado <i class="bi bi-info-circle"></i></th>
+        <th class="text-end" title="Parte de todo lo recuperado en el periodo que vino de esta calificación">% del total recuperado <i class="bi bi-info-circle"></i></th>
+        <th class="text-end">Saldo al final</th><th class="text-end">Salieron</th><th class="text-end">Mejoraron</th><th class="text-end">Se mantuvieron</th><th class="text-end">Empeoraron</th></tr></thead>
+      <tbody>{% for x in d.migracion_cohorte %}<tr><td>{% if x.calificacion in NOMBRES_RIESGO %}<span class="badge text-bg-{{ color_calif(x.calificacion) }}">{{ x.calificacion }}</span> <span class="small text-muted">{{ NOMBRES_RIESGO[x.calificacion] }}</span>{% else %}{{ x.calificacion }} en el periodo{% endif %}</td>
+        <td class="text-end">{{ x.operaciones }}</td><td class="text-end">{{ x.saldo_inicial|dinero }}</td><td class="text-end">{{ x.recuperado|dinero }}</td>
+        <td class="text-end fw-semibold">{{ x.pct_recuperado }}%</td><td class="text-end">{{ x.pct_del_total }}%</td><td class="text-end">{{ x.saldo_final|dinero }}</td>
+        <td class="text-end">{{ x.salieron }}</td><td class="text-end">{{ x.mejoraron }}</td><td class="text-end">{{ x.se_mantuvo }}</td><td class="text-end {{ 'text-danger' if x.empeoraron }}">{{ x.empeoraron }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="text-muted mb-0">No hay cargas de cartera en el periodo. La evolución se arma comparando los cortes que se cargan (idealmente uno por día).</p>{% endif %}
+  </div></div>
+
+  <div class="card mb-3"><div class="card-header">Evolución de la cartera por calificación (cargas completas) <i class="bi bi-info-circle small" title="Saldo de la cartera en cada carga completa, separado por calificación. Permite ver si la cartera se está deteriorando (crecen B, C, D, E) o mejorando."></i></div><div class="card-body">
+    {% if d.evolucion_calificacion %}<div class="grafico"><canvas id="gEvolCalif" role="img" aria-label="Saldo de la cartera por calificación en cada carga"></canvas></div>
+    {% else %}<p class="text-muted mb-0">Aún no hay cargas completas.</p>{% endif %}
+  </div></div>
+  </div></details>
+
+  <div class="row g-3 mb-3">
+    <div class="col-12"><div class="card h-100"><div class="card-header">Recuperación según la calificación en que pagó <i class="bi bi-info-circle small" title="Cada baja de saldo y cada salida de cartera se cuenta en la calificación que tenía la operación en el corte anterior, es decir, la calificación en la que el socio pagó."></i></div><div class="card-body">
+      <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+        <thead><tr><th>Calificación al pagar</th><th class="text-end" title="Operaciones cuyo saldo bajó entre cargas">Bajaron saldo <i class="bi bi-info-circle"></i></th><th class="text-end">Baja de saldo</th><th class="text-end" title="Operaciones que salieron de la cartera (pagadas, canceladas o retiradas por el core)">Salieron <i class="bi bi-info-circle"></i></th><th class="text-end">Saldo que salió</th><th class="text-end" title="Baja de saldo + saldo que salió">Recuperación <i class="bi bi-info-circle"></i></th><th class="text-end" title="Parte de todo lo recuperado en el periodo que se pagó en esta calificación">% del total <i class="bi bi-info-circle"></i></th><th class="text-end" title="Días de mora que tenía la operación cuando pagó, promedio ponderado por el monto recuperado">Mora al pagar <i class="bi bi-info-circle"></i></th></tr></thead>
+        <tbody>{% for x in d.recuperacion_calificacion %}<tr><td><span class="badge text-bg-{{ color_calif(x.calificacion) }}">{{ x.calificacion }}</span></td><td class="text-end">{{ x.bajas }}</td><td class="text-end">{{ x.reduccion|dinero }}</td><td class="text-end">{{ x.salidas }}</td><td class="text-end">{{ x.retirado|dinero }}</td><td class="text-end">{{ x.total|dinero }}</td><td class="text-end">{{ x.pct }}%</td><td class="text-end">{{ x.dias_promedio }} d</td></tr>
+        {% else %}<tr><td colspan="8" class="text-muted">Sin cargas con recuperación en el periodo.</td></tr>{% endfor %}
+        {% if d.recuperacion_calificacion %}<tr class="fw-semibold"><td>Total</td><td></td><td></td><td></td><td></td><td class="text-end">{{ d.recuperacion_calificacion_total|dinero }}</td><td class="text-end">100%</td><td></td></tr>{% endif %}</tbody>
+      </table></div>
+    </div></div></div>
+  </div>
+  <div class="row g-3 mb-3">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">¿Con cuántos días de mora pagan? <i class="bi bi-info-circle small" title="Recuperación (baja de saldo y salidas) agrupada por los días de mora que tenía la operación en el corte anterior al pago. También cuenta los pagos registrados en el CRM o informados por el core con sus días de mora de ese día."></i></div><div class="card-body">
+      {% if d.tramos_pago %}<div class="grafico" style="height: 220px"><canvas id="gTramosPago" role="img" aria-label="Monto recuperado por días de mora al pagar"></canvas></div>
+      <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">
+        <thead><tr><th>Días de mora</th><th class="text-end">Recuperado</th><th class="text-end">%</th><th class="text-end">Pagos registrados</th></tr></thead>
+        <tbody>{% for x in d.tramos_pago %}<tr><td>{{ x.tramo }}</td><td class="text-end">{{ x.recuperado|dinero }}</td><td class="text-end">{{ x.pct }}%</td><td class="text-end">{{ x.pagado|dinero }}{% if x.pagos %} <span class="small text-muted">({{ x.pagos }})</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% else %}<p class="text-muted mb-0">Sin recuperación en el periodo.</p>{% endif %}
+    </div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Acuerdos del periodo: formales y verbales</div><div class="card-body">
+      <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
+        <thead><tr><th>Forma</th><th class="text-end">Acuerdos</th><th class="text-end">Monto</th><th class="text-end">Pagado</th><th class="text-end">Vigentes</th><th class="text-end">Cumplidos</th><th class="text-end">Incumplidos</th><th class="text-end">Cumplimiento</th></tr></thead>
+        <tbody>{% for x in d.acuerdos_forma %}<tr><td>{{ x.forma }}</td><td class="text-end">{{ x.acuerdos }}</td><td class="text-end">{{ x.monto|dinero }}</td><td class="text-end">{{ x.pagado|dinero }}</td><td class="text-end">{{ x.vigentes }}</td><td class="text-end">{{ x.cumplidos }}</td><td class="text-end">{{ x.incumplidos }}</td><td class="text-end">{{ x.cumplimiento }}%</td></tr>
+        {% else %}<tr><td colspan="8" class="text-muted">Sin acuerdos en el periodo.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div></div></div>
+  </div>
+</div>

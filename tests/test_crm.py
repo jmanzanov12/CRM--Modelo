@@ -1,5 +1,6 @@
 """Pruebas automáticas de punta a punta. Ejecutar con:  pytest -q"""
 from datetime import datetime, timedelta
+from decimal import Decimal
 from io import BytesIO
 
 import pytest
@@ -192,7 +193,7 @@ def test_permisos(app):
     assert c.get(f"/socio/{s2}").status_code == 200
     assert c.get(f"/socio/{s1}").status_code == 403
     # El jefe solo crea oficiales de su agencia
-    c.post("/admin/usuarios/nuevo", data={"usuario": "of1", "nombre": "Oficial 1", "rol": "admin",
+    c.post("/admin/usuarios/nuevo", data={"usuario": "of1", "nombre": "Oficial 1", "email": "of1@coop.example", "rol": "admin",
                                           "clave": "clave12345"})
     with app.app_context():
         of = User.query.filter_by(usuario="of1").one()
@@ -434,7 +435,7 @@ def test_alertas_por_correo_y_reasignacion(app):
     # Reasignación: aviso al nuevo y la agenda pasa a él
     with app.app_context():
         g2 = User.query.filter_by(usuario="g2").one().id
-    c.post(f"/operacion/{op_id}/reasignar", data={"usuario_id": g2})
+    c.post(f"/operacion/{op_id}/reasignar", data={"usuario_id": g2, "causal": "Terminación del contrato"})
     assert enviados[-1]["para"] == ["g2@coop.test"] and "asignados" in enviados[-1]["asunto"]
     with app.app_context():
         from crm.correo import pendientes_del_dia
@@ -566,8 +567,10 @@ def test_modelos_documentos_y_correo_al_socio(app):
     assert c.get("/modelos/nuevo").status_code == 403
 
 
-def test_reclamos_ante_ente_de_control(app):
-    from crm.models import Reclamo
+def test_reclamos_aviso_y_lo_establecido(app):
+    """Reclamo = aviso con lo establecido para todos (decisión de José, 20-12-2026). Solo el administrador lo crea o
+    cambia; las reglas frenan gestiones, acuerdos, avisos y demandas; el acuerdo del reclamo va aparte del CRM."""
+    from crm.models import AcuerdoReclamo, Notificacion, Reclamo, ReclamoNovedad, ReclamoRecordatorio
 
     c = app.test_client()
     login(c, "admin")
@@ -576,56 +579,140 @@ def test_reclamos_ante_ente_de_control(app):
     with app.app_context():
         op = Operacion.query.filter_by(numero="OP1").one()
         op_id, socio_id, resp = op.id, op.socio_id, op.asignado_a.usuario
-        op2_id = Operacion.query.filter_by(numero="OP2").one().id
-    # Reclamo fundado, solo administración
-    r = c.post(f"/socio/{socio_id}/reclamo", data={
-        "tipo": "reclamo", "origen": "Superintendencia (SEPS)", "numero_tramite": "SEPS-1", "motivo": "Cobro indebido",
-        "calificacion": "fundado", "solo_administracion": "1", "instrucciones": "No cobrar mora"},
-        follow_redirects=True)
-    texto = r.get_data(as_text=True)
-    assert "negociación especial" in texto and "No cobrar mora" in texto
+        op.socio.email = "socio@correo.com"
+        db.session.commit()
+    # Sin lo establecido no se guarda
+    c.post(f"/socio/{socio_id}/reclamo", data={"causa": "Suplantación de identidad", "regla": "suspendida"})
     with app.app_context():
-        rid = Reclamo.query.one().id
-        assert Gestion.query.filter_by(tipo="Reclamo ante ente de control").count() == 1
-    # Acuerdo derivado del reclamo
+        assert Reclamo.query.count() == 0
+    r = c.post(f"/socio/{socio_id}/reclamo", data={
+        "tipo": "reclamo", "causa": "Suplantación de identidad", "origen": "Superintendencia (SEPS)",
+        "numero_tramite": "SEPS-1", "motivo": "El socio niega haber firmado el crédito", "regla": "suspendida",
+        "estado": "en_tramite", "instrucciones": "No cobrar la operación hasta la resolución"}, follow_redirects=True)
+    texto = r.get_data(as_text=True)
+    assert "Suplantación de identidad" in texto and "No cobrar la operación hasta la resolución" in texto
+    with app.app_context():
+        rec = Reclamo.query.one()
+        rid = rec.id
+        assert rec.regla_efectiva == "suspendida" and rec.estado_efectivo == "en_tramite"
+        assert Gestion.query.count() == 0  # no se mezcla con las gestiones del asesor
+        assert ReclamoNovedad.query.count() == 1
+    # La ficha muestra el aviso a todos y el líder no puede crearlo
+    login(c, "sup")
+    assert "Cobranza suspendida" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert c.post(f"/socio/{socio_id}/reclamo", data={"causa": "Otro"}).status_code == 403
+    assert c.get("/reclamos").status_code == 200
+    # El responsable ve el detalle, no puede gestionar ni acordar, pero sí agrega novedades
+    login(c, resp)
+    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "El socio niega haber firmado el crédito" in texto and "cobranza suspendida" in texto
+    assert c.get(f"/reclamo/{rid}").status_code == 200
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                   "tipo": "Llamada telefónica", "observacion": "x"})
+    c.post(f"/reclamo/{rid}/novedad", data={"texto": "El socio llamó; se le derivó a reclamos"})
+    with app.app_context():
+        assert Gestion.query.filter_by(operacion_id=op_id).count() == 0
+        assert ReclamoNovedad.query.filter_by(texto="El socio llamó; se le derivó a reclamos").count() == 1
+    assert c.post(f"/reclamo/{rid}", data={"causa": "Otro"}).status_code == 403
+    # «Solo según lo establecido»: se gestiona, pero no hay acuerdos normales
+    login(c, "admin")
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "regla": "segun_establecido",
+                                    "numero_tramite": "SEPS-1",
+                                    "estado": "con_acuerdo", "instrucciones": "Cobrar solo según el acuerdo del reclamo"})
+    login(c, resp)
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                   "tipo": "Llamada telefónica", "observacion": "x", "leido_reclamo": "1"})
     h = hoy()
     c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
                                    "plan_fecha": [(h + timedelta(days=5)).isoformat()], "plan_valor": ["800"],
-                                   "plan_desc": ["Cuota"], "reclamo_id": rid})
-    with app.app_context():
-        assert Acuerdo.query.one().reclamo_id == rid
-    assert "Derivado de reclamo (fundado)" in c.get("/acuerdos").get_data(as_text=True)
-    assert "Reclamo fundado" in c.get("/seguimiento?vista=reclamos").get_data(as_text=True)
-    assert "SEPS-1" in c.get("/reclamos").get_data(as_text=True)
-    assert c.get("/reclamos/exportar").status_code == 200
-    assert c.get(f"/reclamo/{rid}").status_code == 200
-    # Los masivos omiten el caso con reclamo
-    with app.app_context():
-        from crm.models import Plantilla, Socio
-        for s in Socio.query:
-            s.email = "x@correo.com"
-        db.session.commit()
-        correo_id = Plantilla.query.filter_by(tipo="correo").first().id
-    r = c.post("/seguimiento/notificar?vista=todos", data={"modelo_id": correo_id}, follow_redirects=True)
-    assert "1 omitido(s) por tener reclamo" in r.get_data(as_text=True)
-    # El responsable ve el aviso y no puede gestionar
-    login(c, resp)
-    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
-    assert "solo la administración lo gestiona" in texto
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
-                                   "observacion": "x"})
-    with app.app_context():
-        assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 0
-    assert c.get("/reclamos").status_code == 403
-    # Calificado sin fundamento: vuelve la gestión normal
-    login(c, "admin")
-    c.post(f"/reclamo/{rid}", data={"tipo": "reclamo", "calificacion": "infundado", "solo_administracion": "1"})
-    login(c, resp)
-    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Llamada telefónica",
-                                   "observacion": "x"})
+                                   "plan_desc": ["Cuota"]})
     with app.app_context():
         assert Gestion.query.filter_by(operacion_id=op_id, tipo="Llamada telefónica").count() == 1
-    assert "Reclamo sin fundamento" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+        assert Acuerdo.query.count() == 0
+        assert ReclamoNovedad.query.filter(ReclamoNovedad.texto.like("Cambió%regla%")).count() == 1
+        from crm.reclamos import bloqueo_demanda, frena_automaticos
+        op = db.session.get(Operacion, op_id)
+        assert frena_automaticos(op) and bloqueo_demanda(op)
+    # Acuerdo del reclamo, aparte de los saldos del CRM, con cuotas iguales
+    login(c, "admin")
+    c.post(f"/reclamo/{rid}/acuerdo", data={"tipo": "acuerdo_pago", "descripcion": "Paga 2 cuotas sin mora",
+                                            "monto_acordado": "600", "modo_cuotas": "iguales", "numero_cuotas": "2",
+                                            "fecha_primera_cuota": (h + timedelta(days=3)).isoformat(),
+                                            "avisar_socio": "1"})
+    with app.app_context():
+        a = AcuerdoReclamo.query.one()
+        assert len(a.cuotas) == 2 and a.saldo_crm == 10000 and a.diferencia_crm == 9400
+        assert db.session.get(Operacion, op_id).saldo_total == 10000  # el CRM no cambia
+        from crm.reclamos import enviar_avisos
+        res = enviar_avisos(h)
+        assert res["socios"] >= 1
+        assert Notificacion.query.filter(Notificacion.tipo == "reclamo_cuota").count() >= 1
+        cuota_id = a.cuotas[0].id
+    c.post(f"/reclamo/acuerdo/{a.id}/pago", data={"cuota_id": cuota_id, "valor": "300"})
+    with app.app_context():
+        assert AcuerdoReclamo.query.one().total_pagado == 300
+    # Recordatorio para el responsable: aparece en sus alertas y lo marca como hecho
+    with app.app_context():
+        uid = User.query.filter_by(usuario=resp).one().id
+    c.post(f"/reclamo/{rid}/recordatorio", data={"texto": "Llamar al socio", "fecha": h.isoformat(), "hora": "10:00",
+                                                 "para_id": uid})
+    login(c, resp)
+    assert "Llamar al socio" in c.get("/alertas").get_data(as_text=True)
+    with app.app_context():
+        rec_id = ReclamoRecordatorio.query.one().id
+    c.post(f"/reclamo/recordatorio/{rec_id}/hecho", data={"nota": "Contestó"})
+    with app.app_context():
+        assert ReclamoRecordatorio.query.one().hecho
+    # Tablero y Excel con filtros por mes, año y día
+    login(c, "admin")
+    assert "SEPS-1" in c.get("/reclamos").get_data(as_text=True)
+    for filtro in ({"mes": f"{h.year}-{h.month:02d}"}, {"anio": str(h.year)}, {"dia": h.isoformat()},
+                   {"regla": "segun_establecido"}):
+        assert "PEREZ JUAN" in c.get("/reclamos", query_string=filtro).get_data(as_text=True), filtro
+    assert "PEREZ JUAN" not in c.get("/reclamos", query_string={"anio": str(h.year - 1)}).get_data(as_text=True)
+    r = c.get("/reclamos/exportar")
+    wb = load_workbook(BytesIO(r.data))
+    assert {"Resumen", "Reclamos", "Acuerdos del reclamo", "Cuotas", "Novedades", "Recordatorios"} <= set(wb.sheetnames)
+    # Atendido: exige el comentario de la causa; no se recomienda gestionar (sin avisos automáticos, sin bloqueo)
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "atendido_sin_resolucion",
+                                    "instrucciones": "No gestionar"})
+    with app.app_context():
+        assert db.session.get(Reclamo, rid).estado_efectivo == "con_acuerdo"
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "atendido_sin_resolucion",
+                                    "instrucciones": "No gestionar", "comentario_cierre": "Se entregó la explicación"})
+    with app.app_context():
+        r_ = db.session.get(Reclamo, rid)
+        op = db.session.get(Operacion, op_id)
+        assert r_.regla_efectiva == "no_recomendado" and frena_automaticos(op) and not bloqueo_demanda(op)
+    assert "Se entregó la explicación" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    # Improcedente: la cobranza sigue normal y queda en el historial
+    c.post(f"/reclamo/{rid}", data={"causa": "Suplantación de identidad", "estado": "improcedente",
+                                    "instrucciones": "Reclamo atendido", "comentario_cierre": "Firma verificada"})
+    with app.app_context():
+        op = db.session.get(Operacion, op_id)
+        assert not frena_automaticos(op) and db.session.get(Reclamo, rid).cerrado
+    texto = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Resultado del reclamo: Improcedente" in texto and "aviso-reclamo-" not in texto
+    login(c, resp)
+    c.post("/acuerdo/nuevo", data={"operacion_id": op_id, "tipo": "acuerdo", "modo_plan": "personalizado",
+                                   "plan_fecha": [(h + timedelta(days=5)).isoformat()], "plan_valor": ["800"],
+                                   "plan_desc": ["Cuota"]})
+    with app.app_context():
+        assert Acuerdo.query.count() == 1
+
+
+def test_reclamo_version_anterior_mantiene_su_regla(app):
+    from crm.models import Reclamo, Socio
+
+    with app.app_context():
+        s = Socio(cedula="0401234567", nombre="X")
+        db.session.add(s)
+        db.session.flush()
+        r1 = Reclamo(socio_id=s.id, calificacion="fundado", solo_administracion=True)
+        r2 = Reclamo(socio_id=s.id, calificacion="infundado", solo_administracion=True)
+        r3 = Reclamo(socio_id=s.id, calificacion="fundado")
+        assert (r1.regla_efectiva, r2.regla_efectiva, r3.regla_efectiva) == ("suspendida", "precaucion",
+                                                                             "segun_establecido")
 
 
 def test_movil_gps_foto_y_api_de_gestiones(app):
@@ -949,10 +1036,22 @@ def test_etapas_procesales_por_proceso_y_agregadas_por_usuarios(app):
     login(c, abogado)
     html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
     assert 'data-cat="monitorio"' in html and "__nueva__" in html
+    # El procedimiento ya guardado (monitorio) no se cambia sin confirmación y motivo
+    r = c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "tipo_proceso": "ejecutivo",
+                                       "estado_procesal": "__nueva__", "nueva_etapa": "  Oficio al  registrador ",
+                                       "observacion": "Se pidió oficio"}, follow_redirects=True)
+    assert "Corregir datos del juicio" in r.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(Operacion, op_id).tipo_proceso == "monitorio"
+        assert not Catalogo.query.filter_by(grupo="estado_procesal", valor="Oficio al registrador").first()
     c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "tipo_proceso": "ejecutivo",
                                    "estado_procesal": "__nueva__", "nueva_etapa": "  Oficio al  registrador ",
-                                   "observacion": "Se pidió oficio"})
+                                   "observacion": "Se pidió oficio", "confirmar_cambio_juicio": "1",
+                                   "motivo_cambio_juicio": "El core lo clasificó mal"})
     with app.app_context():
+        from crm.models import CambioJuicio
+        cj = CambioJuicio.query.filter_by(operacion_id=op_id).one()
+        assert (cj.campo, cj.anterior, cj.nuevo) == ("tipo_proceso", "monitorio", "ejecutivo")
         nueva = Catalogo.query.filter_by(grupo="estado_procesal", valor="Oficio al registrador").one()
         assert nueva.categoria == "ejecutivo" and nueva.creado_por.usuario == abogado
         op = db.session.get(Operacion, op_id)
@@ -1176,11 +1275,41 @@ def test_funciones_de_lideres(app):
     assert "Peritaje (avalúo)" in c.get("/gastos").get_data(as_text=True)
     with app.app_context():
         gasto = GastoJudicial.query.one()
-        assert not gasto.pagado
+        assert not gasto.pagado and gasto.tipo == "peritaje"
+        assert gasto.reembolsable is False  # nunca se carga al socio, aunque llegue el campo
         gid = gasto.id
     c.post(f"/gasto/{gid}/pagado")
     with app.app_context():
         assert db.session.get(GastoJudicial, gid).pagado
+
+    # Indicadores de gastos por juicio y de toda la cartera, separados por tipo
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "descerrajamiento", "valor": "120"})
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "depositario", "concepto": "Custodia del vehículo", "valor": "300"})
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "copias", "valor": "15.50"})
+    c.post(f"/operacion/{op_id}/gasto", data={"tipo": "copias", "valor": "-3"})  # rechazado
+    with app.app_context():
+        from crm.gastos_judiciales import resumir
+
+        gastos = GastoJudicial.query.all()
+        assert len(gastos) == 4
+        R = resumir(gastos)
+        assert R["total"] == Decimal("685.50") and R["n_juicios"] == 1 and R["promedio_juicio"] == Decimal("685.50")
+        por_tipo = {t["clave"]: t["valor"] for t in R["tipos"]}
+        assert por_tipo["peritaje"] == 250 and por_tipo["descerrajamiento"] == 120 and por_tipo["copias"] == Decimal("15.50")
+        assert R["juicios"][0]["tipos"]["depositario"] == 300
+    html = c.get("/gastos").get_data(as_text=True)
+    assert "Toda la cartera" in html and "Descerrajamientos" in html and "Depositarios judiciales" in html
+    assert "No se cargan al socio" in html and "685.50" in html
+    html = c.get("/gastos?q=0401234567").get_data(as_text=True)
+    assert "Lo gastado en este proceso" in html
+    html = c.get("/gastos?tipo=copias").get_data(as_text=True)
+    assert "Total con los filtros" in html
+    r = c.get("/gastos?exportar=1")
+    assert r.status_code == 200 and r.mimetype.endswith("sheet")
+    wb = load_workbook(BytesIO(r.data))
+    assert {"Resumen", "Por tipo de gasto", "Por juicio", "Por responsable", "Por mes", "Detalle"} <= set(wb.sheetnames)
+    html = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Se cobra al socio" not in html and "no se carga al socio" in html and "Descerrajamientos: " in html
     login(c, "admin")
     subir(c, [("0401234567", "PEREZ JUAN", "OPL1", "Matriz", 8000, 400), ("0402222222", "LOPEZ ANA", "OPL2", "Matriz", 100, 5)],
           tipo="judicial")
@@ -1220,43 +1349,138 @@ def test_whatsapp_con_modelo_respeta_la_norma(app):
     assert "No se puede enviar ahora" in r.get_data(as_text=True)
 
 
-def test_alerta_de_abandono_a_los_4_y_5_meses(app):
+def test_alerta_de_abandono_mensual_y_diaria_desde_5_meses(app):
     from crm.abandono import enviar_alertas_judiciales, juicios_sin_impulso, sumar_meses
+    from crm.models import Configuracion
 
     c = app.test_client()
     login(c, "admin")
-    subir(c, [("0401234567", "PEREZ JUAN", "OPA", "Matriz", 5000, 400)], tipo="judicial")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPA", "Matriz", 5000, 400), ("0402222222", "LOPEZ ANA", "OPB", "Matriz", 900, 90),
+              ("0403333333", "RUIZ LUIS", "OPS", "Matriz", 900, 90)], tipo="judicial")
     with app.app_context():
-        op = Operacion.query.filter_by(numero="OPA").one()
-        op.numero_juicio = "17230-2026-00001"
         admin = User.query.filter_by(usuario="admin").one()
         admin.email = "admin@coop.test"
+        ops = {o.numero: o for o in Operacion.query.filter(Operacion.numero.in_(["OPA", "OPB", "OPS"]))}
+        op = ops["OPA"]
         op.asignado_a.email = "abogado@coop.test"
-        hace = hoy() - timedelta(days=125)  # algo más de 4 meses
-        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
-                               tipo="Actuación procesal", estado_procesal="Citado", impulso=True,
-                               fecha=datetime.combine(hace, datetime.min.time())))
-        # Una gestión que NO impulsa el proceso no reinicia el conteo
-        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
-                               tipo="Actuación procesal", estado_procesal="Copias para citar", impulso=False,
-                               fecha=datetime.combine(hoy() - timedelta(days=10), datetime.min.time())))
+        for o in ops.values():
+            o.numero_juicio = f"17230-2026-{o.id:05d}"
+            o.asignado_a_id = op.asignado_a_id
+
+        def judicial(o, dias, etapa, impulso=True):
+            db.session.add(Gestion(operacion_id=o.id, socio_id=o.socio_id, usuario_id=o.asignado_a_id, categoria="judicial",
+                                   tipo="Actuación procesal", estado_procesal=etapa, impulso=impulso,
+                                   fecha=datetime.combine(hoy() - timedelta(days=dias), datetime.min.time())))
+        judicial(op, 155, "Citado")  # algo más de 5 meses
+        judicial(op, 10, "Copias para citar", impulso=False)  # no impulsa: no reinicia el conteo
+        judicial(ops["OPB"], 40, "Demanda calificada / admitida")  # 1 mes
+        judicial(ops["OPS"], 200, "Sentencia")  # con sentencia: no corre el abandono
         db.session.commit()
-        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a.usuario
-        riesgo = juicios_sin_impulso()
-        assert len(riesgo) == 1 and riesgo[0][2] == 4 and riesgo[0][3] == sumar_meses(hace, 6)
+        op_id, abogado = op.id, op.asignado_a.usuario
+        riesgo = {r[0].numero: r for r in juicios_sin_impulso()}
+        assert set(riesgo) == {"OPA", "OPB"}
+        assert riesgo["OPA"][2] == 5 and riesgo["OPA"][3] == sumar_meses(hoy() - timedelta(days=155), 6)
+
+        # Primer envío: todos los juicios; un correo al abogado y uno consolidado al administrador
         app.extensions["correos_enviados"] = []
         enviar_alertas_judiciales()
-        enviar_alertas_judiciales()  # no se repite
+        enviar_alertas_judiciales()  # el mismo día no se repite
         avisos = [m for m in app.extensions["correos_enviados"] if "abandono" in m["asunto"]]
-        assert len(avisos) == 1 and set(avisos[0]["para"]) == {"abogado@coop.test", "admin@coop.test"}
-        assert "COGEP arts. 245 y 246" in avisos[0]["html"]
-    assert "Riesgo de abandono: 4 meses" in c.get("/alertas").get_data(as_text=True)
+        assert len(avisos) == 2 and {tuple(m["para"]) for m in avisos} == {("abogado@coop.test",), ("admin@coop.test",)}
+        assert all("URGENTE" in m["asunto"] and "PEREZ JUAN" in m["html"] and "LOPEZ ANA" in m["html"] for m in avisos)
+        assert "RUIZ LUIS" not in avisos[0]["html"] and "COGEP arts. 245 y 246" in avisos[0]["html"]
+        assert "5 meses" in avisos[0]["html"] and "Falta para el abandono" in avisos[0]["html"]
+
+        # Al día siguiente: solo el de 5 meses (diario); el de 1 mes espera a cumplir 2 meses
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales(hoy() + timedelta(days=1))
+        avisos = [m for m in app.extensions["correos_enviados"] if "abandono" in m["asunto"]]
+        assert len(avisos) == 2 and all("PEREZ JUAN" in m["html"] and "LOPEZ ANA" not in m["html"] for m in avisos)
+        # Al cumplir 2 meses, LOPEZ ANA vuelve a avisarse (mensual)
+        dos_meses = sumar_meses(hoy() - timedelta(days=40), 2)
+        db.session.merge(Configuracion(clave="abandono_ultimo_envio", valor=(dos_meses - timedelta(days=1)).isoformat()))
+        db.session.commit()
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales(dos_meses)
+        assert any("LOPEZ ANA" in m["html"] for m in app.extensions["correos_enviados"] if "abandono" in m["asunto"])
+    html = c.get("/alertas").get_data(as_text=True)
+    assert "Riesgo de abandono: 5 meses" in html and "faltan" in html
+    html = c.get("/abandono").get_data(as_text=True)
+    assert "PEREZ JUAN" in html and "LOPEZ ANA" in html and "RUIZ LUIS" not in html
+    assert c.get("/abandono?exportar=1").status_code == 200
     # Un avance útil reinicia el conteo
     login(c, abogado)
     c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "estado_procesal": "Citado",
                                    "impulso": ["0", "1"], "observacion_procesal": "Escrito de impulso"})
     with app.app_context():
+        assert "OPA" not in {r[0].numero for r in juicios_sin_impulso()}
+
+
+def test_escritos_y_audiencias_avisan_hasta_revisarlos(app):
+    from crm.abandono import enviar_alertas_judiciales, juicios_sin_impulso
+    from crm.models import Plazo
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OPE", "Matriz", 5000, 400)], tipo="judicial")
+    with app.app_context():
+        User.query.filter_by(usuario="admin").one().email = "admin@coop.test"
+        op = Operacion.query.filter_by(numero="OPE").one()
+        op.numero_juicio, op.asignado_a.email = "17230-2026-00009", "abogado@coop.test"
+        db.session.add(Gestion(operacion_id=op.id, socio_id=op.socio_id, usuario_id=op.asignado_a_id, categoria="judicial",
+                               tipo="Actuación procesal", estado_procesal="Citado", impulso=True,
+                               fecha=datetime.combine(hoy() - timedelta(days=100), datetime.min.time())))
+        db.session.commit()
+        op_id, socio_id, abogado = op.id, op.socio_id, op.asignado_a.usuario
+    login(c, abogado)
+    r = c.post(f"/operacion/{op_id}/plazo", data={"tipo": "escrito", "descripcion": "", "vence": "2030-01-01T10:00"},
+               follow_redirects=True)
+    assert "Escriba qué escrito hay que ingresar" in r.get_data(as_text=True)
+    c.post(f"/operacion/{op_id}/plazo", data={"tipo": "escrito", "descripcion": "Contestación a excepciones",
+                                             "detalle": "Adjuntar certificado de saldos",
+                                             "vence": (hoy() + timedelta(days=2)).isoformat() + "T23:59", "dias_aviso": "3"})
+    c.post(f"/operacion/{op_id}/plazo", data={"tipo": "audiencia", "descripcion": "Audiencia única (ejecutivo/monitorio/sumario)",
+                                             "vence": (hoy() + timedelta(days=10)).isoformat() + "T09:30", "lugar": "Sala 3",
+                                             "dias_aviso": "3"})
+    c.get("/")  # consume el mensaje flash
+    html = c.get("/alertas").get_data(as_text=True)
+    assert "Ingresar escrito: Contestación a excepciones" in html and "Audiencia única" not in html  # aún no toca avisar
+    with app.app_context():
+        escrito, audiencia = Plazo.query.order_by(Plazo.id).all()
+        e_id, a_id = escrito.id, audiencia.id
+        assert escrito.detalle == "Adjuntar certificado de saldos" and escrito.estado == "pendiente"
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales()
+        enviar_alertas_judiciales()
+        jud = [m for m in app.extensions["correos_enviados"] if m["asunto"].startswith(("Ingresar escrito", "Agenda judicial"))]
+        assert len(jud) == 2 and {tuple(m["para"]) for m in jud} == {("abogado@coop.test",), ("admin@coop.test",)}
+        assert "Contestación a excepciones" in jud[0]["html"] and "Adjuntar certificado" in jud[0]["html"]
+        # La audiencia entra en aviso 3 días antes y se repite cada día
+        app.extensions["correos_enviados"] = []
+        enviar_alertas_judiciales(hoy() + timedelta(days=7))
+        assert any("Audiencia única" in m["html"] and "Sala 3" in m["html"] for m in app.extensions["correos_enviados"])
+    # No cumplido exige observación; luego el admin lo revisa y puede reabrirlo
+    c.post(f"/plazo/{a_id}/cumplido", data={"resultado": "incumplido"})
+    with app.app_context():
+        assert not db.session.get(Plazo, a_id).cumplido
+    c.post(f"/plazo/{a_id}/cumplido", data={"resultado": "incumplido", "observacion": "Se difirió por el juez"})
+    # El escrito cumplido se registra como avance útil y reinicia el conteo de abandono
+    c.post(f"/plazo/{e_id}/cumplido", data={"resultado": "cumplido", "avance": "1"})
+    with app.app_context():
+        a, e = db.session.get(Plazo, a_id), db.session.get(Plazo, e_id)
+        assert (a.estado, a.observacion_cierre) == ("incumplido", "Se difirió por el juez")
+        assert e.estado == "cumplido" and e.cerrado_por.usuario == abogado
         assert juicios_sin_impulso() == []
+        assert Gestion.query.filter(Gestion.observacion.like("Escrito ingresado: Contestación%")).count() == 1
+    login(c, "admin")
+    html = c.get("/plazos?ver=incumplido").get_data(as_text=True)
+    assert "Audiencia única" in html and "Se difirió por el juez" in html and "Contestación a excepciones" not in html
+    assert "Contestación a excepciones" in c.get("/plazos?ver=cumplido").get_data(as_text=True)
+    c.post(f"/plazo/{a_id}/cumplido", data={"resultado": "reabrir"})
+    with app.app_context():
+        assert db.session.get(Plazo, a_id).estado == "pendiente"
+    assert c.get("/plazos?ver=todos&exportar=1").status_code == 200
+    assert "Escritos, audiencias y plazos" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
 
 
 def test_doble_asignacion_pide_autorizacion(app):
@@ -1404,7 +1628,7 @@ def test_asignacion_de_cartera_sin_asignar(app):
         assert Operacion.query.filter_by(numero="N7").one().asignado_a.usuario == "g2"
     # Usuario nuevo con todo lo que queda
     r = c.post("/asignacion/vista-previa", data={"tipo": "extrajudicial", "metodo": "nuevo", "nuevo_nombre": "Estudio Uno",
-                                                 "nuevo_usuario": "estudio.uno", "nuevo_rol": "empresa"})
+                                                 "nuevo_usuario": "estudio.uno", "nuevo_email": "nuevo@coop.example", "nuevo_rol": "empresa"})
     token = _re.search(r"/asignacion/aplicar/([0-9a-f]{32})", r.get_data(as_text=True)).group(1)
     r = c.post(f"/asignacion/aplicar/{token}", follow_redirects=True)
     html = r.get_data(as_text=True)
@@ -1496,3 +1720,447 @@ def test_avisos_preventivos_y_de_mora_temprana(app):
     r = c.post("/admin/notificaciones", data={"accion": "prueba", "canal_prueba": "sms", "destino_prueba": "0991112233"},
                follow_redirects=True)
     assert "simulado" in r.get_data(as_text=True)
+
+
+# --------------------------------------------------------------------------
+# Fotos desde el celular, georreferencia, firma electrónica y seguimiento en línea
+# --------------------------------------------------------------------------
+def foto_jpg(ancho=3000, alto=2000, color="red"):
+    from PIL import Image
+
+    b = BytesIO()
+    Image.new("RGB", (ancho, alto), color).save(b, "JPEG")
+    b.seek(0)
+    return b
+
+
+def test_fotos_de_documentos_y_georreferencia(app):
+    from crm.geo import distancia_m, leer_coordenadas
+    from crm.models import Documento, Socio
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+    # Varias fotos de un documento se unen en un PDF con la ubicación donde se tomaron
+    r = c.post("/documento/nuevo", data={
+        "socio_id": socio_id, "tipo": "Pagaré", "unir_pdf": "1", "modo_documento": "1",
+        "latitud": "-0.180653", "longitud": "-78.467838",
+        "archivo": [(foto_jpg(), "pagina1.jpg"), (foto_jpg(color="blue"), "pagina2.jpg")]},
+        content_type="multipart/form-data", follow_redirects=True)
+    assert "1 documento(s) cargado(s)" in r.get_data(as_text=True)
+    # Una foto suelta se endereza y reduce
+    c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Fotografía de visita",
+                                     "archivo": (foto_jpg(4000, 3000), "fachada.png")},
+           content_type="multipart/form-data")
+    # Foto HEIC de iPhone: se convierte a JPG para verse en cualquier equipo
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+    heic = BytesIO()
+    Image.new("RGB", (300, 200), "green").save(heic, "HEIF")
+    heic.seek(0)
+    c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Cédula", "archivo": (heic, "IMG_0001.HEIC")},
+           content_type="multipart/form-data")
+    with app.app_context():
+        assert Documento.query.filter_by(tipo="Cédula").one().nombre_original == "IMG_0001.jpg"
+        pdf = Documento.query.filter_by(tipo="Pagaré").one()
+        assert pdf.nombre_original.endswith(".pdf") and "2 páginas" in pdf.descripcion
+        assert pdf.latitud == -0.180653 and pdf.firma_estado == "sin_firma"
+        foto = Documento.query.filter_by(tipo="Fotografía de visita").one()
+        assert foto.nombre_original == "fachada.jpg"
+        from PIL import Image
+        img = Image.open(f"{app.config['UPLOAD_FOLDER']}/{socio_id}/{foto.archivo}")
+        assert max(img.size) <= 2200
+    # Gestión de campo con dos fotos y la ubicación guardada como domicilio del socio
+    r = c.post("/gestion/nueva", data={
+        "operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular", "tipo": "Visita domiciliaria",
+        "resultado": "Promesa de pago", "observacion": "Visita", "latitud": "-2.900128", "longitud": "-79.004531",
+        "georreferenciar": "domicilio", "foto": [(foto_jpg(), "a.jpg"), (foto_jpg(), "b.jpg")]},
+        content_type="multipart/form-data", follow_redirects=True)
+    assert "ubicación del domicilio" in r.get_data(as_text=True)
+    with app.app_context():
+        s = db.session.get(Socio, socio_id)
+        assert (s.domicilio_lat, s.domicilio_lng) == (-2.900128, -79.004531) and s.fecha_georreferencia
+        fotos = Documento.query.filter(Documento.descripcion.like("Visita domiciliaria%")).all()
+        assert len(fotos) == 2 and all(f.latitud == -2.900128 for f in fotos)
+    ficha = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Cómo llegar" in ficha and "mapaSocio" in ficha and "a 0 m del domicilio" in ficha and "waze.com" in ficha
+    # El trabajo se georreferencia pegando un enlace de Google Maps
+    c.post(f"/socio/{socio_id}/ubicacion", data={"lugar": "trabajo",
+                                                  "enlace": "https://www.google.com/maps/place/x/@-2.8975,-79.0047,17z"})
+    c.post(f"/socio/{socio_id}/ubicacion", data={"lugar": "domicilio", "borrar": "1"})
+    r = c.post(f"/socio/{socio_id}/ubicacion", data={"lugar": "trabajo", "enlace": "sin coordenadas"}, follow_redirects=True)
+    assert "No se reconoció la ubicación" in r.get_data(as_text=True)
+    with app.app_context():
+        s = db.session.get(Socio, socio_id)
+        assert s.trabajo_lat == -2.8975 and s.domicilio_lat is None
+    assert leer_coordenadas("-2.9, -79.0") == (-2.9, -79.0)
+    assert leer_coordenadas("https://maps.google.com/?q=-2.123456,-79.654321") == (-2.123456, -79.654321)
+    assert leer_coordenadas("95, 10") is None
+    assert 1100 < distancia_m(-2.9, -79.0, -2.91, -79.0) < 1120
+
+
+def test_firma_electronica_de_estados_de_cuenta(app):
+    from tests import firmar_pdf
+    from cryptography.hazmat.primitives import serialization
+
+    from crm.models import Documento
+
+    ca, key, cert = firmar_pdf.crear_ca_y_firmante("MARIA LOPEZ")
+    firmado = firmar_pdf.pdf_firmado(key, cert, ca)
+    alterado = bytearray(firmado)
+    j = firmado.find(b"stream") + 10
+    alterado[j] = (alterado[j] + 1) % 256
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        socio_id = Operacion.query.one().socio_id
+    # Al cargar el PDF en la ficha se valida solo: íntegro, pero la entidad emisora aún no es de confianza
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Estado de cuenta",
+                                         "archivo": (BytesIO(firmado), "estado_cuenta.pdf")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "MARIA LOPEZ" in r.get_data(as_text=True)
+    with app.app_context():
+        doc = Documento.query.filter_by(tipo="Estado de cuenta").one()
+        assert doc.firma_estado == "integra" and doc.firmas["firmas"][0]["nombre"] == "MARIA LOPEZ"
+        doc_id = doc.id
+    # Solo el administrador agrega entidades de certificación de confianza
+    login(c, "g1")
+    assert c.post("/firma-electronica/confianza", data={}).status_code == 403
+    assert "Validar firma electrónica" in c.get("/firma-electronica").get_data(as_text=True)
+    login(c, "admin")
+    c.post("/firma-electronica/confianza", data={
+        "certificado": (BytesIO(ca.public_bytes(serialization.Encoding.DER)), "raiz.cer")},
+        content_type="multipart/form-data")
+    assert "CA DE PRUEBA" in c.get("/firma-electronica").get_data(as_text=True)
+    c.post(f"/documento/{doc_id}/firma")
+    with app.app_context():
+        assert db.session.get(Documento, doc_id).firma_estado == "valida"
+    assert "Firma válida" in c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    # Pantalla de validación: documento alterado después de firmar, y guardado en la ficha del socio
+    r = c.post("/firma-electronica", data={"archivo": (BytesIO(bytes(alterado)), "alterado.pdf")},
+               content_type="multipart/form-data")
+    html = r.get_data(as_text=True)
+    assert "Firma NO válida" in html and "modificado después de firmar" in html and "Asignar a un socio" in html
+    import re as _re
+    token = _re.search(r"/firma-electronica/asignar/([0-9a-f]{32})", html).group(1)
+    # Otro usuario no puede tomar el documento pendiente
+    login(c, "g1")
+    assert c.get(f"/firma-electronica/asignar/{token}?q=lopez").status_code == 403
+    login(c, "admin")
+    # Buscar por nombre, elegir el socio y la operación: queda en la ficha y en el historial de gestión
+    html = c.get(f"/firma-electronica/asignar/{token}?q=juan perez").get_data(as_text=True)
+    assert "0401234567" in html
+    with app.app_context():
+        op_id = Operacion.query.filter_by(socio_id=socio_id).first().id
+    r = c.post(f"/firma-electronica/asignar/{token}", data={"socio_id": socio_id, "operacion_id": op_id,
+                                                           "tipo": "Estado de cuenta firmado", "observacion": "Respaldo"},
+               follow_redirects=True)
+    assert "registrado en su historial" in r.get_data(as_text=True)
+    with app.app_context():
+        assert Documento.query.filter_by(tipo="Estado de cuenta firmado").one().firma_estado == "invalida"
+        g = Gestion.query.filter_by(tipo="Documento de respaldo").one()
+        assert g.socio_id == socio_id and "alterado.pdf" in g.observacion and "NO válida" in g.resultado
+    assert c.get(f"/firma-electronica/asignar/{token}", follow_redirects=True).status_code == 200  # ya asignado
+    r = c.post("/firma-electronica", data={"archivo": (BytesIO(firmar_pdf.pdf_simple()), "simple.pdf")},
+               content_type="multipart/form-data")
+    assert "Sin firma electrónica" in r.get_data(as_text=True)
+    r = c.post("/firma-electronica", data={"archivo": (BytesIO(b"no es pdf"), "x.pdf")},
+               content_type="multipart/form-data")
+    assert "No se pudo revisar" in r.get_data(as_text=True)
+    # Quitar la entidad de confianza
+    with app.app_context():
+        from crm.firmas import raices_confianza
+        huella = raices_confianza()[0].sha256.hex()[:16]
+    c.post("/firma-electronica/confianza", data={"quitar": huella})
+    with app.app_context():
+        assert raices_confianza() == []
+
+
+def test_seguimiento_en_linea_de_gestores(app):
+    from crm.models import Auditoria, Configuracion, UbicacionUsuario
+
+    with app.app_context():
+        for k, v in {"rastreo_dias": "0,1,2,3,4,5,6", "rastreo_desde": "00:00", "rastreo_hasta": "23:59"}.items():
+            db.session.merge(Configuracion(clave=k, valor=v))
+        db.session.commit()
+        g1_id = User.query.filter_by(usuario="g1").one().id
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    # Sin activarlo, el gestor no puede iniciar jornada ni enviar ubicaciones
+    login(c, "g1")
+    assert c.post("/jornada/iniciar").status_code == 403
+    assert c.post("/ubicacion", json={"lat": -2.9, "lng": -79.0}).get_json()["activa"] is False
+    # El administrador lo activa solo para quien lo requiere
+    login(c, "admin")
+    c.post(f"/admin/usuarios/{g1_id}", data={"nombre": "G1", "usuario": "g1", "email": "g1@coop.example", "rol": "gestor", "agencia": "Matriz",
+                                       "recibe_cartera": "extrajudicial", "peso_asignacion": "1", "activo": "1",
+                                       "seguimiento_en_linea": "1"})
+    login(c, "g1")
+    assert "Iniciar jornada" in c.get("/").get_data(as_text=True)
+    c.post("/jornada/iniciar")
+    html = c.get("/").get_data(as_text=True)
+    assert "Compartiendo ubicación" in html and "watchPosition" in html
+    assert c.post("/ubicacion", json={"lat": -2.900000, "lng": -79.000000, "precision": 12, "bateria": 80}).get_json()["guardado"]
+    # Un punto inmediato en el mismo lugar no se guarda; si se movió, sí
+    assert not c.post("/ubicacion", json={"lat": -2.900100, "lng": -79.000000}).get_json()["guardado"]
+    assert c.post("/ubicacion", json={"lat": -2.910000, "lng": -79.000000}).get_json()["guardado"]
+    assert c.post("/ubicacion", json={"lat": "x", "lng": 1}).status_code == 400
+    with app.app_context():
+        op_id = Operacion.query.one().id
+    c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                   "tipo": "Visita domiciliaria", "resultado": "Promesa de pago", "observacion": "ok",
+                                   "latitud": "-2.910000", "longitud": "-79.000000"})
+    # Administración: mapa, recorrido con kilómetros y visitas, exportación y bitácora
+    login(c, "admin")
+    assert "Equipo en línea" in c.get("/equipo/en-linea").get_data(as_text=True)
+    d = c.get(f"/equipo/en-linea/datos?usuario={g1_id}&fecha={hoy().isoformat()}&registrar=1").get_json()
+    yo = next(p for p in d["equipo"] if p["id"] == g1_id)
+    assert yo["estado"] == "en_linea" and yo["bateria"] == 80 and yo["gestiones_hoy"] == 1
+    rec = d["recorrido"]
+    assert len(rec["puntos"]) == 2 and 1.0 < rec["km"] < 1.2 and len(rec["visitas"]) == 1
+    xls = c.get(f"/equipo/en-linea/exportar?usuario={g1_id}&fecha={hoy().isoformat()}")
+    assert xls.status_code == 200 and load_workbook(BytesIO(xls.data))["Visitas con GPS"].max_row == 2
+    with app.app_context():
+        assert Auditoria.query.filter_by(accion="Consulta de recorrido").count() == 1
+    # El jefe de agencia solo ve a los de su agencia; un gestor no entra al mapa
+    login(c, "jefe")
+    assert c.get("/equipo/en-linea/datos").get_json()["equipo"] == []
+    assert c.get(f"/equipo/en-linea/datos?usuario={g1_id}").status_code == 403
+    login(c, "g2")
+    assert c.get("/equipo/en-linea").status_code == 403
+    # Fuera del horario no se guarda y la jornada se cierra sola
+    with app.app_context():
+        db.session.merge(Configuracion(clave="rastreo_dias", valor=""))
+        db.session.merge(Configuracion(clave="rastreo_desde", valor="00:00"))
+        db.session.merge(Configuracion(clave="rastreo_hasta", valor="00:00"))
+        db.session.commit()
+    login(c, "g1")
+    r = c.post("/ubicacion", json={"lat": -2.92, "lng": -79.0}).get_json()
+    assert r["activa"] is False
+    with app.app_context():
+        assert db.session.get(User, g1_id).jornada_desde is None
+        assert UbicacionUsuario.query.filter_by(evento="fin").count() == 1
+        # Las ubicaciones antiguas se borran pasado el plazo de conservación
+        db.session.add(UbicacionUsuario(usuario_id=g1_id, latitud=0, longitud=0, fecha=datetime(2020, 1, 1)))
+        db.session.commit()
+        from crm.rastreo import depurar
+        assert depurar() == 1
+    # Horario configurable por el administrador
+    login(c, "admin")
+    c.post("/equipo/en-linea/horario", data={"dias": ["0", "1", "2", "3", "4", "5"], "desde": "07:00", "hasta": "19:00",
+                                             "conservar": "60"})
+    with app.app_context():
+        from crm.rastreo import reglas
+        assert reglas()["conservar"] == 60 and 5 in reglas()["dias"]
+
+
+def test_documentos_cargados_por_causal_y_fecha(app):
+    from crm.models import Documento
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40),
+              ("0402222222", "LOPEZ ANA", "OP2", "Norte", 800, 10)])
+    with app.app_context():
+        ops = {o.numero: (o.id, o.socio_id, o.asignado_a.usuario) for o in Operacion.query.all()}
+    # Desde el celular (el CRM lo reconoce por el navegador del teléfono)
+    movil = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) Mobile"}
+    c.post("/documento/nuevo", data={"socio_id": ops["OP1"][1], "operacion_id": ops["OP1"][0], "tipo": "Pagaré",
+                                     "archivo": (foto_jpg(), "pagare.jpg")}, content_type="multipart/form-data",
+           headers=movil)
+    c.post("/documento/nuevo", data={"socio_id": ops["OP1"][1], "tipo": "Cédula",
+                                     "archivo": (BytesIO(b"%PDF-1.4"), "cedula.pdf")}, content_type="multipart/form-data")
+    c.post("/documento/nuevo", data={"socio_id": ops["OP2"][1], "operacion_id": ops["OP2"][0], "tipo": "Pagaré",
+                                     "archivo": (BytesIO(b"%PDF-1.4"), "otro.pdf")}, content_type="multipart/form-data")
+    with app.app_context():
+        assert Documento.query.filter_by(nombre_original="pagare.jpg").one().origen == "movil"
+        assert Documento.query.filter_by(nombre_original="cedula.pdf").one().origen == "web"
+    html = c.get("/documentos-cargados").get_data(as_text=True)
+    assert "3 en total" in html and "Pagaré" in html and "Cédula" in html
+    html = c.get("/documentos-cargados?causal=Pagaré").get_data(as_text=True)
+    assert "pagare.jpg" in html and "otro.pdf" in html and "cedula.pdf" not in html
+    assert html.index("otro.pdf") < html.index("pagare.jpg")  # el más reciente primero
+    assert "pagare.jpg" in c.get("/documentos-cargados?origen=movil").get_data(as_text=True)
+    assert "otro.pdf" not in c.get("/documentos-cargados?q=0401234567").get_data(as_text=True)
+    xls = c.get("/documentos-cargados/exportar")
+    ws = load_workbook(BytesIO(xls.data)).active
+    assert ws.max_row >= 4 and "Causal / tipo" in [x.value for x in ws[1] + ws[2]]
+    # Cada usuario solo ve los documentos de su cartera
+    login(c, ops["OP1"][2])
+    html = c.get("/documentos-cargados").get_data(as_text=True)
+    assert "pagare.jpg" in html and "cedula.pdf" in html and "otro.pdf" not in html
+    # La ficha agrupa por causal
+    assert "Pagaré (1)" in c.get(f"/socio/{ops['OP1'][1]}").get_data(as_text=True)
+
+
+def test_el_crm_funciona_las_24_horas_y_la_norma_solo_limita_el_contacto(app):
+    from crm.models import Configuracion
+
+    with app.app_context():
+        for k, v in {"cumplimiento_dias": "", "cumplimiento_desde": "07:00", "cumplimiento_hasta": "07:01"}.items():
+            db.session.merge(Configuracion(clave=k, valor=v))
+        db.session.commit()
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        op_id, socio_id = Operacion.query.one().id, Operacion.query.one().socio_id
+    ficha = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "El CRM se usa las 24 horas" in ficha
+    # Una llamada fuera de horario se bloquea, con la indicación de registrar la hora real
+    r = c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "prejudicial", "interlocutor": "titular",
+                                       "tipo": "Llamada telefónica", "resultado": "Promesa de pago", "observacion": "x"},
+               follow_redirects=True)
+    assert "se puede usar a cualquier hora" in r.get_data(as_text=True)
+    # Lo que no es contacto con el socio se registra a cualquier hora: avance procesal y documentos
+    with app.app_context():
+        etapa = Catalogo_etapa()
+    r = c.post("/gestion/nueva", data={"operacion_id": op_id, "categoria": "judicial", "estado_procesal": etapa,
+                                       "observacion_procesal": "Escrito presentado"}, follow_redirects=True)
+    assert "Registrado: Avance procesal" in r.get_data(as_text=True)
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Cédula",
+                                         "archivo": (BytesIO(b"%PDF-1.4"), "c.pdf")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "1 documento(s) cargado(s)" in r.get_data(as_text=True)
+
+
+def Catalogo_etapa():
+    from crm.models import Catalogo
+    return Catalogo.query.filter_by(grupo="estado_procesal", activo=True).first().valor
+
+
+def imagen_firma(azul=True, marca=None, modelo=None, programa=None, dpi=None, gris=False):
+    """Hoja blanca con texto negro y una firma (azul o negra), con los datos internos de una cámara o escáner."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (1000, 700), (245, 244, 240))
+    d = ImageDraw.Draw(img)
+    for y in range(80, 400, 40):
+        d.line([(80, y), (900, y)], fill=(30, 30, 30), width=4)  # renglones de texto
+    tinta = (20, 50, 170) if azul else (25, 25, 25)
+    for i in range(6):
+        d.arc([(300 + i * 30, 470), (520 + i * 30, 600)], 200, 340, fill=tinta, width=5)  # firma
+    if gris:
+        img = img.convert("L")
+    exif = img.getexif()
+    if marca:
+        exif[271] = marca
+    if modelo:
+        exif[272] = modelo
+    if programa:
+        exif[305] = programa
+    b = BytesIO()
+    img.save(b, "JPEG", exif=exif, **({"dpi": (dpi, dpi)} if dpi else {}))
+    b.seek(0)
+    return b
+
+
+def test_firma_fisica_foto_o_escaneo_original_o_copia(app):
+    from crm.imagenes import analizar, analizar_pdf
+    from crm.models import Documento
+
+    # Indicios: foto de celular con tinta azul; escaneo en blanco y negro sin color
+    a = analizar(imagen_firma(marca="samsung", modelo="SM-A546E").getvalue(), "original")
+    assert a["captura"] == "foto" and "SM-A546E" in a["equipo"] and a["nivel"] == "original" and not a["alerta"]
+    a = analizar(imagen_firma(azul=False, programa="EPSON Scan", gris=True).getvalue(), "original")
+    assert a["captura"] == "escaneo" and a["nivel"] == "copia" and "ORIGINAL" in a["alerta"]
+    a = analizar(imagen_firma(azul=False, dpi=300).getvalue(), "copia")
+    assert a["captura"] == "escaneo" and a["nivel"] == "copia" and a["alerta"] is None
+    assert analizar_pdf(b"%PDF-1.4 ... /Producer (HP Scan) ...")["captura"] == "escaneo"
+    assert analizar_pdf(b"%PDF-1.4 ... /Producer (Microsoft Word) ...")["captura"] == "digital"
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 10000, 40)])
+    with app.app_context():
+        socio_id = Operacion.query.one().socio_id
+    # Hay que decir si es original o copia
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Acta transaccional", "firma_fisica": "1",
+                                         "archivo": (imagen_firma(), "acta.jpg")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "original, copia simple o copia certificada" in r.get_data(as_text=True)
+    # Se declara original, pero es un escaneo sin tinta de color: queda la alerta
+    r = c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Acta transaccional", "firma_fisica": "1",
+                                         "soporte": "original",
+                                         "archivo": (imagen_firma(azul=False, programa="Canon ScanGear", gris=True), "acta.jpg")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert "verifique que no sea una copia" in r.get_data(as_text=True)
+    # Dos fotos del original con tinta azul, unidas en un PDF
+    c.post("/documento/nuevo", data={"socio_id": socio_id, "tipo": "Pagaré", "firma_fisica": "1", "soporte": "original",
+                                     "unir_pdf": "1", "archivo": [(imagen_firma(marca="Apple", modelo="iPhone 15"), "p1.jpg"),
+                                                                  (imagen_firma(marca="Apple", modelo="iPhone 15"), "p2.jpg")]},
+           content_type="multipart/form-data")
+    with app.app_context():
+        escaneo = Documento.query.filter_by(tipo="Acta transaccional").one()
+        assert escaneo.firma_fisica and escaneo.soporte == "original" and escaneo.captura == "escaneo"
+        assert escaneo.analisis_firma["alerta"]
+        pagare = Documento.query.filter_by(tipo="Pagaré").one()
+        assert pagare.nombre_original.endswith(".pdf") and pagare.captura == "foto"
+        assert pagare.analisis_firma["nivel"] == "original" and pagare.analisis_firma["paginas"] == 2
+    ficha = c.get(f"/socio/{socio_id}").get_data(as_text=True)
+    assert "Firma física · Original · Escaneo" in ficha and "Tinta azul" in ficha and "Revisar" in ficha
+    lista = c.get("/documentos-cargados?soporte=revisar").get_data(as_text=True)
+    assert "acta.jpg" in lista and "Pagaré_" not in lista
+    ws = load_workbook(BytesIO(c.get("/documentos-cargados/exportar?soporte=cualquiera").data)).active
+    encabezado = [x.value for x in ws[1] + ws[2]]
+    assert "Firma física (soporte declarado)" in encabezado and ws.max_row >= 3
+
+
+def test_el_historial_nunca_se_borra(app):
+    from crm.models import Auditoria, Socio
+    with app.app_context():
+        s = Socio(cedula="0401234567", nombre="SOCIO HISTORIAL")
+        db.session.add(s)
+        db.session.flush()
+        op = Operacion(socio_id=s.id, numero="H-1", tipo_cartera="extrajudicial")
+        db.session.add(op)
+        db.session.flush()
+        g = Gestion(socio_id=s.id, operacion_id=op.id, usuario_id=User.query.first().id, tipo="Llamada")
+        db.session.add(g)
+        db.session.commit()
+        db.session.delete(g)
+        with pytest.raises(Exception, match="no se borra"):
+            db.session.commit()
+        db.session.rollback()
+        assert Gestion.query.count() == 1
+        with pytest.raises(Exception, match="no se borra"):
+            Gestion.query.delete()
+            db.session.commit()
+        db.session.rollback()
+        assert Gestion.query.count() == 1 and Auditoria.query.count() >= 0
+
+
+def test_reclamo_con_acuerdo_cumplido_vuelve_a_cobranza_normal(app):
+    from crm.models import AcuerdoReclamo, Reclamo
+    from crm.reclamos import frena_automaticos
+
+    c = app.test_client()
+    login(c, "admin")
+    subir(c, [("0401234567", "PEREZ JUAN", "OP1", "Matriz", 1000, 40)])
+    with app.app_context():
+        op = Operacion.query.one()
+        op_id, socio_id = op.id, op.socio_id
+    c.post(f"/socio/{socio_id}/reclamo", data={"causa": "Cobro indebido o doble cobro", "regla": "precaucion",
+                                               "instrucciones": "Revisar antes de cobrar"})
+    with app.app_context():
+        rid = Reclamo.query.one().id
+    c.post(f"/reclamo/{rid}/acuerdo", data={"tipo": "condiciones_originales", "descripcion": "Retorna a la tabla original",
+                                            "monto_acordado": "100", "modo_cuotas": "iguales", "numero_cuotas": "1",
+                                            "fecha_primera_cuota": hoy().isoformat()})
+    with app.app_context():
+        r = db.session.get(Reclamo, rid)
+        assert r.estado_efectivo == "con_acuerdo" and r.regla_efectiva == "segun_establecido"
+        assert frena_automaticos(db.session.get(Operacion, op_id))
+        a = AcuerdoReclamo.query.one()
+        aid, cid = a.id, a.cuotas[0].id
+    c.post(f"/reclamo/acuerdo/{aid}/pago", data={"cuota_id": cid})
+    with app.app_context():
+        assert not db.session.get(Reclamo, rid).activo
+        assert not frena_automaticos(db.session.get(Operacion, op_id))

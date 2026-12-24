@@ -29,8 +29,51 @@
 {% endmacro %}
 
 {% macro badge_reclamo(r, acuerdo=False) %}
-{% set estilos = {'fundado': 'background:#6f42c1;color:#fff', 'en_tramite': 'background:#ffc107;color:#000', 'infundado': 'background:#e9ecef;color:#495057;border:1px solid #ced4da'} %}
-{% set textos = {'fundado': 'fundado', 'en_tramite': 'en trámite', 'infundado': 'sin fundamento'} %}
-<span class="badge" style="{{ estilos.get(r.calificacion) }}" title="{{ r.calificacion_nombre }}{% if r.instrucciones %}: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
-  {% if acuerdo %}Derivado de {{ r.tipo_nombre|lower }} ({{ textos.get(r.calificacion) }}){% else %}{{ r.tipo_nombre }} {{ textos.get(r.calificacion) }}{% endif %}{% if r.solo_administracion and r.calificacion != 'infundado' %} · solo administración{% endif %}</span>
+{% set estilos = {'suspendida': 'background:#b00020;color:#fff', 'segun_establecido': 'background:#6f42c1;color:#fff', 'precaucion': 'background:#ffc107;color:#000'} %}
+<span class="badge" style="{{ estilos.get(r.regla_efectiva, 'background:#c25e00;color:#fff') if r.activo else 'background:#e9ecef;color:#495057;border:1px solid #ced4da' }}" title="{{ r.causa_nombre }} · {{ r.estado_nombre }}{% if r.instrucciones %}. Lo establecido: {{ r.instrucciones }}{% endif %}"><i class="bi bi-shield-exclamation"></i>
+  {% if acuerdo %}Derivado de reclamo ({{ r.causa_nombre|truncate(30) }}){% else %}Reclamo: {{ r.causa_nombre|truncate(30) }} · {{ r.regla_corta if r.activo else r.estado_nombre|lower }}{% endif %}</span>
+{% endmacro %}
+
+{# Recordatorio de lo establecido antes de guardar (gestión, acuerdo o demanda). rs = reclamos abiertos #}
+{% macro confirmar_reclamo(rs, accion='guardar') %}
+{% if rs %}<div class="border border-2 rounded p-2 mb-2" style="border-color:#6f42c1 !important;background:#f3ecfd">
+  <div class="fw-semibold small"><i class="bi bi-shield-exclamation"></i> Este socio tiene {{ 'un reclamo abierto' if rs|length == 1 else rs|length ~ ' reclamos abiertos' }}. Antes de {{ accion }}, lea lo establecido:</div>
+  {% for r in rs %}<div class="small mt-1"><strong>{{ r.causa_nombre }}</strong> · {{ r.regla_corta }}: {{ r.instrucciones or 'sin indicación escrita' }}</div>{% endfor %}
+  <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="leido_reclamo" value="1" id="leido_{{ accion|replace(' ', '_') }}" required>
+    <label class="form-check-label small" for="leido_{{ accion|replace(' ', '_') }}">Leí lo establecido en el reclamo y lo respeto</label></div>
+</div>{% endif %}
+{% endmacro %}
+
+{# Firma física: soporte declarado, cómo se capturó y el indicio de la tinta #}
+{% macro firma_fisica(d, detalle=true) %}
+{% set a = d.analisis_firma %}
+{% set capturas = {'foto': 'Foto', 'escaneo': 'Escaneo', 'digital': 'Archivo digital', 'desconocida': 'Origen sin datos'} %}
+{% set soportes = {'original': 'Original', 'copia': 'Copia simple', 'copia_certificada': 'Copia certificada', 'no_sabe': 'Soporte sin confirmar'} %}
+{% if d.firma_fisica %}<span class="badge text-bg-light border"><i class="bi bi-vector-pen"></i> Firma física · {{ soportes.get(d.soporte, '') }}{% if d.captura %} · {{ capturas.get(d.captura, '') }}{% endif %}</span>
+  {% if a.nivel == 'original' %}<span class="badge text-bg-success" title="{{ a.indicio }}"><i class="bi bi-droplet-fill"></i> Tinta azul</span>
+  {% elif a.nivel == 'copia' %}<span class="badge text-bg-secondary" title="{{ a.indicio }}"><i class="bi bi-files"></i> Sin tinta de color</span>
+  {% elif a.nivel == 'revisar' %}<span class="badge text-bg-info" title="{{ a.indicio }}"><i class="bi bi-droplet-half"></i> Tinta de color</span>{% endif %}
+  {% if a.alerta %}<span class="badge text-bg-warning" title="{{ a.alerta }}"><i class="bi bi-exclamation-triangle"></i> Revisar</span>{% endif %}
+  {% if detalle %}<div class="small text-muted">{% if a.indicio %}{{ a.indicio }} {% endif %}{% if a.alerta %}<span class="text-warning-emphasis">{{ a.alerta }}</span> {% endif %}{% if a.equipo %}Equipo: {{ a.equipo }}. {% endif %}{% if a.fecha_toma %}Tomada: {{ a.fecha_toma }}.{% endif %}</div>{% endif %}
+{% elif d.captura in ('foto', 'escaneo') %}<span class="badge text-bg-light border" title="{{ a.equipo or '' }}"><i class="bi bi-{{ 'camera' if d.captura == 'foto' else 'printer' }}"></i> {{ capturas[d.captura] }}</span>{% endif %}
+{% endmacro %}
+
+{# Escritos, audiencias y plazos: estado y revisión (cumplido / no se cumplió / reabrir) #}
+{% macro badge_plazo(p, ESTADOS_PLAZO) %}{% set e = p.estado %}<span class="badge {{ {'pendiente': 'text-bg-warning', 'vencido': 'text-bg-danger', 'cumplido': 'text-bg-success', 'incumplido': 'text-bg-dark'}[e] }}">{{ ESTADOS_PLAZO[e] }}</span>{% endmacro %}
+{% macro revisar_plazo(p) %}
+{% if p.cumplido %}
+<form method="post" action="{{ url_for('lideres.cumplir_plazo', plazo_id=p.id) }}" class="no-imprimir">{{ csrf() }}<input type="hidden" name="resultado" value="reabrir">
+  <button class="btn btn-sm btn-outline-secondary" title="Volver a pendiente (queda en la bitácora)">Reabrir</button></form>
+{% else %}
+<div class="dropdown no-imprimir"><button class="btn btn-sm btn-outline-success dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" type="button">Revisar</button>
+  <form method="post" action="{{ url_for('lideres.cumplir_plazo', plazo_id=p.id) }}" class="dropdown-menu dropdown-menu-end p-3" style="min-width:300px">{{ csrf() }}
+    <div class="fw-semibold small mb-2">¿Se cumplió?</div>
+    <div class="form-check"><input class="form-check-input" type="radio" name="resultado" value="cumplido" id="pr{{ p.id }}s" checked><label class="form-check-label" for="pr{{ p.id }}s">Sí, se cumplió</label></div>
+    <div class="form-check mb-2"><input class="form-check-input" type="radio" name="resultado" value="incumplido" id="pr{{ p.id }}n"><label class="form-check-label" for="pr{{ p.id }}n">No se cumplió</label></div>
+    <input name="observacion" class="form-control form-control-sm mb-2" maxlength="400" placeholder="Observación (obligatoria si no se cumplió)">
+    {% if p.tipo in ('escrito', 'audiencia', 'diligencia') %}<div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="avance" value="1" id="pr{{ p.id }}a" checked>
+      <label class="form-check-label small" for="pr{{ p.id }}a">Registrar como avance procesal útil (reinicia el conteo de abandono)</label></div>{% endif %}
+    <button class="btn btn-sm btn-success w-100">Guardar revisión</button>
+  </form></div>
+{% endif %}
 {% endmacro %}
