@@ -223,7 +223,7 @@ def _contexto_ficha(socio_id):
         alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),
         TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
-        evolucion=evolutivo_socio(operaciones, pagos), NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO,
+        evolucion=evolutivo_socio(operaciones, pagos), NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO, explicar_calif=riesgo.explicacion,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),
         documentos=documentos_lista, historial_asig=historial_asig, linea_asig=linea_de_responsables(historial_asig),
         causales_reasignacion=causales_reasignacion() if puede_reasignar(current_user) else [],

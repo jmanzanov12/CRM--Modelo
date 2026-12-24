@@ -190,3 +190,22 @@ def movimiento_estado(antes, despues):
         return None
     a, d = ESTADOS_CARTERA.index(antes), ESTADOS_CARTERA.index(despues)
     return "mejoró" if d < a else ("empeoró" if d > a else "se mantuvo")
+
+
+def explicacion(op):
+    """Por qué la operación tiene su calificación: si la envió el core o con qué segmento y rango se calculó."""
+    del_core = normalizar_calificacion(getattr(op, "calificacion", None))
+    if del_core:
+        return f"{del_core}: la envía el core de la entidad (no la calcula el CRM)."
+    seg = segmento(op.producto)
+    limites = TABLA_SEPS[seg]
+    c = calcular(op.dias_mora, op.producto)
+    i = CALIFICACIONES.index(c)
+    if c == "E":
+        rango = f"más de {limites[-1]} días"
+    elif i == 0:
+        rango = "0 días"
+    else:
+        rango = f"{limites[i - 1] + 1} a {limites[i]} días"
+    return (f"{c}: calculada por el CRM con la tabla SEPS para {SEGMENTOS[seg].lower()} "
+            f"({op.dias_mora or 0} días de mora; {c} = {rango}; E desde {limites[-1] + 1} días).")

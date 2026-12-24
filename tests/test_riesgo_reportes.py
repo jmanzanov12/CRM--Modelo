@@ -276,3 +276,13 @@ def test_carga_historica_y_tablero_por_fechas_y_comparativo(app):
     assert wb.sheetnames[0] == "Comparativo" and "Tendencia 12 meses" in wb.sheetnames
     filas = {r[0]: r for r in wb["Comparativo"].iter_rows(values_only=True)}
     assert filas["Cartera total"][1] == 1400 and filas["Cartera total"][2] == 100
+
+
+def test_explicacion_de_la_calificacion():
+    from types import SimpleNamespace as Op
+
+    from crm.riesgo import explicacion
+    assert explicacion(Op(calificacion=None, producto="Consumo", dias_mora=360)).startswith("E: calculada")
+    t = explicacion(Op(calificacion=None, producto="Vivienda", dias_mora=360))
+    assert t.startswith("D:") and "271 a 450 días" in t and "E desde 451" in t
+    assert "envía el core" in explicacion(Op(calificacion="D", producto="Consumo", dias_mora=360))

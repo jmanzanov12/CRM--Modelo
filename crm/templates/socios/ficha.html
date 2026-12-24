@@ -187,7 +187,8 @@
               {% if op.saldo_mora is not none %}<div class="small text-muted">Interés de mora {{ op.saldo_mora|dinero }}</div>{% endif %}
               {% if op.saldo_otros is not none %}<div class="small text-muted">Otros {{ op.saldo_otros|dinero }}</div>{% endif %}
               {% set v = op.variacion_saldo %}{% if v is not none and v != 0 %}<div class="small {{ 'text-success' if v < 0 else 'text-danger' }}"><i class="bi bi-arrow-{{ 'down' if v < 0 else 'up' }}"></i> {{ (v if v > 0 else -v)|dinero }} vs. carga anterior</div>{% endif %}</td>
-            <td>{{ mora(op.dias_mora) }} <span class="badge text-bg-{{ color_calif(op.calificacion_riesgo) }}" title="Calificación de riesgo">{{ op.calificacion_riesgo }}</span>
+            <td>{{ mora(op.dias_mora) }} <span class="badge text-bg-{{ color_calif(op.calificacion_riesgo) }}" title="{{ explicar_calif(op) }}">{{ op.calificacion_riesgo }}</span>
+              <div class="small text-muted">{{ explicar_calif(op).split(': ', 1)[1].split(' (')[0] }}</div>
               {% if op.saldo_vencido %}<div class="small text-muted">Vencido {{ op.saldo_vencido|dinero }}</div>{% endif %}
               {% if op.cuotas_vencidas %}<div class="small text-muted">{{ op.cuotas_vencidas }} cuota{{ 's' if op.cuotas_vencidas != 1 }} atrasada{{ 's' if op.cuotas_vencidas != 1 }}</div>{% endif %}</td>
             <td class="small">{% if op.numero_juicio or op.estado_procesal %}
