@@ -21,9 +21,9 @@
     <label class="form-label mt-3 mb-1">Días antes de la primera cuota</label><input name="notif_gracia_dias_fin" class="form-control" value="{{ c.notif_gracia_dias_fin }}">
     <div class="form-text">Además del aviso de cada mes.</div></div></div></div>
   <div class="col-lg-6"><div class="card h-100"><div class="card-body">
-    <label class="form-label mb-1">A dónde envía el socio el comprobante</label><input name="notif_gracia_comprobante" class="form-control" maxlength="200" value="{{ c.notif_gracia_comprobante }}" placeholder="Vacío: nombre y correo institucional del responsable del caso">
+    <label class="form-label mb-1">A dónde envía el socio el comprobante</label><input name="notif_gracia_comprobante" class="form-control" maxlength="200" value="{{ c.notif_gracia_comprobante }}" placeholder="Vacío: nombre y correo institucional del responsable del socio">
     <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" role="switch" name="notif_gracia_renovadas" value="1" id="ren" {{ 'checked' if c.notif_gracia_renovadas == '1' }}><label class="form-check-label" for="ren">Toda operación RENOVADA con meses de gracia es una novación</label></div>
-    <div class="form-text">Apagado, se muestran como «Novación probable» y se confirman una por una en la ficha. Los avisos salen en los dos casos. Los créditos nuevos con gracia no reciben estos avisos.</div>
+    <div class="form-text">Apagado, se muestran como «Novación probable» y se confirman una por una en la ficha. Los avisos salen de las dos formas. Los créditos nuevos con gracia no reciben estos avisos.</div>
     <label class="form-label mt-3 mb-1">Plantilla de WhatsApp aprobada en Meta</label><input name="notif_meta_plantilla_gracia" class="form-control" value="{{ c.notif_meta_plantilla_gracia }}" placeholder="Solo si usa WhatsApp Cloud API">
     <div class="form-text">Variables: nombre, operación, fin de la gracia, cuánto falta y primera cuota.</div></div></div></div>
 </div>
