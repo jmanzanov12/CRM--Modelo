@@ -62,7 +62,7 @@ acuerdos mientras avanza el juicio, y ambas cosas se registran en el mismo paso.
 **La norma de contacto** (Ley Orgánica de Defensa del Consumidor, art. 49, y norma de datos
 crediticios de 2026) se aplica sola. El CRM se usa **las 24 horas**: lo único que la norma restringe es
 **contactar** al socio (llamadas, mensajes, visitas, correos y avisos) fuera del horario. Si hizo una
-llamada en horario y la registra en la noche, indique la hora real en *¿El contacto fue a otra hora?*.
+llamada en horario y la registra en la noche, indique la hora real en *Indicar otra hora de contacto*.
 Avances procesales, acuerdos, pagos y documentos se registran a cualquier hora.
 - solo en los días y horas permitidos, sin feriados;
 - una gestión diaria por el mismo medio con el mismo socio;
@@ -71,8 +71,8 @@ Avances procesales, acuerdos, pagos y documentos se registran a cualquier hora.
   de contacto).
 
 El formulario le avisa antes de guardar. Si el socio lo llamó o escribió por su cuenta, marque
-*El socio se comunicó por su cuenta*. Si el contacto fue a otra hora, indíquela en *¿El contacto fue a
-otra hora?*.
+*El socio se comunicó por su cuenta*. Si el contacto fue a otra hora, indíquela en *Indicar otra hora de
+contacto*.
 
 **Avance procesal:**
 1. Elija el **tipo de proceso** (ejecutivo, monitorio, ordinario, ejecución…).

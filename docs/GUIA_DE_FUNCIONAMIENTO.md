@@ -155,7 +155,7 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
   20:00, sin feriados, una gestión diaria por medio y por socio (LODC art. 49). Se aplican a todos los
   usuarios, también a las empresas externas, en el formulario, en los correos y en WhatsApp. La API
   registra lo que viene de otros sistemas y marca las observaciones.
-- **Con quién se habló:** cada contacto lo registra. Con terceros no se negocia (norma de datos
+- **Persona contactada:** cada contacto lo registra. Con terceros no se negocia (norma de datos
   crediticios SPDP 2026).
 - **Medios que el socio pidió no usar:** se marcan en la ficha y quedan en la bitácora.
 - **Informe SEPS** (ficha del socio, administración y líderes): Word con marco normativo, resumen de

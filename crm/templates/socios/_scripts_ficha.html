@@ -76,7 +76,7 @@ function mostrarRamas() {
     if (sel.selectedOptions[0]?.disabled) sel.value = '';
   }
   const obs = document.getElementById('gObs');
-  if (obs) obs.placeholder = rama === 'negociacion' ? 'Condiciones conversadas, centro de mediación, audiencia, montos…' : '¿Qué pasó? ¿Qué dijo el socio?';
+  if (obs) obs.placeholder = rama === 'negociacion' ? 'Condiciones conversadas, centro de mediación, audiencia, montos…' : 'Detalle de la gestión y respuesta del socio';
   document.getElementById('gAyudaTipo').style.display = rama ? 'none' : '';
   if (rama === 'procesal') juicioDeLaOperacion();
   revisarResultado(); revisarNorma();
