@@ -245,7 +245,7 @@ def revisar_gestion(socio, tipo, form, momento_registro):
         pista = ""
         if not form.get("fecha_contacto") and problemas_de_horario(momento):
             pista = (" El CRM se puede usar a cualquier hora: si el contacto ocurrió dentro del horario permitido y lo "
-                     "está registrando después, indique la fecha y hora real en «¿El contacto fue a otra hora?».")
+                     "está registrando después, indique la fecha y hora real en «Indicar otra hora de contacto».")
         raise ValueError("No se puede registrar esta gestión según la norma (LODC art. 49 y norma SPDP): "
                          + " ".join(problemas) + pista)
     justificacion = (form.get("justificacion") or "").strip()
