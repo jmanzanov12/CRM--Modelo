@@ -95,6 +95,8 @@ class Config:
     MAIL_USE_SSL = os.environ.get("MAIL_USE_SSL", "0") == "1"
     MAIL_FROM = os.environ.get("MAIL_FROM")
     MAIL_SUPPRESS_SEND = False
+    # Los avisos al socio salen desde el correo institucional del usuario (0 = siempre desde la cuenta general)
+    REMITENTE_USUARIO = os.environ.get("CRM_REMITENTE_USUARIO", "1") == "1"
     # 1 = no envía SMS ni WhatsApp de verdad (los registra como simulados); útil para probar.
     CRM_SIN_MENSAJES = os.environ.get("CRM_SIN_MENSAJES") == "1"
     HORA_CORREOS = os.environ.get("CRM_HORA_CORREOS", "07:00")

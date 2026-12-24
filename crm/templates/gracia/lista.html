@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block titulo %}Meses de gracia{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-hourglass"></i> Meses de gracia <small class="text-muted fs-6">{{ R.total }} crédito(s)</small></h1>
+  <div class="d-flex gap-2"><a class="btn btn-outline-success" href="{{ url_for('gracia.lista', exportar=1, **f.to_dict()) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
+    {% if current_user.rol == 'admin' %}<a class="btn btn-outline-primary" href="{{ url_for('gracia.configurar') }}"><i class="bi bi-gear"></i> Avisos automáticos</a>{% endif %}</div>
+</div>
+<p class="text-muted">Novaciones, refinanciamientos y reestructuraciones que aún no llegan a su primera cuota. Es cobranza preventiva: el socio puede hacer abonos anticipados.</p>
+{% if c.notif_gracia_activa != '1' %}<div class="alert alert-warning py-2"><i class="bi bi-exclamation-triangle"></i> Los avisos automáticos al socio y al responsable están <strong>apagados</strong>.{% if current_user.rol == 'admin' %} <a href="{{ url_for('gracia.configurar') }}">Revisarlos y activarlos</a>.{% endif %}</div>{% endif %}
+{% if sin_fecha %}<div class="alert alert-light border py-2">{{ sin_fecha }} crédito(s) tienen meses de gracia, pero la base no trae la fecha de concesión ni la del próximo pago de capital: no se puede calcular cuánto falta.</div>{% endif %}
+
+<div class="row g-2 mb-3">
+  {% for k, v in PLAZOS.items() %}<div class="col-6 col-lg-3"><a class="card h-100 text-decoration-none text-body {{ 'border-primary' if f.get('plazo') == k }}" href="{{ url_for('gracia.lista', plazo=k) }}"><div class="card-body py-2">
+    <div class="small text-muted">{{ v }}</div><div class="fs-3 fw-bold">{{ R.plazos[k] }}</div></div></a></div>{% endfor %}
+</div>
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ url_for('gracia.lista') }}" class="badge fs-6 fw-normal text-decoration-none {{ 'bg-primary' if not f.get('tipo') else 'bg-light text-dark border' }}">Todos: {{ R.total }}</a>
+  {% for k, v in TIPOS.items() if R.por_tipo[k] %}<a href="{{ url_for('gracia.lista', tipo=k) }}" class="badge fs-6 fw-normal text-decoration-none {{ 'bg-primary' if f.get('tipo') == k else 'bg-light text-dark border' }}">{{ v }}: {{ R.por_tipo[k] }}</a>{% endfor %}
+</div>
+
+<form class="d-flex flex-wrap gap-2 mb-3">
+  <input name="q" class="form-control form-control-sm w-auto" placeholder="Cédula, nombre u operación" value="{{ f.get('q', '') }}">
+  <select name="tipo" class="form-select form-select-sm w-auto"><option value="">Todos los tipos</option>{% for k, v in TIPOS.items() %}<option value="{{ k }}" {{ 'selected' if f.get('tipo') == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="plazo" class="form-select form-select-sm w-auto"><option value="">Cualquier fecha</option>{% for k, v in PLAZOS.items() %}<option value="{{ k }}" {{ 'selected' if f.get('plazo') == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="gracia" class="form-select form-select-sm w-auto"><option value="">Gracia total o de capital</option><option value="total" {{ 'selected' if f.get('gracia') == 'total' }}>Gracia total</option><option value="capital" {{ 'selected' if f.get('gracia') == 'capital' }}>Solo capital (paga interés)</option></select>
+  {% if agencias|length > 1 %}<select name="agencia" class="form-select form-select-sm w-auto"><option value="">Todas las agencias</option>{% for a in agencias %}<option {{ 'selected' if f.get('agencia') == a }}>{{ a }}</option>{% endfor %}</select>{% endif %}
+  {% if responsables|length > 1 %}<select name="responsable" class="form-select form-select-sm w-auto"><option value="">Todos los responsables</option>{% for u in responsables %}<option value="{{ u.id }}" {{ 'selected' if f.get('responsable')|int == u.id }}>{{ u.nombre }}</option>{% endfor %}</select>{% endif %}
+  <button class="btn btn-sm btn-primary">Filtrar</button>
+</form>
+
+<div class="card"><div class="table-responsive"><table class="table table-hover tabla-compacta mb-0">
+  <thead><tr><th>Socio</th><th>Tipo</th><th>Mes de gracia</th><th>Falta para concluir</th><th>Primera cuota</th><th class="text-end">Capital</th><th>Responsable</th><th>Último aviso al socio</th></tr></thead>
+  <tbody>{% for i in infos %}
+    <tr><td><a class="fw-semibold" href="{{ url_for('main.ficha', socio_id=i.op.socio_id) }}#gracia">{{ i.op.socio.nombre }}</a><div class="small text-muted">{{ i.op.socio.cedula }} · Op. {{ i.op.numero }}{% if i.op.agencia %} · {{ i.op.agencia }}{% endif %}</div></td>
+      <td><span class="badge bg-{{ i.color }}-subtle text-{{ i.color }}-emphasis fw-normal">{{ i.tipo_nombre }}</span><div class="small text-muted">{{ 'Solo capital' if i.solo_capital else 'Gracia total' }}</div></td>
+      <td style="min-width:110px">{{ i.mes }} de {{ i.total }}<div class="progress mt-1" style="height:5px"><div class="progress-bar" style="width:{{ i.avance }}%;background:#2f5d8a"></div></div></td>
+      <td>{% if i.concluida %}<strong>Concluida</strong>{% else %}{{ i.falta }}{% endif %}<div class="small text-muted">{{ i.fin|fecha }}</div></td>
+      <td class="{{ 'text-warning-emphasis fw-semibold' if i.dias <= 30 }}">{{ i.primera|fecha }}<div class="small {{ 'text-muted' if i.dias > 30 }}">en {{ i.dias }} día(s)</div>{% if i.revisar %}<span class="badge text-bg-warning fw-normal" title="Según la concesión y los meses de gracia sería el {{ i.teorica|fecha }}">Revisar fecha</span>{% endif %}</td>
+      <td class="text-end">{{ i.op.saldo_capital|dinero }}</td>
+      <td class="small">{{ i.op.asignado_a.nombre if i.op.asignado_a else 'Sin asignar' }}</td>
+      <td class="small">{% set u = ultimos.get(i.op.id) %}{% if u %}{{ u.fecha|fecha }}<div class="text-muted">{{ u.medios }}{% if u.simulado %} (simulado){% endif %}</div>{% else %}<span class="text-muted">Ninguno</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="8" class="text-center text-muted py-4">No hay créditos en meses de gracia con estos filtros. Aparecen solos al cargar la cartera con la columna «Meses de gracia».</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% if paginas > 1 %}<nav class="mt-3"><ul class="pagination pagination-sm">
+  {% if pagina > 1 %}<li class="page-item"><a class="page-link" href="{{ url_pagina(pagina - 1) }}">Anterior</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">Página {{ pagina }} de {{ paginas }} ({{ total }} créditos)</span></li>
+  {% if pagina < paginas %}<li class="page-item"><a class="page-link" href="{{ url_pagina(pagina + 1) }}">Siguiente</a></li>{% endif %}</ul></nav>{% endif %}
+{% endblock %}

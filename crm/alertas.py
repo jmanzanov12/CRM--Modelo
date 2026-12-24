@@ -9,6 +9,7 @@ Tipos:
   * Nueva asignación     – operación asignada en los últimos 3 días y aún sin gestión.
   * Sin gestión          – operación activa sin gestión en los últimos N días.
   * Alivio financiero    – diferimiento por concluir, retoma de pagos o registrado sin documento de sustento.
+  * Meses de gracia      – primera cuota en los próximos 30 días (novación, refinanciamiento, reestructuración).
   * Reclamo              – recordatorio del reclamo, plazo para cumplir lo acordado u ordenado, cuotas del acuerdo.
 """
 from datetime import datetime, time, timedelta
@@ -133,6 +134,12 @@ def calcular_alertas(usuario):
     from .alivios import alertas_alivios
 
     for tipo, nivel, titulo, detalle, fecha, socio, op in alertas_alivios(usuario, h):
+        alertas.append(_alerta(tipo, nivel, titulo, detalle, fecha, socio, op))
+
+    # Meses de gracia (novaciones, refinanciamientos, reestructuraciones): primera cuota cerca
+    from .gracia import alertas_gracia
+
+    for tipo, nivel, titulo, detalle, fecha, socio, op in alertas_gracia(usuario, h):
         alertas.append(_alerta(tipo, nivel, titulo, detalle, fecha, socio, op))
 
     # Reclamos: recordatorios, plazos de cumplimiento y cuotas del acuerdo del reclamo

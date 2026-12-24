@@ -10,7 +10,7 @@
   <div class="col-md-4"><label class="form-label">Rol</label><select name="rol" class="form-select" id="rol">
     {% for k, v in roles.items() %}<option value="{{ k }}" {{ 'selected' if val('rol', 'oficial') == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-md-4"><label class="form-label">Agencia</label><input name="agencia" class="form-control" value="{{ current_user.agencia if current_user.rol == 'jefe_agencia' else val('agencia') }}" {{ 'readonly' if current_user.rol == 'jefe_agencia' }}></div>
-  <div class="col-md-4"><label class="form-label">Email (recibe las alertas)</label><input name="email" type="email" class="form-control" value="{{ val('email') }}"></div>
+  <div class="col-md-4"><label class="form-label">Correo institucional</label><input name="email" type="email" class="form-control" {{ 'required' if not u or u.activo }} id="correoInst" value="{{ val('email') }}"><div class="form-text">Ahí recibe sus notificaciones; en su nombre salen los avisos al socio.</div></div>
   <div class="col-md-4"><label class="form-label">Teléfono</label><input name="telefono" class="form-control" value="{{ val('telefono') }}"></div>
   <div class="col-md-4"><label class="form-label">Recibe cartera en la asignación automática</label><select name="recibe_cartera" class="form-select" id="recibe">
     {% for k, v in RECIBE_CARTERA.items() %}<option value="{{ k }}" {{ 'selected' if val('recibe_cartera') == k }}>{{ v }}</option>{% endfor %}</select>
@@ -43,6 +43,7 @@ const defecto = {abogado: 'judicial', empresa: 'extrajudicial', gestor: 'extraju
 {% if not u %}const rol = document.getElementById('rol'), rec = document.getElementById('recibe');
 function ajustar() { rec.value = defecto[rol.value] || 'ninguna'; } rol.addEventListener('change', ajustar); ajustar();{% endif %}
 const act = document.getElementById('activo');
+if (act) act.addEventListener('change', () => document.getElementById('correoInst').required = act.value === '1');
 if (act) act.addEventListener('change', () => document.getElementById('redis').style.display = act.value === '0' ? '' : 'none');
 </script>
 {% endblock %}
