@@ -7,7 +7,7 @@
     {% for c in CAUSAS_RECLAMO %}<option {{ 'selected' if r and r.causa == c }}>{{ c }}</option>{% endfor %}
     {% if r and r.causa and r.causa not in CAUSAS_RECLAMO %}<option selected>{{ r.causa }}</option>{% endif %}</select>
     <div class="form-text">El administrador agrega causas en Listas desplegables.</div></div>
-  <div class="col-md-8 {{ '' if r and r.causa == 'Otro' else 'd-none' }}" id="causaOtro_{{ sfx }}"><label class="form-label">¿Cuál? <span class="text-danger">*</span></label>
+  <div class="col-md-8 {{ '' if r and r.causa == 'Otro' else 'd-none' }}" id="causaOtro_{{ sfx }}"><label class="form-label">Especifique la causa <span class="text-danger">*</span></label>
     <input name="causa_detalle" class="form-control" value="{{ r.causa_detalle or '' if r else '' }}" placeholder="Describa la causa del reclamo"></div>
   <div class="col-md-2"><label class="form-label">Tipo</label><select name="tipo" class="form-select">
     <option value="reclamo">Reclamo</option><option value="denuncia" {{ 'selected' if r and r.tipo == 'denuncia' }}>Denuncia</option></select></div>

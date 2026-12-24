@@ -30,7 +30,7 @@
     <form method="post" enctype="multipart/form-data">{{ csrf() }}<input type="hidden" name="accion" value="excel">
       <input type="file" name="archivo" class="form-control mb-2" accept=".xlsx,.xls,.csv,.txt" required>
       <div class="d-flex gap-2"><button class="btn btn-primary">Cargar alivios</button>
-      <a class="btn btn-outline-success" href="{{ url_for('alivios.plantilla') }}"><i class="bi bi-file-earmark-excel"></i> Plantilla</a></div></form>
+      <a class="btn btn-accion" href="{{ url_for('alivios.plantilla') }}"><i class="bi bi-file-earmark-excel"></i> Plantilla</a></div></form>
     {% if resultado %}<hr>
       <div class="text-success fw-semibold">{{ resultado.creados|length }} alivio(s) registrado(s)</div>
       {% if resultado.creados %}<div class="small text-muted">Quedan <strong>sin sustento</strong> hasta que suba las solicitudes (columna izquierda).</div>{% endif %}

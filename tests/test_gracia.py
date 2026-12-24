@@ -60,7 +60,7 @@ def test_carga_identifica_y_cuenta_lo_que_falta(app):  # noqa: F811
         assert gracia.info(op(2)).solo_capital and not gracia.info(op(1)).revisar
         assert gracia.info(op(7)) is None and gracia.info(op(8)) is None  # sin gracia / ya concluida
         r = c.get(f"/socio/{op(1).socio_id}").get_data(as_text=True)
-        assert "Novación probable" in r and "4 meses" in r and "¿Es una novación?" in r
+        assert "Novación probable" in r and "4 meses" in r and "Confirmar si es una novación" in r
         r = c.get("/meses-de-gracia").get_data(as_text=True)
         assert "SOCIO 1" in r and "SOCIO 7" not in r and "SOCIO 8" not in r
         assert c.get("/meses-de-gracia?exportar=1").status_code == 200

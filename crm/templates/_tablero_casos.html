@@ -43,7 +43,7 @@
         <tbody>{% for x in cal %}<tr><td><span class="badge text-bg-{{ color_calif(x.grupo) }}">{{ x.grupo }}</span> <span class="small text-muted">{{ NOMBRES_RIESGO.get(x.grupo, '') }}</span></td><td class="text-end">{{ x.socios }}</td><td class="text-end">{{ x.saldo|dinero }}</td><td class="text-end">{{ x.vencido|dinero }}</td><td class="text-end">{{ x.pct }}%</td></tr>{% endfor %}</tbody>
       </table></div>
     </div></div></div>
-    <div class="col-lg-6"><div class="card h-100"><div class="card-header">¿En qué calificación pagaron? (pagos del periodo)</div><div class="card-body">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Calificación al momento del pago (pagos del periodo)</div><div class="card-body">
       {% if d.pagos_calificacion %}
       <div class="grafico"><canvas id="gPagosCalif" role="img" aria-label="Monto pagado según la calificación al pagar"></canvas></div>
       <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">
@@ -70,7 +70,7 @@
   </div></div>
 
   {# ---------- Cómo se movió la cartera (por estado, en lenguaje sencillo) ---------- #}
-  <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-arrow-left-right"></i> ¿Cómo se movió la cartera del {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}?</div><div class="card-body">
+  <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-arrow-left-right"></i> Movimiento de la cartera del {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}</div><div class="card-body">
     {% if d.flujo_estados %}
     <p class="small text-muted mb-2">Cada fila toma las operaciones que estaban en ese estado al inicio del periodo y muestra dónde terminaron.
       <span class="text-nowrap"><span class="mt-leyenda fl-salio"></span> pagaron o salieron</span> ·
@@ -126,7 +126,7 @@
         <td class="fw-semibold">{{ f.total }}<div class="small text-muted">{{ f.saldo|dinero }}</div></td></tr>{% endfor %}</tbody>
     </table></div>
     <p class="small text-muted"><span class="mt-leyenda mt-mejor"></span> mejoró · <span class="mt-leyenda mt-igual"></span> se mantuvo · <span class="mt-leyenda mt-peor"></span> empeoró · <span class="mt-leyenda mt-salio"></span> salió de la cartera</p>
-    <h2 class="h6">¿Cuánto de la cartera de cada calificación se recuperó? <i class="bi bi-info-circle small" title="Toma la cartera que estaba en cada calificación al inicio del periodo y suma lo que se recuperó de ella (baja de saldo entre cargas + saldo de las operaciones que salieron). % recuperado = recuperado ÷ saldo que tenía al inicio. Ej.: había $100.000 en B1 y se recuperaron $12.000 → 12%."></i></h2>
+    <h2 class="h6">Recuperación de la cartera por calificación <i class="bi bi-info-circle small" title="Toma la cartera que estaba en cada calificación al inicio del periodo y suma lo que se recuperó de ella (baja de saldo entre cargas + saldo de las operaciones que salieron). % recuperado = recuperado ÷ saldo que tenía al inicio. Ej.: había $100.000 en B1 y se recuperaron $12.000 → 12%."></i></h2>
     <div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">
       <thead><tr><th>Calificación al inicio</th><th class="text-end">Operaciones</th><th class="text-end">Saldo al inicio</th><th class="text-end">Recuperado</th>
         <th class="text-end" title="Recuperado ÷ saldo al inicio de esa calificación">% recuperado <i class="bi bi-info-circle"></i></th>
@@ -157,7 +157,7 @@
     </div></div></div>
   </div>
   <div class="row g-3 mb-3">
-    <div class="col-lg-6"><div class="card h-100"><div class="card-header">¿Con cuántos días de mora pagan? <i class="bi bi-info-circle small" title="Recuperación (baja de saldo y salidas) agrupada por los días de mora que tenía la operación en el corte anterior al pago. También cuenta los pagos registrados en el CRM o informados por el core con sus días de mora de ese día."></i></div><div class="card-body">
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header">Días de mora al momento del pago <i class="bi bi-info-circle small" title="Recuperación (baja de saldo y salidas) agrupada por los días de mora que tenía la operación en el corte anterior al pago. También cuenta los pagos registrados en el CRM o informados por el core con sus días de mora de ese día."></i></div><div class="card-body">
       {% if d.tramos_pago %}<div class="grafico" style="height: 220px"><canvas id="gTramosPago" role="img" aria-label="Monto recuperado por días de mora al pagar"></canvas></div>
       <div class="table-responsive"><table class="table table-sm tabla-compacta mt-2 mb-0">
         <thead><tr><th>Días de mora</th><th class="text-end">Recuperado</th><th class="text-end">%</th><th class="text-end">Pagos registrados</th></tr></thead>

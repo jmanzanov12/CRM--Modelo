@@ -9,7 +9,7 @@
   </div>
   <div class="d-flex flex-wrap gap-2 no-imprimir">
     <a class="btn btn-outline-secondary" href="{{ url_for('main.ver_documento', doc_id=doc.id) }}" target="_blank"><i class="bi bi-box-arrow-up-right"></i> Abrir original</a>
-    <a class="btn btn-outline-success" href="{{ url_for('main.ver_documento', doc_id=doc.id, descargar=1) }}"><i class="bi bi-download"></i> Descargar</a>
+    <a class="btn btn-accion" href="{{ url_for('main.ver_documento', doc_id=doc.id, descargar=1) }}"><i class="bi bi-download"></i> Descargar</a>
     <a class="btn btn-outline-primary" href="{{ url_for('main.ficha', socio_id=doc.socio_id) }}#documentos"><i class="bi bi-arrow-left"></i> Volver a la ficha</a>
   </div>
 </div>

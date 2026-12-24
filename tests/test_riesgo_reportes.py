@@ -143,8 +143,8 @@ def test_evolucion_y_transicion_de_calificacion(app):
         socio1 = Socio.query.filter_by(cedula="0401234567").one().id
 
     html = c.get("/tablero?seccion=riesgo").get_data(as_text=True)
-    for texto in ("Matriz de transición", "¿Cuánto de la cartera de cada calificación se recuperó?",
-                  "¿Con cuántos días de mora pagan?", "Evolución de la cartera por calificación", "mt-mejor", "mt-peor"):
+    for texto in ("Matriz de transición", "Recuperación de la cartera por calificación",
+                  "Días de mora al momento del pago", "Evolución de la cartera por calificación", "mt-mejor", "mt-peor"):
         assert texto in html, texto
 
     wb = load_workbook(BytesIO(c.get("/tablero/exportar").data))
@@ -200,7 +200,7 @@ def test_tablero_por_estado_de_cartera_con_juicio_paralelo(app):
     assert "Carga aplicada" in r.get_data(as_text=True)
     html = c.get("/tablero?seccion=riesgo").get_data(as_text=True)
     assert "Cartera total cargada" in html and "Cartera vigente cargada" not in html
-    assert "¿Cómo está la cartera hoy?" in html and "¿Cómo se movió la cartera" in html
+    assert "Estado de la cartera hoy" in html and "Movimiento de la cartera" in html
     from crm.tablero import indicadores, _filtros
     with app.test_request_context("/tablero"):
         from flask_login import login_user
@@ -266,7 +266,7 @@ def test_carga_historica_y_tablero_por_fechas_y_comparativo(app):
         assert n1.estado == "activa" and float(n1.saldo_total) == 100 and v9.estado == "retirada"
         assert Carga.query.count() == 2
     html = c.get(f"/tablero?vista=dia&fecha={anterior.isoformat()}").get_data(as_text=True)
-    assert "¿Cómo estaba la cartera" in html and "1,400.00" in html
+    assert "Estado de la cartera al " in html and "1,400.00" in html
     mes_ant, mes_act = f"{anterior:%Y-%m}", f"{hoy():%Y-%m}"
     html = c.get(f"/tablero?vista=comparar&periodo={mes_act}&periodo_b={mes_ant}").get_data(as_text=True)
     assert "Comparativo:" in html and "Saldo en resolución" in html

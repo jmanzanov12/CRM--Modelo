@@ -5,8 +5,8 @@
 {% set a = request.args %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <h1 class="h4 mb-0"><i class="bi bi-file-earmark-check"></i> Acuerdos y actas <small class="text-muted fs-6">{{ pagina.total }}</small></h1>
-  <div><a class="btn btn-success" href="{{ url_for('main.exportar_acuerdos', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar acuerdos</a>
-    <a class="btn btn-outline-success" href="{{ url_for('main.exportar_cuotas', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar cuotas</a></div>
+  <div><a class="btn btn-accion" href="{{ url_for('main.exportar_acuerdos', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar acuerdos</a>
+    <a class="btn btn-accion" href="{{ url_for('main.exportar_cuotas', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar cuotas</a></div>
 </div>
 <form class="d-flex gap-2 mb-3">
   <select name="estado" class="form-select form-select-sm w-auto" onchange="this.form.submit()">

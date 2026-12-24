@@ -228,7 +228,7 @@ muestra lo mismo arriba.
 
 ## 12. Exportar
 
-Cada lista tiene un **botón verde** para descargar en Excel lo que está viendo, con los filtros que
+Cada lista tiene un botón **Exportar** para descargar en Excel lo que está viendo, con los filtros que
 aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
 
 ## 13. Para líderes y jefes de agencia

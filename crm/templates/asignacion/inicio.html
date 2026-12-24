@@ -42,7 +42,7 @@
   {% for v in f.agencias %}<input type="hidden" name="agencia" value="{{ v }}">{% endfor %}{% for v in f.ciudades %}<input type="hidden" name="ciudad" value="{{ v }}">{% endfor %}{% for v in f.productos %}<input type="hidden" name="producto" value="{{ v }}">{% endfor %}
   {% for k in ('mora_desde', 'mora_hasta', 'saldo_desde', 'saldo_hasta') %}{% if f[k] is not none %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endif %}{% endfor %}
 
-  <div class="card mb-3"><div class="card-header">¿Cómo desea asignar?</div><div class="card-body">
+  <div class="card mb-3"><div class="card-header">Forma de asignación</div><div class="card-body">
     <div class="d-flex flex-wrap gap-2 mb-3">{% for k, v in METODOS.items() %}{% if k != 'nuevo' or current_user.rol == 'admin' %}
       <input type="radio" class="btn-check" name="metodo" value="{{ k }}" id="m{{ k }}" {{ 'checked' if loop.first }}>
       <label class="btn btn-outline-primary" for="m{{ k }}">{{ v }}</label>{% endif %}{% endfor %}</div>

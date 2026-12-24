@@ -5,7 +5,7 @@
 {% set a = request.args %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <h1 class="h4 mb-0"><i class="bi bi-telephone"></i> Gestiones registradas <small class="text-muted fs-6">{{ pagina.total }} del {{ desde|fecha }} al {{ hasta|fecha }}</small></h1>
-  <a class="btn btn-success" href="{{ url_for('main.exportar_gestiones', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
+  <a class="btn btn-accion" href="{{ url_for('main.exportar_gestiones', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
 </div>
 <form class="card card-body mb-3 py-2"><div class="row g-2 align-items-end">
   <div class="col-md-2"><label class="form-label">Desde</label><input type="date" name="desde" class="form-control form-control-sm" value="{{ desde.isoformat() }}"></div>

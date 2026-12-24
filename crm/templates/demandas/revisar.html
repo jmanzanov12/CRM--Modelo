@@ -18,7 +18,7 @@
 </div>
 {% if cuenta.verde + cuenta.amarillo %}
 <form method="post" action="{{ url_for('demandas.generar_lote', token=token) }}" class="mb-3">{{ csrf() }}
-  <button class="btn btn-danger btn-lg" data-confirmar="¿Generar {{ cuenta.verde + cuenta.amarillo }} demandas en procedimiento {{ procedimiento }}?"><i class="bi bi-file-zip"></i> Generar {{ cuenta.verde + cuenta.amarillo }} demanda{{ 's' if cuenta.verde + cuenta.amarillo != 1 }}</button>
+  <button class="btn btn-primary btn-lg" data-confirmar="¿Generar {{ cuenta.verde + cuenta.amarillo }} demandas en procedimiento {{ procedimiento }}?"><i class="bi bi-file-zip"></i> Generar {{ cuenta.verde + cuenta.amarillo }} demanda{{ 's' if cuenta.verde + cuenta.amarillo != 1 }}</button>
   <span class="small text-muted ms-2">Las rojas no se generan.</span></form>
 {% endif %}
 <div class="card"><div class="table-responsive"><table class="table table-sm tabla-compacta mb-0">

@@ -53,7 +53,7 @@
     </div>
     <div class="alert alert-success py-2 small mb-2" id="avisoAcuerdo" style="display:none"><i class="bi bi-file-earmark-check"></i>
       Si hubo acuerdo, regístrelo también con su plan de pagos: así se controlan las cuotas y se avisa al socio.
-      <button type="button" class="btn btn-sm btn-success ms-1" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }}>Registrar acuerdo / acta</button></div>
+      <button type="button" class="btn btn-sm btn-accion ms-1" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }}>Registrar acuerdo / acta</button></div>
     <div class="mb-2"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="{{ 5 if amplio else 3 }}" placeholder="Detalle de la gestión y respuesta del socio" id="gObs"></textarea>
       <div class="d-flex flex-wrap gap-1 mt-1 d-none rama rama-contacto">{% for frase in ['No contesta, se volverá a llamar.', 'Se dejó recado para que el socio se comunique.', 'El socio indica que pagará el ', 'Solicita acuerdo de pago.', 'Indica dificultades económicas.', 'Número equivocado.'] %}
         <button type="button" class="btn btn-sm btn-light border py-0 frase">{{ frase }}</button>{% endfor %}</div></div>
@@ -89,7 +89,7 @@
     <div class="mb-2"><label class="form-label">Etapa procesal</label>
       <select name="estado_procesal" class="form-select" id="gEtapa"><option value="">Seleccione…</option>
         {% for e in etapas %}<option value="{{ e.valor }}" data-cat="{{ e.categoria or 'comun' }}" title="{{ e.nota or '' }}">{{ e.valor }}{% if e.nota %} · {{ e.nota }}{% endif %}</option>{% endfor %}
-        <option value="__nueva__">➕ Otra etapa (agregarla a la lista)…</option></select>
+        <option value="__nueva__">Otra etapa (agregarla a la lista)…</option></select>
       <div id="bloqueNuevaEtapa" style="display:none" class="mt-2">
         <input name="nueva_etapa" class="form-control" placeholder="Ej.: Oficio al registrador" maxlength="120">
         <div class="form-text">Queda en la lista para todos, dentro del procedimiento elegido. El administrador la revisa en Listas y catálogos.</div></div></div>

@@ -12,7 +12,7 @@
       <div class="col-md-3"><label class="form-label">Forma del acuerdo</label><select name="formalidad" class="form-select" title="Formal: escrito y firmado. Verbal: pactado por llamada o visita. El acta siempre es formal."><option value="formal">Formal (escrito y firmado)</option><option value="verbal">Verbal</option></select></div>
       <div class="col-md-6"><label class="form-label">Operación</label><select name="operacion_id" class="form-select" id="acOp">
         {% for op in activas %}<option value="{{ op.id }}" data-saldo="{{ op.saldo_total or 0 }}">{{ op.numero }} · saldo {{ op.saldo_total|dinero }}</option>{% endfor %}</select></div>
-      {% if reclamos %}<div class="col-12"><label class="form-label"><i class="bi bi-shield-exclamation"></i> ¿El acuerdo sale de un reclamo?</label>
+      {% if reclamos %}<div class="col-12"><label class="form-label"><i class="bi bi-shield-exclamation"></i> Acuerdo derivado de un reclamo</label>
         <select name="reclamo_id" class="form-select"><option value="">No, es un acuerdo normal</option>{% for r in reclamos %}<option value="{{ r.id }}" {{ 'selected' if not r.cerrado and r.calificacion == 'fundado' }}>Sí: {{ r.tipo_nombre }} {{ r.fecha|fecha }}{% if r.numero_tramite %} · {{ r.numero_tramite }}{% endif %} · {{ r.calificacion_nombre }}</option>{% endfor %}</select>
         <div class="form-text">Así todos los usuarios sabrán que es un acuerdo derivado de un reclamo y que la negociación es diferente.</div></div>{% endif %}
       <div class="col-md-6"><label class="form-label">Fecha del acuerdo</label><input name="fecha" type="date" class="form-control" value="{{ hoy().isoformat() }}"></div>
@@ -50,7 +50,7 @@
     <div class="mt-2">{{ confirmar_reclamo(reclamos_abiertos|default([]), 'guardar el acuerdo') }}</div>
     {% endif %}
   </div>
-  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>{% if not bloqueo_acuerdo %}<button class="btn btn-success">Guardar acuerdo</button>{% endif %}</div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>{% if not bloqueo_acuerdo %}<button class="btn btn-primary">Guardar acuerdo</button>{% endif %}</div>
   </form>
 </div></div></div>
 
@@ -99,7 +99,7 @@
     <div class="fw-semibold mt-3 mb-1">Documentos (opcional; también se cargan después)</div>
     <div class="row g-2">{% for k, v in DOCS_RECLAMO_FORM.items() %}<div class="col-md-4"><label class="form-label small">{{ v }}</label><input type="file" name="doc_{{ k }}" class="form-control form-control-sm" multiple></div>{% endfor %}</div>
   </div>
-  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-dark">Guardar reclamo</button></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Guardar reclamo</button></div>
   </form>
 </div></div></div>
 {% endif %}
@@ -110,7 +110,7 @@
   <div class="modal-body">
     <p class="small text-muted">Puede registrar varios. Los anteriores no se borran: quedan en la lista y en el historial, y las cargas del core ya no sobrescriben lo que usted registre.</p>
     <div class="row g-2">
-      <div class="col-6"><label class="form-label">¿Qué dato?</label><select name="tipo" class="form-select" required>{% for k, v in contactos_mod.TIPOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-6"><label class="form-label">Tipo de dato</label><select name="tipo" class="form-select" required>{% for k, v in contactos_mod.TIPOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
       <div class="col-6"><label class="form-label">De quién</label><select name="pertenece" class="form-select">{% for k, v in contactos_mod.PERTENECE.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
       <div class="col-12"><label class="form-label">Número, correo o dirección</label><input name="valor" class="form-control" required></div>
       <div class="col-12"><label class="form-label">Causa por la que lo agrega <span class="text-danger">*</span></label>
@@ -141,7 +141,7 @@
     <p class="small text-muted mt-2 mb-0">El pago se aplica automáticamente a las cuotas pendientes del acuerdo vigente. Si el core está integrado, los pagos llegan solos.</p>
     {% endif %}
   </div>
-  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-success">Registrar pago</button></div>
+  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Registrar pago</button></div>
   </form>
 </div></div></div>
 
@@ -153,7 +153,7 @@
       {% for op in operaciones if op.estado == 'activa' %}<option value="{{ url_for('lideres.nuevo_plazo', op_id=op.id) }}">{{ op.numero }}{% if op.numero_juicio %} · juicio {{ op.numero_juicio }}{% endif %}</option>{% endfor %}</select></div>
     <div class="mb-2"><label class="form-label">Tipo</label><select name="tipo" class="form-select" id="plazoTipo">
       {% for k, v in TIPOS_PLAZO.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-    <div class="mb-2"><label class="form-label" id="plazoEtiqueta">¿Qué escrito hay que ingresar?</label><input name="descripcion" id="plazoDesc" class="form-control" required maxlength="200" list="sugEscritos" placeholder="Ej.: Escrito de impulso · Solicitud de citación">
+    <div class="mb-2"><label class="form-label" id="plazoEtiqueta">Escrito por ingresar</label><input name="descripcion" id="plazoDesc" class="form-control" required maxlength="200" list="sugEscritos" placeholder="Ej.: Escrito de impulso · Solicitud de citación">
       <datalist id="sugEscritos">{% for x in ESCRITOS_SUGERIDOS %}<option>{{ x }}</option>{% endfor %}</datalist>
       <datalist id="sugAudiencias">{% for x in AUDIENCIAS_SUGERIDAS %}<option>{{ x }}</option>{% endfor %}</datalist></div>
     <div class="mb-2"><label class="form-label" id="plazoEtiquetaDet">Contenido o puntos del escrito (opcional)</label><textarea name="detalle" class="form-control" rows="2" maxlength="4000" placeholder="Qué se pide, providencia que lo ordena, documentos que adjuntar…"></textarea></div>
@@ -168,7 +168,7 @@
     <div class="mt-2"><label class="form-label">Avisar desde</label><div class="input-group"><input type="number" name="dias_aviso" min="0" max="30" value="3" class="form-control"><span class="input-group-text">días antes</span></div>
       <div class="form-text">Le llega una alerta y un correo (a usted y al administrador) cada día desde entonces hasta que alguien marque si se cumplió o no.</div></div>
   </div>
-  <div class="modal-footer"><button class="btn btn-danger">Guardar</button></div></form>
+  <div class="modal-footer"><button class="btn btn-primary">Guardar</button></div></form>
 </div></div></div>
 <div class="modal fade" id="modalGasto" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
   <form method="post" id="formGasto">{{ csrf() }}
@@ -217,7 +217,7 @@
       <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="firma_fisica" value="1" id="dFirma"
         onchange="document.getElementById('dSoporte').classList.toggle('d-none', !this.checked)"><label class="form-check-label" for="dFirma"><i class="bi bi-vector-pen"></i> Tiene <strong>firma física</strong> (a mano)</label></div>
       <div class="border rounded p-2 mt-1 small d-none" id="dSoporte">
-        <div class="mb-1">¿Qué está fotografiando o escaneando?</div>
+        <div class="mb-1">Documento que fotografía o escanea</div>
         <div class="d-flex flex-wrap gap-3">{% for k, v in [('original', 'El original'), ('copia', 'Una copia simple'), ('copia_certificada', 'Copia certificada / notarizada'), ('no_sabe', 'No sé')] %}
           <div class="form-check"><input class="form-check-input" type="radio" name="soporte" value="{{ k }}" id="sop{{ k }}"><label class="form-check-label" for="sop{{ k }}">{{ v }}</label></div>{% endfor %}</div>
         <div class="text-muted mt-1">El CRM detecta si es foto o escaneo y busca tinta azul en la firma (indicio de original). Tome la foto a color y sin marcar «Es un documento».</div>

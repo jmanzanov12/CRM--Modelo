@@ -7,7 +7,7 @@
   <h1 class="h4 mb-0"><i class="bi bi-robot"></i> Gestión automática diaria</h1>
   <div class="d-flex gap-2 flex-wrap">
     <a class="btn btn-outline-secondary" href="{{ url_for('notificaciones.historial', tipo='gestion') }}"><i class="bi bi-list-ul"></i> Historial de avisos</a>
-    <a class="btn btn-outline-success" href="{{ url_for('gestion_automatica.pantalla', fecha=fecha.isoformat(), exportar=1) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
+    <a class="btn btn-accion" href="{{ url_for('gestion_automatica.pantalla', fecha=fecha.isoformat(), exportar=1) }}"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
   </div>
 </div>
 <p class="text-muted">Si el responsable (asesor, abogado, oficial o gestor) <strong>no registró ninguna gestión</strong> con un socio en mora hasta la <strong>hora límite</strong>, el CRM le hace hasta <strong>{{ c.gauto_cantidad }} gestiones</strong> ese día por canales sorteados al azar (correo, llamada con bot, SMS o WhatsApp), a horas también al azar dentro del horario permitido.

@@ -2,7 +2,7 @@
 {% from "macros.html" import badge_tipo, mora %}
 {% block titulo %}Buscar{% endblock %}
 {% block contenido %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h1 class="h4 mb-0"><i class="bi bi-search"></i> Resultados para “{{ q }}”</h1>{% if resultados %}<a class="btn btn-outline-success btn-sm" href="{{ request.path }}?{{ request.query_string.decode() }}{{ '&' if request.query_string }}exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>{% endif %}</div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h1 class="h4 mb-0"><i class="bi bi-search"></i> Resultados para “{{ q }}”</h1>{% if resultados %}<a class="btn btn-accion btn-sm" href="{{ request.path }}?{{ request.query_string.decode() }}{{ '&' if request.query_string }}exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>{% endif %}</div>
 {% if q and not resultados %}<div class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2"><span>No se encontraron socios{% if not current_user.ve_todo %} dentro de su cartera asignada{% endif %}.</span>
   <a class="btn btn-primary btn-sm" href="{{ url_for('main.nuevo_socio', cedula=q if q|replace(' ', '')|replace('-', '')|int(0) else '', nombre='' if q|replace(' ', '')|replace('-', '')|int(0) else q) }}"><i class="bi bi-person-plus"></i> Registrar socio nuevo</a></div>{% endif %}
 {% if resultados %}

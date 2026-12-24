@@ -14,7 +14,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
   <h1 class="h4 mb-0"><i class="bi bi-receipt"></i> Gastos judiciales</h1>
   <div class="d-flex flex-wrap gap-2 no-imprimir">
-    <a class="btn btn-success" href="{{ url_for('lideres.gastos', exportar=1, **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
+    <a class="btn btn-accion" href="{{ url_for('lideres.gastos', exportar=1, **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
     <button class="btn btn-outline-secondary" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir / PDF</button>
   </div>
 </div>
@@ -100,7 +100,7 @@
     <td class="small"><a href="{{ url_for('main.ficha', socio_id=g.operacion.socio_id) }}#gastos">{{ g.operacion.socio.nombre }}</a></td>
     <td class="small">{{ g.operacion.numero_juicio or g.operacion.numero }}</td><td class="small">{{ g.tipo_nombre }}</td><td class="small">{{ g.concepto }}</td>
     <td class="small text-end">{{ g.valor|dinero }}</td><td class="small">{{ g.operacion.asignado_a.nombre if g.operacion.asignado_a else '' }}</td>
-    <td class="no-imprimir"><form method="post" action="{{ url_for('lideres.gasto_pagado', gasto_id=g.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-success">Pagado</button></form></td>
+    <td class="no-imprimir"><form method="post" action="{{ url_for('lideres.gasto_pagado', gasto_id=g.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-accion">Pagado</button></form></td>
   </tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-3">No hay gastos pendientes.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 

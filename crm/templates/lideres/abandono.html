@@ -4,7 +4,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h1 class="h4 mb-0"><i class="bi bi-hourglass-split"></i> Riesgo de abandono de juicios</h1>
   <div class="d-flex gap-2"><a class="btn btn-outline-primary btn-sm" href="{{ url_for('lideres.plazos') }}"><i class="bi bi-calendar-event"></i> Escritos, audiencias y plazos</a>
-    <a class="btn btn-outline-success btn-sm" href="?exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a></div>
+    <a class="btn btn-accion btn-sm" href="?exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a></div>
 </div>
 <p class="text-muted small">Juicios activos <strong>sin sentencia</strong> (en ejecución no cabe el abandono, COGEP art. 247), contados desde su último avance procesal útil. El abandono se declara a los {{ MESES_ABANDONO }} meses sin impulso (arts. 245 y 246). Cada mes llega un correo al responsable y al administrador con el tiempo sin gestión y lo que falta; desde los {{ DIARIO_DESDE }} meses, cada día, hasta que se registre otra gestión útil.</p>
 <div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">

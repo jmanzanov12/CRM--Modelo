@@ -99,7 +99,7 @@
       {% if current_user.jornada_desde %}
       <button class="btn btn-sm btn-success text-nowrap" title="Su ubicación se comparte con la administración desde las {{ current_user.jornada_desde.strftime('%H:%M') }}. Toque para terminar la jornada." data-confirmar="¿Terminar la jornada y dejar de compartir su ubicación?"><i class="bi bi-broadcast jornada-activa"></i> <span class="d-none d-sm-inline">Compartiendo ubicación</span></button>
       {% else %}
-      <button class="btn btn-sm btn-outline-success text-nowrap" title="Inicie su jornada de campo: su ubicación se compartirá con la administración mientras el CRM esté abierto."><i class="bi bi-play-circle"></i> <span class="d-none d-sm-inline">Iniciar jornada</span></button>
+      <button class="btn btn-sm btn-accion text-nowrap" title="Inicie su jornada de campo: su ubicación se compartirá con la administración mientras el CRM esté abierto."><i class="bi bi-play-circle"></i> <span class="d-none d-sm-inline">Iniciar jornada</span></button>
       {% endif %}
     </form>
     {% endif %}

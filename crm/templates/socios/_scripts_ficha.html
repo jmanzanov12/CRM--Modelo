@@ -39,10 +39,10 @@ document.querySelectorAll('.frase').forEach(b => b.addEventListener('click', () 
 (() => {
   const t = document.getElementById('plazoTipo'); if (!t) return;
   const textos = {
-    escrito: ['¿Qué escrito hay que ingresar?', 'Contenido o puntos del escrito (opcional)', 'sugEscritos', 'Ej.: Escrito de impulso · Solicitud de citación'],
-    audiencia: ['¿De qué es la audiencia?', 'Puntos a tratar, pruebas o testigos (opcional)', 'sugAudiencias', 'Ej.: Audiencia única · Audiencia preliminar'],
-    termino: ['¿Qué término o plazo corre?', 'Detalle (opcional)', '', 'Ej.: Término para completar la demanda'],
-    diligencia: ['¿Qué diligencia es?', 'Detalle (opcional)', '', 'Ej.: Citación en el domicilio · Inspección'],
+    escrito: ['Escrito por ingresar', 'Contenido o puntos del escrito (opcional)', 'sugEscritos', 'Ej.: Escrito de impulso · Solicitud de citación'],
+    audiencia: ['Objeto de la audiencia', 'Puntos a tratar, pruebas o testigos (opcional)', 'sugAudiencias', 'Ej.: Audiencia única · Audiencia preliminar'],
+    termino: ['Término o plazo en curso', 'Detalle (opcional)', '', 'Ej.: Término para completar la demanda'],
+    diligencia: ['Diligencia por cumplir', 'Detalle (opcional)', '', 'Ej.: Citación en el domicilio · Inspección'],
   };
   const fijar = () => {
     const v = textos[t.value] || textos.termino, d = document.getElementById('plazoDesc');

@@ -27,9 +27,9 @@
   <h1 class="h4 mb-0"><i class="bi bi-speedometer2"></i> Tablero de indicadores
     <small class="text-muted fs-6">{% if flt.etiqueta %}{{ flt.etiqueta }}{% if flt.comparar_con %} contra {{ flt.comparar_con.etiqueta }}{% endif %}{% else %}{{ flt.desde|fecha }} al {{ flt.hasta|fecha }}{% endif %}</small></h1>
   <div class="d-flex flex-wrap gap-2 no-imprimir">
-    <a class="btn btn-success" href="{{ url_for('tablero.exportar_tablero', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
+    <a class="btn btn-accion" href="{{ url_for('tablero.exportar_tablero', **a) }}"><i class="bi bi-file-earmark-excel"></i> Exportar tablero</a>
     <div class="btn-group">
-      <button class="btn btn-outline-success dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-database-down"></i> Exportar histórico</button>
+      <button class="btn btn-accion dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-database-down"></i> Exportar histórico</button>
       <ul class="dropdown-menu dropdown-menu-end">
         <li><a class="dropdown-item" href="{{ url_for('tablero.exportar_historico', **a) }}">Movimientos del periodo (con estos filtros)</a></li>
         <li><a class="dropdown-item" href="{{ url_for('tablero.exportar_historico', todo=1, **a) }}">Todo el histórico (con estos filtros, sin fechas)</a></li>
@@ -77,7 +77,7 @@
   </div>
 </div></form>
 {% if d.foto %}
-<div class="alert alert-info py-2 small d-flex flex-wrap gap-2 align-items-center"><i class="bi bi-clock-history fs-5"></i>
+<div class="alert alert-info py-2 small d-flex gap-2 align-items-center"><i class="bi bi-clock-history fs-5"></i>
   <div>Está viendo la cartera <strong>{{ 'al ' ~ (flt.foto|fecha) if flt.vista == 'dia' else 'de ' ~ flt.etiqueta }}</strong>{% if d.foto.fecha_corte %} (corte del {{ d.foto.fecha_corte|fecha }}{% if d.foto.fecha_corte != flt.foto %}: ese día no hubo corte y se usa el anterior{% endif %}){% else %}: <strong>no hay cortes cargados hasta esa fecha</strong>{% endif %}.
   Recuperación, gestiones y acuerdos son de {{ flt.desde|fecha }} al {{ flt.hasta|fecha }}. Los conteos de la pestaña Socios/clientes son de hoy.</div></div>
 {% endif %}
@@ -122,8 +122,8 @@
 {% set total_est = est|sum(attribute='saldo') %}
 <div class="card mb-3 estado-cartera">
   <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <span class="fw-semibold"><i class="bi bi-layers"></i> {% if d.foto %}¿Cómo estaba la cartera {{ 'el ' ~ (flt.foto|fecha) if flt.vista == 'dia' else 'al cierre de ' ~ flt.etiqueta }}?{% else %}¿Cómo está la cartera hoy?{% endif %} <span class="text-muted fw-normal small">por estado, de menor a mayor riesgo</span></span>
-    <a class="small no-imprimir" data-bs-toggle="collapse" href="#guiaEstados" role="button"><i class="bi bi-question-circle"></i> ¿Qué significa cada estado?</a>
+    <span class="fw-semibold"><i class="bi bi-layers"></i> {% if d.foto %}Estado de la cartera {{ 'al ' ~ (flt.foto|fecha) if flt.vista == 'dia' else 'al cierre de ' ~ flt.etiqueta }}{% else %}Estado de la cartera hoy{% endif %} <span class="text-muted fw-normal small">por estado, de menor a mayor riesgo</span></span>
+    <a class="small no-imprimir" data-bs-toggle="collapse" href="#guiaEstados" role="button"><i class="bi bi-question-circle"></i> Significado de cada estado</a>
   </div>
   <div class="card-body">
     <div class="collapse mb-3" id="guiaEstados"><div class="alert alert-light border small mb-0">
