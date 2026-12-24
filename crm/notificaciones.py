@@ -44,7 +44,8 @@ TIPOS = {"preventiva": "Recordatorio de pago (cartera preventiva)", "temprana": 
 NOMBRE_GESTION = {"preventiva": "Recordatorio de pago", "temprana": "Aviso de mora", "alivio": "Aviso de alivio financiero",
                   "gestion": "Gestión automática", "acuerdo_registro": "Aviso de acuerdo registrado",
                   "acuerdo_preventiva": "Recordatorio de pago del acuerdo", "acuerdo_dia": "Aviso de pago del acuerdo hoy",
-                  "acuerdo_incumplido": "Aviso de acuerdo incumplido"}
+                  "acuerdo_incumplido": "Aviso de acuerdo incumplido", "gracia_mensual": "Aviso de meses de gracia",
+                  "gracia_capital": "Aviso de meses de gracia", "gracia_fin": "Aviso de primera cuota tras la gracia"}
 PROVEEDORES = {
     "ninguno": "Sin proveedor (desactivado)",
     "twilio": "Twilio",
@@ -54,7 +55,9 @@ PROVEEDORES = {
 }
 TIPOS_GESTION = {**TIPOS, "alivio": "Aviso de alivio financiero", "gestion": "Gestión automática diaria",
                  "acuerdo_registro": "Acuerdo registrado", "acuerdo_preventiva": "Recordatorio de pago del acuerdo",
-                 "acuerdo_dia": "Hoy vence el pago del acuerdo", "acuerdo_incumplido": "Acuerdo incumplido"}
+                 "acuerdo_dia": "Hoy vence el pago del acuerdo", "acuerdo_incumplido": "Acuerdo incumplido",
+                 "gracia_mensual": "Mes de gracia", "gracia_capital": "Mes de gracia (solo capital)",
+                 "gracia_fin": "Primera cuota tras la gracia"}
 VERSION_META = "v26.0"
 SECRETOS = {"notif_twilio_token", "notif_meta_token", "notif_webhook_sms_auth", "notif_webhook_whatsapp_auth",
             "notif_webhook_llamada_auth"}
@@ -272,14 +275,18 @@ def _twilio_llamada(c, telefono, texto):
 
 def _meta(c, tipo, telefono, datos):
     token, telefono_id = c["notif_meta_token"], c["notif_meta_telefono_id"]
-    plantilla = c.get(f"notif_meta_plantilla_{tipo}")
+    plantilla = c.get(f"notif_meta_plantilla_{'gracia' if tipo.startswith('gracia_') else tipo}")
     if not (token and telefono_id and plantilla):
         raise ErrorEnvio("Complete el token, el identificador del número y el nombre de la plantilla aprobada en Meta.")
     # Meta exige plantillas aprobadas para escribir primero al socio. Variables en este orden:
     # preventiva {{1}} nombre, {{2}} operación, {{3}} valor de la cuota, {{4}} fecha de pago;
     # temprana   {{1}} nombre, {{2}} operación, {{3}} días de mora, {{4}} valor vencido;
     # alivio     {{1}} nombre, {{2}} operación, {{3}} fin del alivio, {{4}} valor de la próxima cuota, {{5}} su fecha.
-    if tipo == "alivio":
+    # gracia     {{1}} nombre, {{2}} operación, {{3}} fin de la gracia, {{4}} cuánto falta, {{5}} primera cuota.
+    if tipo.startswith("gracia_"):
+        valores = [datos["nombre"], datos["operacion"], datos.get("gracia_fin"), datos.get("gracia_falta"),
+                   datos.get("gracia_primera_cuota")]
+    elif tipo == "alivio":
         valores = [datos["nombre"], datos["operacion"], datos.get("alivio_fin"), datos.get("alivio_valor_cuota"),
                    datos.get("alivio_proximo_pago")]
     elif tipo == "preventiva":
@@ -348,7 +355,7 @@ def destino_para(socio, canal):
 def intentar(op, tipo, canal, c, momento, usuario=None, clave=None, compuesto=None, observacion_extra=""):
     """Un contacto por un canal: revisa datos, norma y proveedor, lo envía y, si salió, lo registra como
     gestión en el historial del socio. Devuelve la Notificacion (estado enviado|simulado|error|omitido)."""
-    from .correo import enviar
+    from .correo import enviar, remitente_de
     from .documentos import texto_a_html
     from .servicios import registrar_gestion
 
@@ -375,7 +382,8 @@ def intentar(op, tipo, canal, c, momento, usuario=None, clave=None, compuesto=No
     if canal == "correo" and simulando(c):
         n.estado, n.detalle = "simulado", "Modo simulación: no se envió."
     elif canal == "correo":
-        reg = enviar(n.destino, asunto, texto_a_html(texto), f"aviso_{tipo}", clave=clave, usuario=usuario)
+        reg = enviar(n.destino, asunto, texto_a_html(texto), f"aviso_{tipo}", clave=clave, usuario=usuario,
+                     remitente=remitente_de(op, usuario))
         reg.socio_id = socio.id
         n.estado = {"enviado": "enviado"}.get(reg.estado, "error" if reg.estado == "error" else "omitido")
         n.detalle = reg.detalle
@@ -402,18 +410,23 @@ def notificar(op, tipo, canales, usuario=None, clave=None, c=None, momento=None,
 
     WhatsApp y SMS cuentan como el mismo medio ("mensaje") para la norma: si se envía por WhatsApp,
     el SMS solo se usa cuando WhatsApp no fue posible.
+
+    Si ninguno de los canales elegidos funciona (por ejemplo, no hay proveedor), sale por correo.
     """
     c = c or config()
     momento = momento or ahora()
     compuesto = componer(op, tipo, c, extra)
     creadas = []
-    mensaje_enviado = False
+    mensaje_enviado = salio = False
     orden = sorted(canales, key=lambda x: list(CANALES).index(x))
-    for canal in orden:
+    for canal in orden + ([] if "correo" in orden else ["correo"]):
+        if salio and canal == "correo" and "correo" not in orden:
+            break  # el correo es el medio mínimo: solo si nada de lo elegido salió
         clave_canal = f"{clave}:{canal}" if clave else None
         if clave_canal and Notificacion.query.filter(Notificacion.clave == clave_canal,
                                                      Notificacion.estado.in_(("enviado", "simulado"))).first():
             mensaje_enviado = mensaje_enviado or MEDIO_DEL_CANAL[canal] == "mensaje"
+            salio = True
             continue  # este aviso ya salió por este canal
         if clave_canal and Notificacion.query.filter(Notificacion.clave == clave_canal,
                                                      Notificacion.estado == "omitido").first():
@@ -428,6 +441,7 @@ def notificar(op, tipo, canales, usuario=None, clave=None, c=None, momento=None,
         n = intentar(op, tipo, canal, c, momento, usuario=usuario, clave=clave_canal, compuesto=compuesto)
         creadas.append(n)
         if n.estado in ("enviado", "simulado"):
+            salio = True
             mensaje_enviado = mensaje_enviado or MEDIO_DEL_CANAL[canal] == "mensaje"
     return creadas
 

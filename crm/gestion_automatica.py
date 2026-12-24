@@ -225,6 +225,8 @@ def _enviar(p, c, momento, canales, aleatorio):
         GestionProgramada.estado == "pendiente", GestionProgramada.id != p.id)}
     alternos = [x for x in canales if x != p.canal and x not in usados_hoy and x not in reservados]
     aleatorio.shuffle(alternos)
+    if "correo" not in {p.canal, *alternos} | usados_hoy | reservados:
+        alternos.append("correo")  # medio mínimo: si no hay proveedor de mensajes ni llamadas, sale por correo
     compuesto = componer(p.operacion, "gestion", c)
     motivos = []
     for canal in [p.canal] + alternos:

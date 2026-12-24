@@ -229,6 +229,11 @@ def indicadores(flt):
     con = ids_con_sustento([a.id for a in alivios])
     r["alivios_activos"] = sum(1 for a in alivios if a.fecha_fin >= hoy())
     r["alivios_concluidos"] = sum(1 for a in alivios if a.fecha_fin < hoy())
+    from .gracia import en_curso
+
+    gracia = en_curso(Operacion.query.filter(Operacion.id.in_(en_scope)))
+    r["gracia_activas"] = gracia.count()
+    r["gracia_proximas"] = gracia.filter(Operacion.gracia_primera_cuota <= hoy() + timedelta(days=30)).count()
     r["alivios_sin_sustento"] = sum(1 for a in alivios if a.id not in con)
 
     # ---------------- Promesas de pago ----------------
@@ -839,6 +844,8 @@ def exportar_tablero():
         ["Socios/clientes con acuerdo vigente", d["socios_con_acuerdo"]], ["Operaciones con acuerdo vigente", d["casos_con_acuerdo"]], ["Acuerdos vigentes con cuotas vencidas", d["vigentes_en_riesgo"]],
         ["Alivios financieros activos", d["alivios_activos"]], ["Alivios financieros concluidos", d["alivios_concluidos"]],
         ["Alivios sin documento de sustento", d["alivios_sin_sustento"]],
+        ["Créditos en meses de gracia (hoy)", d["gracia_activas"]],
+        ["Con primera cuota en 30 días tras la gracia", d["gracia_proximas"]],
         ["Promesas de pago", d["promesas"]], ["Promesas cumplidas", d["promesas_cumplidas"]],
         ["Promesas incumplidas", d["promesas_incumplidas"]], ["Promesas pendientes", d["promesas_pendientes"]],
         ["Monto prometido", d["monto_prometido"]], ["% de promesas cumplidas", d["tasa_promesas"]],

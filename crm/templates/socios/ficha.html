@@ -26,6 +26,7 @@
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-file-earmark"></i> Sin acuerdo</span>{% endif %}
         {% if alivio and alivio.estado in ('vigente', 'por_iniciar') %}<a href="#alivios" class="badge bg-info-subtle text-info-emphasis fs-6 fw-normal text-decoration-none" title="{{ alivio.tipo_nombre }}"><i class="bi bi-umbrella"></i> Alivio financiero {{ 'hasta' if alivio.estado == 'vigente' else 'desde ' ~ (alivio.fecha_inicio|fecha) ~ ' hasta' }} {{ alivio.fecha_fin|fecha }}{% if alivio.id not in alivios_sustento %} · <span class="text-danger">sin sustento</span>{% endif %}</a>
         {% else %}<span class="badge bg-light text-dark border fs-6 fw-normal"><i class="bi bi-umbrella"></i> Sin alivio financiero{% if alivio %} vigente{% endif %}</span>{% endif %}
+        {% for i in gracias %}<a href="#gracia" class="badge bg-{{ i.color }}-subtle text-{{ i.color }}-emphasis fs-6 fw-normal text-decoration-none"><i class="bi bi-hourglass-split"></i> {{ i.tipo_nombre }}: mes {{ i.mes }} de {{ i.total }} de gracia, primera cuota {{ i.primera|fecha }}</a>{% endfor %}
         {% if socio.origen == 'manual' %}<span class="badge bg-secondary-subtle text-secondary-emphasis fs-6 fw-normal" title="Registrado a mano; la carga masiva completará los datos que falten"><i class="bi bi-pencil-square"></i> Registrado a mano{% if operaciones|selectattr('provisional')|list %} · operación provisional{% endif %}</span>{% endif %}
         {% for r in rec_abiertos %}<a href="#aviso-reclamo-{{ r.id }}" class="fs-6 text-decoration-none">{{ badge_reclamo(r) }}</a>{% endfor %}
         {% for r in reclamos_cerrados %}<a href="{{ url_for('reclamos.ver', reclamo_id=r.id) }}" class="badge fs-6 fw-normal text-decoration-none" style="background:#e9ecef;color:#495057;border:1px solid #ced4da" title="{{ r.comentario_cierre or '' }}"><i class="bi bi-shield-check"></i> {{ r.estado_nombre.split(':')[0] }}{% if r.fecha_resultado %}, {{ r.fecha_resultado|fecha }}{% endif %}</a>{% endfor %}
@@ -163,6 +164,25 @@
       <a href="{{ url_for('alivios.ver', alivio_id=al.id) }}" class="ms-1 small">Ver detalle</a></div>
   </div>
 {% endif %}
+{# ---------- Meses de gracia: cuánto falta para concluir y para la primera cuota ---------- #}
+{% for i in gracias %}{% set av = avisos_gracia.get(i.op.id) %}
+  <div class="alert alert-primary border-primary" {% if loop.first %}id="gracia"{% endif %}>
+    <div class="d-flex flex-wrap gap-4 align-items-center">
+    <div><i class="bi bi-hourglass-split fs-3"></i></div>
+    <div><div class="small text-uppercase fw-semibold">{{ i.tipo_nombre }} con meses de gracia</div>
+      <div>Op. {{ i.op.numero }} · {{ 'solo capital: sigue pagando el interés' if i.solo_capital else 'gracia total' }}</div></div>
+    <div><div class="small">Mes de gracia</div><strong>{{ i.mes }} de {{ i.total }}</strong></div>
+    <div><div class="small">Falta para concluir</div><strong>{{ 'Concluida' if i.concluida else i.falta }}</strong><div class="small">{{ 'concluyó' if i.concluida else 'concluye' }} el {{ i.fin|fecha }}</div></div>
+    <div><div class="small">Primera cuota</div><strong>{{ i.primera|fecha }}</strong><div class="small">en {{ i.falta_cuota }}</div></div>
+    <div><div class="small">Último aviso al socio</div><strong>{{ av.fecha|fecha if av else 'Ninguno' }}</strong>{% if av %}<div class="small">{{ av.medios }}{{ ' (simulado)' if av.simulado }}</div>{% endif %}</div>
+    </div>
+    <div class="small mt-2">Cobranza preventiva: el socio puede hacer abonos anticipados a su cuenta de ahorros y enviar el comprobante para que se apliquen al crédito.
+      {% if i.revisar %}<span class="badge text-bg-warning fw-normal">Revisar: según la concesión y los meses de gracia, la primera cuota sería el {{ i.teorica|fecha }}</span>{% endif %}</div>
+    {% if current_user.rol == 'admin' and i.tipo in ('probable', 'novacion', 'renovada') and i.op.origen_operacion != 'novacion' %}
+    <form method="post" action="{{ url_for('gracia.confirmar', op_id=i.op.id) }}" class="d-flex flex-wrap gap-2 align-items-center mt-2 no-imprimir">{{ csrf() }}<span class="small">¿Es una novación?</span>
+      <button name="novacion" value="1" class="btn btn-sm {{ 'btn-primary' if i.op.novacion else 'btn-outline-primary' }}">Sí</button><button name="novacion" value="0" class="btn btn-sm {{ 'btn-secondary' if i.op.novacion is false else 'btn-outline-secondary' }}">No</button></form>{% endif %}
+  </div>
+{% endfor %}
 {% if alertas %}
 <div class="mb-3 d-flex flex-wrap gap-2">
   {% for al in alertas %}<span class="badge text-bg-{{ al.nivel }} fs-6 fw-normal"><i class="bi bi-bell"></i> {{ al.titulo }} · {{ al.fecha|fecha }}{% if al.detalle %} · {{ al.detalle }}{% endif %}</span>{% endfor %}
@@ -179,7 +199,7 @@
         <tbody>
         {% for op in operaciones %}
           <tr class="{{ 'text-muted' if op.estado != 'activa' }}">
-            <td><strong>{{ op.numero }}</strong>{% if op.provisional %} <span class="badge bg-secondary" title="Se reemplaza por el número del core en la próxima carga">provisional</span>{% endif %}<div class="small text-muted">{{ op.producto or '' }}{% if op.agencia %} · {{ op.agencia }}{% endif %}</div>
+            <td><strong>{{ op.numero }}</strong>{% if tipo_origen(op) in ('novacion', 'refinanciamiento', 'reestructuracion') %} <span class="badge bg-primary-subtle text-primary-emphasis fw-normal">{{ TIPOS_GRACIA[tipo_origen(op)] }}</span>{% endif %}{% if op.provisional %} <span class="badge bg-secondary" title="Se reemplaza por el número del core en la próxima carga">provisional</span>{% endif %}<div class="small text-muted">{{ op.producto or '' }}{% if op.agencia %} · {{ op.agencia }}{% endif %}</div>
               {% if op.estado != 'activa' %}<span class="badge bg-secondary">Retirada {{ op.fecha_retiro|fecha }}</span>{% endif %}</td>
             <td>{{ badge_tipo(op.tipo_cartera) }}</td>
             <td class="text-end">{{ op.saldo_total|dinero }}{% if op.saldo_capital is not none %}<div class="small text-muted">Capital {{ op.saldo_capital|dinero }}</div>{% endif %}
@@ -537,8 +557,8 @@
   <div class="col-lg-4 no-imprimir">
     <div class="card sticky-panel" id="form-gestion">
       <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center"><span><i class="bi bi-plus-circle"></i> Registrar gestión</span>
-        <span class="d-flex gap-1"><button type="button" class="btn btn-sm btn-light py-0" id="btnExpandir" title="Ampliar el registro a toda la pantalla"><i class="bi bi-arrows-fullscreen"></i> <span class="d-none d-xl-inline">Ampliar</span></button>
-        <a class="btn btn-sm btn-light py-0" href="{{ url_for('main.registrar', socio_id=socio.id) }}" target="_blank" rel="noopener" title="Abrir el registro en otra pestaña, con todas las acciones"><i class="bi bi-box-arrow-up-right"></i> <span class="d-none d-xl-inline">Otra pestaña</span></a></span></div>
+        <span class="d-flex gap-1"><button type="button" class="btn btn-sm btn-light py-0" id="btnExpandir" title="Ampliar el registro a toda la pantalla"><i class="bi bi-arrows-fullscreen"></i> <span class="d-none d-xxl-inline">Ampliar</span></button>
+        <a class="btn btn-sm btn-light py-0" href="{{ url_for('main.registrar', socio_id=socio.id) }}" target="_blank" rel="noopener" title="Abrir el registro en otra pestaña, con todas las acciones"><i class="bi bi-box-arrow-up-right"></i> <span class="d-none d-xxl-inline">Otra pestaña</span></a></span></div>
       <div class="card-body">
       {% if reservado %}<p class="mb-0"><i class="bi bi-shield-lock fs-4" style="color:#b00020"></i><br>Este socio tiene un reclamo con la <strong>cobranza suspendida</strong>: solo el administrador gestiona. No registre gestiones ni acuerdos; si el socio lo contacta, avise al administrador y agregue la novedad en el reclamo.</p>
       {% elif not activas %}<p class="text-muted mb-0">Este socio no tiene operaciones activas.</p>{% else %}

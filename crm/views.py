@@ -214,6 +214,7 @@ def _contexto_ficha(socio_id):
                                    + (f". {r.comentario_cierre}" if r.comentario_cierre else "")})
     linea.sort(key=lambda x: x["fecha"], reverse=True)
 
+    from . import gracia
     from .alivios import alivio_actual, alivios_del_socio, ids_con_sustento
     from .models import MEDIOS_SOLICITUD, ORIGENES_ALIVIO, TIPOS_ALIVIO
 
@@ -222,6 +223,8 @@ def _contexto_ficha(socio_id):
         socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
         alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),
         TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
+        gracias=gracia.de_operaciones(operaciones), avisos_gracia=gracia.ultimos_avisos(operaciones), tipo_origen=gracia.tipo,
+        TIPOS_GRACIA=gracia.TIPOS,
         resumen=resumen_deuda(operaciones, acuerdos, pagos), color_calif=riesgo.color,
         evolucion=evolutivo_socio(operaciones, pagos), NOMBRES_RIESGO=riesgo.NOMBRES_RIESGO, explicar_calif=riesgo.explicacion,
         acuerdo_vigente=next((a for a in acuerdos if a.estado == "vigente"), None),

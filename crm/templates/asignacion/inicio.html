@@ -82,7 +82,7 @@
       <div class="col-md-6"><label class="form-label small mb-1">Usuario para ingresar</label><input name="nuevo_usuario" class="form-control" placeholder="ej. estudio.perez"></div>
       <div class="col-md-4"><label class="form-label small mb-1">Rol</label><select name="nuevo_rol" class="form-select">{% for k, v in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if (f.tipo == 'judicial' and k == 'abogado') or (f.tipo != 'judicial' and k == 'empresa') }}>{{ v }}</option>{% endfor %}</select></div>
       <div class="col-md-4"><label class="form-label small mb-1">Agencia (opcional)</label><input name="nuevo_agencia" class="form-control"></div>
-      <div class="col-md-4"><label class="form-label small mb-1">Correo (para alertas)</label><input name="nuevo_email" type="email" class="form-control"></div>
+      <div class="col-md-4"><label class="form-label small mb-1">Correo institucional</label><input name="nuevo_email" type="email" class="form-control"><div class="form-text">Recibe sus notificaciones; en su nombre salen los avisos al socio.</div></div>
       <div class="form-text">El usuario se crea al confirmar; la clave temporal aparece en pantalla.</div></div></div>
     {% endif %}
 

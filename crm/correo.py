@@ -12,15 +12,24 @@ También se avisa al momento cuando:
 
 Configuración (archivo .env):
   MAIL_SERVER, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD, MAIL_USE_TLS, MAIL_USE_SSL, MAIL_FROM,
+  CRM_REMITENTE_USUARIO=0 (opcional: los avisos al socio salen siempre de la cuenta general),
   CRM_URL_PUBLICA (para los enlaces), CRM_CORREO_COPIA (correos que reciben copia del resumen).
+
+Correo institucional: cada usuario tiene el suyo. Ahí recibe sus alertas y en su nombre salen los avisos al socio
+(las respuestas le llegan a él). Para que el correo salga DESDE esa dirección, sistemas debe autorizar a la cuenta
+MAIL_USERNAME a «enviar como» sus usuarios; si el servidor no lo permite, sale de la cuenta general con el nombre del
+usuario y su dirección para responder.
+
 Sin MAIL_SERVER el sistema funciona igual y los avisos quedan registrados como "no configurado".
 """
+import re
 import smtplib
 import threading
 import time
 from collections import defaultdict
 from datetime import timedelta
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 from html import escape
 
 from flask import current_app
@@ -36,41 +45,104 @@ def correo_configurado():
     return bool(current_app.config.get("MAIL_SERVER"))
 
 
-def enviar(destinatarios, asunto, html, tipo, clave=None, usuario=None):
-    """Envía un correo y lo registra. Devuelve el registro EnvioCorreo."""
+def correo_valido(correo):
+    return bool(re.fullmatch(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[A-Za-z]{2,}", correo or ""))
+
+
+DOMINIOS_PERSONALES = {"gmail.com", "hotmail.com", "outlook.com", "outlook.es", "hotmail.es", "yahoo.com", "yahoo.es",
+                       "live.com", "icloud.com"}
+
+
+def es_correo_personal(correo):
+    return (correo or "").rsplit("@", 1)[-1].lower() in DOMINIOS_PERSONALES
+
+
+def remitente_de(op, usuario=None):
+    """Usuario en cuyo nombre sale un aviso al socio: quien lo envía o el responsable del caso."""
+    for u in (usuario, op.asignado_a if op else None, op.corresponsable if op else None):
+        if u and u.activo and correo_valido(u.email):
+            return u
+    return None
+
+
+def _linea_nombre(texto):
+    return " ".join((texto or "").split())
+
+
+def _cabeceras_remitente(remitente, como_usuario=True):
+    """{From, Sender, Reply-To}. El correo sale desde la dirección institucional del usuario si es del mismo dominio
+    que la cuenta del CRM; si no, de la cuenta general con su nombre. Las respuestas siempre le llegan a él."""
+    cfg = current_app.config
+    general = cfg.get("MAIL_FROM") or cfg.get("MAIL_USERNAME") or ""
+    if not remitente:
+        return {"From": general}
+    cuenta = parseaddr(general)[1]
+    nombre = _linea_nombre(" - ".join(x for x in (remitente.nombre, cfg.get("NOMBRE_INSTITUCION")) if x))
+    mismo = correo_valido(cuenta) and cuenta.rsplit("@", 1)[-1].lower() == remitente.email.rsplit("@", 1)[-1].lower()
+    if como_usuario and mismo and cfg.get("REMITENTE_USUARIO", True):
+        return {"From": formataddr((nombre, remitente.email)), "Sender": cuenta, "Reply-To": remitente.email}
+    return {"From": formataddr((nombre, cuenta)), "Reply-To": remitente.email}
+
+
+def _enviar_smtp(destinatarios, asunto, html, cabeceras):
+    cfg = current_app.config
+    msg = EmailMessage()
+    msg["Subject"] = _linea_nombre(asunto)
+    msg["To"] = ", ".join(destinatarios)
+    for k, v in cabeceras.items():
+        msg[k] = v
+    msg.set_content("Abra este correo en un programa que muestre HTML.")
+    msg.add_alternative(html, subtype="html")
+    clase = smtplib.SMTP_SSL if cfg.get("MAIL_USE_SSL") else smtplib.SMTP
+    with clase(cfg["MAIL_SERVER"], cfg.get("MAIL_PORT", 587), timeout=30) as smtp:
+        if cfg.get("MAIL_USE_TLS") and not cfg.get("MAIL_USE_SSL"):
+            smtp.starttls()
+        if cfg.get("MAIL_USERNAME"):
+            smtp.login(cfg["MAIL_USERNAME"], cfg.get("MAIL_PASSWORD") or "")
+        smtp.send_message(msg)
+
+
+def enviar(destinatarios, asunto, html, tipo, clave=None, usuario=None, remitente=None):
+    """Envía un correo y lo registra. Devuelve el registro EnvioCorreo. `remitente` es el usuario en cuyo nombre sale
+    (avisos al socio); sin él, sale de la cuenta general del CRM."""
+    if remitente is not None and not correo_valido(remitente.email):
+        remitente = None
     if destinatarios is None:
         destinatarios = []
     elif isinstance(destinatarios, str):
         destinatarios = [destinatarios]
     destinatarios = [d.strip() for d in destinatarios if d and d.strip()]
     reg = EnvioCorreo(usuario_id=usuario.id if usuario else None, destinatario=", ".join(destinatarios)[:300],
-                      asunto=asunto[:300], tipo=tipo, clave=clave)
+                      asunto=asunto[:300], tipo=tipo, clave=clave,
+                      remitente=remitente.email if remitente else None)
     db.session.add(reg)
     cfg = current_app.config
     if not destinatarios:
         reg.estado, reg.detalle = "sin_correo", "El usuario no tiene correo registrado."
     elif cfg.get("MAIL_SUPPRESS_SEND"):  # pruebas automáticas
         current_app.extensions.setdefault("correos_enviados", []).append(
-            {"para": destinatarios, "asunto": asunto, "html": html})
+            {"para": destinatarios, "asunto": asunto, "html": html, **_cabeceras_remitente(remitente)})
         reg.estado = "enviado"
     elif not correo_configurado():
         reg.estado, reg.detalle = "no_configurado", "Configure MAIL_SERVER en el archivo .env."
     else:
-        msg = EmailMessage()
-        msg["Subject"] = asunto
-        msg["From"] = cfg.get("MAIL_FROM") or cfg.get("MAIL_USERNAME")
-        msg["To"] = ", ".join(destinatarios)
-        msg.set_content("Abra este correo en un programa que muestre HTML.")
-        msg.add_alternative(html, subtype="html")
+        # Si el servidor rechazó hace poco enviar como este usuario, se va directo a la cuenta general.
+        rechazados = current_app.extensions.setdefault("remitentes_rechazados", {})
+        directo = remitente is not None and rechazados.get(remitente.email, 0) > time.time() - 3600
         try:
-            clase = smtplib.SMTP_SSL if cfg.get("MAIL_USE_SSL") else smtplib.SMTP
-            with clase(cfg["MAIL_SERVER"], cfg.get("MAIL_PORT", 587), timeout=30) as smtp:
-                if cfg.get("MAIL_USE_TLS") and not cfg.get("MAIL_USE_SSL"):
-                    smtp.starttls()
-                if cfg.get("MAIL_USERNAME"):
-                    smtp.login(cfg["MAIL_USERNAME"], cfg.get("MAIL_PASSWORD") or "")
-                smtp.send_message(msg)
+            cabeceras = _cabeceras_remitente(remitente, como_usuario=not directo)
+            try:
+                _enviar_smtp(destinatarios, asunto, html, cabeceras)
+            except (smtplib.SMTPSenderRefused, smtplib.SMTPDataError):
+                if "Sender" not in cabeceras:
+                    raise
+                rechazados[remitente.email] = time.time()
+                directo = True
+                _enviar_smtp(destinatarios, asunto, html, _cabeceras_remitente(remitente, como_usuario=False))
             reg.estado = "enviado"
+            if directo:
+                reg.detalle = ("Salió de la cuenta general: el servidor de correo no autoriza al CRM a enviar como "
+                               f"{remitente.email}. Las respuestas le llegan a esa dirección.")
         except Exception as exc:  # se registra el error para revisarlo en Administración > Correos
             reg.estado, reg.detalle = "error", str(exc)[:500]
     return reg
@@ -269,6 +341,13 @@ def enviar_agenda_diaria(fecha=None, forzar=False):
     except Exception as exc:  # nunca detener la agenda por esto
         db.session.rollback()
         current_app.logger.error(f"Error en los avisos de acuerdos al socio: {exc}")
+    try:  # meses de gracia: aviso de cada mes y antes de la primera cuota, al socio y al responsable
+        from .gracia import enviar_automaticas as avisos_de_gracia
+
+        avisos_de_gracia(fecha)
+    except Exception as exc:  # nunca detener la agenda por esto
+        db.session.rollback()
+        current_app.logger.error(f"Error en los avisos de meses de gracia: {exc}")
     try:  # recordatorios de pago (preventiva) y avisos de mora temprana al socio
         from .notificaciones import enviar_automaticas
 

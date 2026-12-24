@@ -27,7 +27,7 @@ from collections import defaultdict
 from openpyxl import load_workbook
 from sqlalchemy import func
 
-from . import riesgo
+from . import gracia, riesgo
 from .models import tipo_proceso_de, Carga, CargaDetalle, HistorialAsignacion, Operacion, Socio, User, db
 from .utils import a_decimal, a_entero, a_fecha, ahora, auditar, limpiar_cedula, limpiar_texto, normalizar
 
@@ -66,6 +66,11 @@ COLUMNAS = {
     "fecha_vencimiento": ["fecha_vencimiento", "vencimiento"],
     "fecha_proximo_pago": ["fecha_proximo_pago", "proximo_pago", "fecha_proxima_cuota", "proxima_cuota",
                            "fecha_proximo_vencimiento"],
+    # Novaciones, refinanciamientos y reestructuraciones con meses de gracia (crm/gracia.py)
+    "origen_operacion": ["origen_operacion", "origen_colocacion", "origen_credito", "origen_de_la_operacion"],
+    "novacion": ["novacion", "es_novacion", "novada", "operacion_novada"],
+    "gracia_meses": ["gracia_capital", "meses_gracia", "meses_de_gracia", "periodo_gracia", "periodo_de_gracia", "gracia"],
+    "fecha_proximo_pago_capital": ["fecha_proximo_pago_capital", "proximo_pago_capital", "fecha_proxima_cuota_capital"],
     "valor_cuota": ["valor_cuota", "cuota", "valor_proxima_cuota", "valor_dividendo", "dividendo", "cuota_mensual"],
     "telefono": ["telefono", "telefono_domicilio", "telefono_fijo", "fono"],
     "celular": ["celular", "movil", "telefono_celular", "whatsapp"],
@@ -415,7 +420,8 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
         for campo, valor in datos.items():
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
                 "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante",
-                "fecha_proximo_pago", "calificacion", "estado_cartera"
+                "fecha_proximo_pago", "calificacion", "estado_cartera", "origen_operacion", "novacion", "gracia_meses",
+                "fecha_proximo_pago_capital"
             ):
                 if valor is None:
                     continue
@@ -432,6 +438,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
                     det.mensaje = (((det.mensaje + " · ") if det.mensaje else "") + aviso)[:300]
                     continue
                 setattr(op, campo, valor)
+        gracia.actualizar(op)
         if resultado != "nuevo":
             op.saldo_anterior, op.dias_mora_anterior = saldo_previo, mora_previa
         saldo_actual = op.saldo_total or 0
@@ -584,10 +591,14 @@ def _convertir(fila):
     for campo in CAMPOS_OPERACION_DINERO:
         if campo in fila:
             datos[campo] = a_decimal(fila.get(campo))
-    for campo in ("dias_mora", "cuotas_vencidas"):
+    for campo in ("dias_mora", "cuotas_vencidas", "gracia_meses"):
         if campo in fila:
             datos[campo] = a_entero(fila.get(campo))
-    for campo in ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago"):
+    if "origen_operacion" in fila:
+        datos["origen_operacion"] = gracia.normalizar_origen(fila.get("origen_operacion"))
+    if "novacion" in fila:
+        datos["novacion"] = gracia.leer_novacion(fila.get("novacion"))
+    for campo in ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago", "fecha_proximo_pago_capital"):
         if campo in fila:
             datos[campo] = a_fecha(fila.get(campo))
     for campo in CAMPOS_SOCIO + CAMPOS_OPERACION_TEXTO + ("asignar_a",):

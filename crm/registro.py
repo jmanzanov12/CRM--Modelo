@@ -18,7 +18,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
-from . import exportar, riesgo
+from . import exportar, gracia, riesgo
 from .auth import operaciones_visibles, puede_ver_operacion
 from .lideres import TIPOS_PLAZO
 from .models import (TIPOS_GASTO, RAMAS_GESTION, TIPO_AVANCE_PROCESAL, TIPOS_PROCESO, Acuerdo, AlivioFinanciero, CambioJuicio,
@@ -282,7 +282,8 @@ def exportar_base():
                  o.saldo_mora, o.saldo_otros, o.saldo_vencido, o.saldo_total, o.dias_mora, o.cuotas_vencidas,
                  o.calificacion_riesgo, o.fecha_concesion, o.fecha_vencimiento, o.fecha_proximo_pago, o.valor_cuota,
                  o.numero_juicio, TIPOS_PROCESO.get(o.tipo_proceso, o.tipo_proceso or "").split(" (")[0], o.juzgado,
-                 o.estado_procesal, o.fecha_estado_procesal, o.ultima_gestion, o.garante, o.cedula_garante]
+                 o.estado_procesal, o.fecha_estado_procesal, o.ultima_gestion, o.garante, o.cedula_garante,
+                 gracia.tipo_nombre(o), o.gracia_meses, o.gracia_primera_cuota]
                 for o in ops]
     hoja_gest = []
     for lista in _por_operacion(Gestion, ids, Gestion.fecha).values():
@@ -327,7 +328,8 @@ def exportar_base():
                          "Monto original", "Capital", "Interés", "Interés de mora", "Otros", "Saldo vencido",
                          "Saldo total", "Días mora", "Cuotas vencidas", "Calificación", "Fecha concesión",
                          "Fecha vencimiento", "Fecha próximo pago", "Valor cuota", "N° juicio", "Procedimiento",
-                         "Juzgado", "Etapa procesal", "Fecha etapa", "Última gestión", "Garante", "Cédula garante"],
+                         "Juzgado", "Etapa procesal", "Fecha etapa", "Última gestión", "Garante", "Cédula garante",
+                         "Origen / novación", "Meses de gracia", "Primera cuota tras la gracia"],
          hoja_ops),
         ("Juicios", ENCABEZADOS_JUICIOS, filas_juicios([o for o in ops if o.numero_juicio or o.tipo_cartera == "judicial"])),
         ("Gestiones", k + ["Fecha", "Categoría", "Rama", "Tipo de gestión", "Resultado", "Etapa procesal",

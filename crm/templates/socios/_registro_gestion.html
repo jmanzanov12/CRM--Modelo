@@ -12,7 +12,7 @@
           data-juicio="{{ op.numero_juicio or '' }}" data-juzgado="{{ op.juzgado or '' }}" data-cartera="{{ op.tipo_cartera }}">{{ op.numero }} · {{ op.tipo_nombre }}{% if op.numero_juicio %} · Juicio {{ op.numero_juicio }}{% endif %} · {{ op.saldo_total|dinero }}</option>{% endfor %}
       </select></div>
     <div class="{{ 'col-md-6' if amplio else 'col-12' }}"><label class="form-label">Tipo de gestión</label>
-      <select name="tipo" class="form-select form-select-lg" id="gTipo" required><option value="">¿Qué hizo? Seleccione…</option>
+      <select name="tipo" class="form-select" id="gTipo" required><option value="">Seleccione el tipo de gestión…</option>
         {% for rama in arbol %}{% if rama.tipos %}<optgroup label="{{ rama.nombre }}">
           {% for t in rama.tipos %}<option value="{{ t.valor }}" data-rama="{{ rama.clave }}" data-medio="{{ medio_de(t.valor) or '' if rama.clave == 'contacto' else '' }}">{{ t.valor }}</option>{% endfor %}
         </optgroup>{% endif %}{% endfor %}
@@ -23,14 +23,14 @@
   {# ---------- Contacto y negociación (gestión de cobranza) ---------- #}
   <div class="d-none rama rama-contacto">
     <div id="bloqueNorma" style="display:none">
-      <div class="mb-2"><label class="form-label">¿Con quién se habló?</label>
+      <div class="mb-2"><label class="form-label">Persona contactada</label>
         <select name="interlocutor" class="form-select" id="gInterlocutor"><option value="">Seleccione…</option>
           {% for k, v in INTERLOCUTORES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
         <div class="form-text text-danger" id="avisoTercero" style="display:none"><i class="bi bi-exclamation-triangle"></i>
           Con un tercero no se informa ni negocia la deuda (norma SPDP 2026): solo deje recado para que el socio se comunique.</div></div>
       <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="iniciativa_socio" value="1" id="gIniciativa">
         <label class="form-check-label small" for="gIniciativa">El socio se comunicó por su cuenta (no cuenta para el límite diario ni el horario)</label></div>
-      <details class="mb-2 small" {{ 'open' if fuera_horario }}><summary>¿El contacto fue a otra hora?</summary>
+      <details class="mb-2 small" {{ 'open' if fuera_horario }}><summary>Indicar otra hora de contacto</summary>
         {% if fuera_horario %}<div class="text-muted mt-1"><i class="bi bi-clock"></i> El CRM se usa las 24 horas; la norma solo restringe <strong>contactar</strong> al socio fuera del horario. Si el contacto fue dentro del horario y lo registra ahora, indique cuándo ocurrió.</div>{% endif %}
         <input type="datetime-local" name="fecha_contacto" class="form-control form-control-sm mt-1"></details>
       <div class="alert alert-warning py-2 small mb-2" id="avisoNorma" style="display:none"></div>
@@ -54,7 +54,7 @@
     <div class="alert alert-success py-2 small mb-2" id="avisoAcuerdo" style="display:none"><i class="bi bi-file-earmark-check"></i>
       Si hubo acuerdo, regístrelo también con su plan de pagos: así se controlan las cuotas y se avisa al socio.
       <button type="button" class="btn btn-sm btn-success ms-1" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }}>Registrar acuerdo / acta</button></div>
-    <div class="mb-2"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="{{ 5 if amplio else 3 }}" placeholder="¿Qué pasó? ¿Qué dijo el socio?" id="gObs"></textarea>
+    <div class="mb-2"><label class="form-label">Observación</label><textarea name="observacion" class="form-control" rows="{{ 5 if amplio else 3 }}" placeholder="Detalle de la gestión y respuesta del socio" id="gObs"></textarea>
       <div class="d-flex flex-wrap gap-1 mt-1 d-none rama rama-contacto">{% for frase in ['No contesta, se volverá a llamar.', 'Se dejó recado para que el socio se comunique.', 'El socio indica que pagará el ', 'Solicita acuerdo de pago.', 'Indica dificultades económicas.', 'Número equivocado.'] %}
         <button type="button" class="btn btn-sm btn-light border py-0 frase">{{ frase }}</button>{% endfor %}</div></div>
   </div>

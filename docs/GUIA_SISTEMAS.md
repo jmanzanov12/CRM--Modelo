@@ -56,6 +56,7 @@ Paso a paso completo en `docs/INSTALACION.md`. En resumen:
 | `CRM_DETRAS_DE_PROXY` | `1` si está detrás de un proxy HTTPS (activa cookies seguras). |
 | `CRM_HOST`, `PORT` | Dirección y puerto donde escucha (por defecto `0.0.0.0:8000`). |
 | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_USE_TLS` | Correo para alertas (Office 365, Gmail o servidor propio). |
+| `CRM_REMITENTE_USUARIO` | `1` (por defecto): los correos al socio salen desde el correo institucional del usuario si es del mismo dominio que `MAIL_FROM`. La cuenta `MAIL_USERNAME` necesita permiso de **enviar como** (*Send As* en Microsoft 365 o Exchange; alias o relay autorizado en otros servidores) sobre esos usuarios. Si el servidor lo rechaza, el correo sale de la cuenta general con el nombre del usuario y *Responder a* su dirección. `0`: siempre desde la cuenta general. |
 | `CRM_HORA_CORREOS` | Hora de la agenda diaria (por defecto 07:00). |
 | `CRM_SESION_MINUTOS` | Minutos de inactividad antes de cerrar sesión (por defecto 60). |
 | `MAX_UPLOAD_MB` | Tamaño máximo de archivo (por defecto 100; los cortes completos del core pueden pasar de 50 MB). |

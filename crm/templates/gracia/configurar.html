@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Avisos de meses de gracia{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-hourglass"></i> Avisos automáticos de meses de gracia</h1>
+  <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="{{ url_for('gracia.lista') }}">Ver créditos en gracia</a>
+    <form method="post">{{ csrf() }}<button class="btn btn-outline-primary" name="accion" value="enviar_hoy" {{ 'disabled' if c.notif_gracia_activa != '1' }} data-confirmar="¿Enviar ahora los avisos de hoy? Los que ya salieron no se repiten."><i class="bi bi-send"></i> Enviar los de hoy</button></form></div>
+</div>
+<form method="post">{{ csrf() }}
+<div class="card mb-3 {{ 'border-success' if c.notif_gracia_activa == '1' else 'border-warning' }}"><div class="card-body">
+  <div class="form-check form-switch fs-5"><input class="form-check-input" type="checkbox" role="switch" name="notif_gracia_activa" value="1" id="activa" {{ 'checked' if c.notif_gracia_activa == '1' }}><label class="form-check-label fw-semibold" for="activa">Enviar los avisos automáticamente</label></div>
+  <p class="mb-1">Cada mes de gracia el socio recibe cuánto falta para concluir y cómo hacer abonos anticipados. Su responsable (oficial, gestor, empresa o abogado) recibe en su correo institucional la lista de socios avisados y de los que no se pudo contactar.</p>
+  <p class="mb-1">Con la cartera de hoy corresponden <strong>{{ hoy_salen }}</strong> aviso(s).{% if simulando %} <span class="badge text-bg-info fw-normal">Modo simulación: al socio no le llega nada</span>{% endif %}</p>
+  {% if c.notif_gracia_activa != '1' %}<div class="small text-muted">Antes de activarlos, confirme con la cooperativa cómo se aplican los abonos anticipados (mínimo, a capital o interés) y a dónde se envía el comprobante.</div>{% endif %}
+</div></div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-6"><div class="card h-100"><div class="card-body">
+    <label class="form-label mb-1">Medios</label><div class="d-flex flex-wrap gap-3">{% for k, v in CANALES.items() %}<div class="form-check"><input class="form-check-input" type="checkbox" name="notif_gracia_canales" value="{{ k }}" id="c{{ k }}" {{ 'checked' if k in c.notif_gracia_canales.split(',') }}><label class="form-check-label" for="c{{ k }}">{{ v }}</label></div>{% endfor %}</div>
+    <div class="form-text">{% if sin_proveedor %}Sin proveedor: {{ sin_proveedor|join(', ') }}. {% endif %}Si ningún medio elegido funciona, el aviso sale por correo.</div>
+    <label class="form-label mt-3 mb-1">Días antes de la primera cuota</label><input name="notif_gracia_dias_fin" class="form-control" value="{{ c.notif_gracia_dias_fin }}">
+    <div class="form-text">Además del aviso de cada mes.</div></div></div></div>
+  <div class="col-lg-6"><div class="card h-100"><div class="card-body">
+    <label class="form-label mb-1">A dónde envía el socio el comprobante</label><input name="notif_gracia_comprobante" class="form-control" maxlength="200" value="{{ c.notif_gracia_comprobante }}" placeholder="Vacío: nombre y correo institucional del responsable del socio">
+    <div class="form-check form-switch mt-3"><input class="form-check-input" type="checkbox" role="switch" name="notif_gracia_renovadas" value="1" id="ren" {{ 'checked' if c.notif_gracia_renovadas == '1' }}><label class="form-check-label" for="ren">Toda operación RENOVADA con meses de gracia es una novación</label></div>
+    <div class="form-text">Apagado, se muestran como «Novación probable» y se confirman una por una en la ficha. Los avisos salen de las dos formas. Los créditos nuevos con gracia no reciben estos avisos.</div>
+    <label class="form-label mt-3 mb-1">Plantilla de WhatsApp aprobada en Meta</label><input name="notif_meta_plantilla_gracia" class="form-control" value="{{ c.notif_meta_plantilla_gracia }}" placeholder="Solo si usa WhatsApp Cloud API">
+    <div class="form-text">Variables: nombre, operación, fin de la gracia, cuánto falta y primera cuota.</div></div></div></div>
+</div>
+<div class="row g-3">{% for tipo, nombre in AVISOS.items() %}
+  <div class="col-lg-4"><div class="card h-100"><div class="card-header">{{ nombre }}</div><div class="card-body">
+    <label class="form-label small mb-1">Asunto del correo</label><input name="notif_{{ tipo }}_asunto" class="form-control mb-2" value="{{ c['notif_' ~ tipo ~ '_asunto'] }}">
+    <label class="form-label small mb-1">Mensaje (correo, SMS y WhatsApp)</label><textarea name="notif_{{ tipo }}_texto" rows="9" class="form-control mb-2">{{ c['notif_' ~ tipo ~ '_texto'] }}</textarea>
+    <label class="form-label small mb-1"><i class="bi bi-telephone-outbound"></i> Guion de la llamada</label><textarea name="notif_{{ tipo }}_guion" rows="6" class="form-control">{{ c['notif_' ~ tipo ~ '_guion'] }}</textarea>
+  </div></div></div>{% endfor %}</div>
+<div class="form-text mt-2">Campos: {% for k in CAMPOS %}<code>{{ '{{' ~ k ~ '}}' }}</code> {% endfor %}</div>
+<button class="btn btn-primary btn-lg mt-3"><i class="bi bi-save"></i> Guardar</button>
+</form>
+{% endblock %}

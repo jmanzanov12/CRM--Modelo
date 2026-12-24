@@ -151,3 +151,18 @@ body.embebido .contenido { margin-left: 0; padding-bottom: 0; }
   .btn-accion { width: 100%; min-height: 42px; padding: .3rem .55rem; font-size: .8rem; text-align: left; }
   .acciones-ficha .dropdown-item { padding: .65rem .75rem; }
 }
+
+/* Formularios: letra ejecutiva y pareja en campos, listas desplegables y botones (14 px; los principales, 16 px).
+   En celular y tablet los campos siguen en 16 px: con menos, el iPhone acerca la pantalla solo. */
+.form-control, .form-select, .input-group-text { font-size: .875rem; }
+.form-control-lg, .form-select-lg { font-size: 1rem; }
+.form-select optgroup { font-weight: 600; }
+.form-select option { font-weight: 400; }
+.btn:not(.btn-sm):not(.btn-lg) { --bs-btn-font-size: .875rem; }
+.btn-lg { --bs-btn-font-size: 1rem; }
+#form-gestion > .card-header { gap: .5rem; }
+#form-gestion > .card-header .btn { font-size: .75rem; }
+#btnUbicacion, #formGestion [data-tomar] { padding-left: .3rem; padding-right: .3rem; font-size: .8rem; }
+@media (min-width: 1440px) { /* en pantallas más angostas el texto puede bajar a otra línea */
+  #form-gestion > .card-header, #btnUbicacion, #formGestion [data-tomar] { white-space: nowrap; }
+}

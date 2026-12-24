@@ -198,7 +198,7 @@ clave temporal <code>{{ nueva.clave }}</code>. Entréguela por un medio seguro; 
 <form method="post" action="entidad/{{ e.clave }}/administrador" class="row g-2"><input type="hidden" name="_csrf" value="{{ csrf }}">
 <div class="col-sm-6"><input name="usuario" class="form-control" placeholder="Usuario" required></div>
 <div class="col-sm-6"><input name="nombre" class="form-control" placeholder="Nombre completo"></div>
-<div class="col-sm-8"><input name="email" type="email" class="form-control" placeholder="Correo (opcional)"></div>
+<div class="col-sm-8"><input name="email" type="email" class="form-control" placeholder="Correo institucional" required></div>
 <div class="col-sm-4"><button class="btn btn-primary w-100">Crear</button></div></form>
 <p class="small text-muted mt-2 mb-0">El administrador maneja solo su entidad: usuarios, cartera, modelos y configuración. No ve esta consola ni las otras entidades.</p></div></div></div></div>
 {% endfor %}
