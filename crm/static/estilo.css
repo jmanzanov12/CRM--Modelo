@@ -55,7 +55,7 @@ main { padding: 1.5rem; }
 .linea-tiempo li .icono { position: absolute; left: -.95rem; top: 0; width: 1.8rem; height: 1.8rem; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; color: #fff; font-size: .85rem; }
 .banner-acuerdo { border-left: 6px solid; }
-.ficha-cabecera h2 { font-size: 1.4rem; margin: 0; }
+.ficha-cabecera h2 { font-size: 1.4rem; font-weight: 600; margin: 0; }
 .form-label { font-weight: 500; font-size: .85rem; margin-bottom: .2rem; }
 .sticky-panel { position: sticky; top: 4.5rem; }
 .login-fondo { min-height: 100vh; background: linear-gradient(135deg, var(--crm-primario) 0%, #3b4a60 100%); }
@@ -79,7 +79,6 @@ main { padding: 1.5rem; }
   .barra-movil a.activo { color: var(--crm-acento); font-weight: 600; }
   .barra-movil .badge { font-size: .6rem; }
   .ficha-cabecera h2 { font-size: 1.25rem; }
-  .ficha-cabecera .btn { padding: .35rem .6rem; font-size: .85rem; }
   .table-responsive { -webkit-overflow-scrolling: touch; }
   .modal-dialog { margin: .5rem; }
   input, select, textarea { font-size: 16px !important; } /* evita el zoom automático del iPhone */
@@ -124,3 +123,31 @@ body.embebido .lateral, body.embebido .barra-superior, body.embebido .barra-movi
 body.embebido .contenido { margin-left: 0; padding-bottom: 0; }
 /* Pantalla de registro en otra pestaña */
 .registro-resumen .valor { font-size: 1.15rem; font-weight: 600; }
+
+/* Acciones de la ficha del socio: sobrias y del mismo tamaño; solo «Registrar gestión» va resaltada.
+   El rojo y el verde quedan reservados para el estado del socio. */
+.acciones-ficha { display: flex; flex-wrap: wrap; gap: .5rem; width: 100%; }
+.acciones-ficha .corte { flex-basis: 100%; height: 0; }
+.btn-accion { --bs-btn-bg: #fff; --bs-btn-color: #1b2a41; --bs-btn-border-color: #c5cfdb;
+  --bs-btn-hover-bg: #f1f5f9; --bs-btn-hover-color: #1b2a41; --bs-btn-hover-border-color: #93a5b8;
+  --bs-btn-active-bg: #e8eef5; --bs-btn-active-color: #1b2a41; --bs-btn-active-border-color: #93a5b8;
+  --bs-btn-disabled-bg: #fff; --bs-btn-disabled-color: #1b2a41; --bs-btn-disabled-border-color: #c5cfdb;
+  display: inline-flex; align-items: center; gap: .45rem; min-height: 36px; padding: .3rem .8rem;
+  font-size: .875rem; font-weight: 500; line-height: 1.2; }
+.btn-accion i { color: var(--crm-texto-marca); font-size: .95rem; }
+.btn-accion.principal { --bs-btn-bg: var(--crm-acento); --bs-btn-color: var(--crm-texto-acento); --bs-btn-border-color: var(--crm-acento);
+  --bs-btn-hover-bg: var(--crm-acento); --bs-btn-hover-color: var(--crm-texto-acento); --bs-btn-hover-border-color: var(--crm-acento);
+  --bs-btn-active-bg: var(--crm-acento); --bs-btn-active-color: var(--crm-texto-acento); --bs-btn-active-border-color: var(--crm-acento); font-weight: 600; }
+.btn-accion.principal:hover { filter: brightness(.92); }
+.btn-accion.principal i { color: inherit; }
+.acciones-ficha .dropdown-menu { font-size: .875rem; padding: .35rem; border-color: #d5dde6; box-shadow: 0 8px 24px rgba(27,42,65,.14); }
+.acciones-ficha .dropdown-item { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; border-radius: .3rem; font-weight: 500; color: #1b2a41 !important; }
+.acciones-ficha .dropdown-item:active { background: #e8eef5; }
+.acciones-ficha .dropdown-item:disabled { opacity: .5; }
+.acciones-ficha .dropdown-item i { color: var(--crm-texto-marca); }
+@media (max-width: 576px) {
+  .acciones-ficha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .acciones-ficha .corte { display: none; }
+  .btn-accion { width: 100%; min-height: 42px; padding: .3rem .55rem; font-size: .8rem; text-align: left; }
+  .acciones-ficha .dropdown-item { padding: .65rem .75rem; }
+}

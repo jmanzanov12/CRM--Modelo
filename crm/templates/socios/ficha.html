@@ -54,26 +54,43 @@
           <button class="btn btn-sm btn-primary">Guardar</button></div></form>
       </div>
     </div>
-    <div class="d-flex flex-wrap gap-2 no-imprimir">
-      <a href="#form-gestion" class="btn btn-primary"><i class="bi bi-plus-circle"></i> Registrar gestión</a>
-      <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }} {% if bloqueo_acuerdo %}title="{{ bloqueo_acuerdo }}"{% endif %}><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
-      <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
-      <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
-      {% if activas %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Registrar alivio / diferimiento</button>{% endif %}
-      {% if demandables and bloqueo_demanda %}<button class="btn btn-outline-danger" disabled title="{{ bloqueo_demanda }}"><i class="bi bi-shield-lock"></i> Demanda en pausa por reclamo</button>
-      {% elif demandables %}<a class="btn btn-danger" href="{{ url_for('demandas.generar', op_id=demandables[0].id) if demandables|length == 1 else url_for('demandas.inicio', cedula=socio.cedula) }}" title="La operación está vencida o castigada"><i class="bi bi-hammer"></i> Generar demanda</a>{% endif %}
-      <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button>
-      <a class="btn btn-outline-primary" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a>
-      {% set op_wa = (operaciones|selectattr('estado', 'equalto', 'activa')|list or [none])[0] %}
-      {% if op_wa and socio.celular %}<a class="btn btn-outline-success" href="{{ url_for('lideres.whatsapp', op_id=op_wa.id) }}"><i class="bi bi-whatsapp"></i> WhatsApp</a>{% endif %}
-      {% if op_wa %}<button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#modalAviso" {{ 'disabled' if reservado }}><i class="bi bi-bell"></i> Aviso de pago o mora</button>{% endif %}
-      {% if puede_reclamos %}<button class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button>{% endif %}
-      {% if socio.origen == 'manual' %}<a class="btn btn-outline-secondary" href="{{ url_for('main.completar_socio', socio_id=socio.id) }}"><i class="bi bi-pencil-square"></i> Completar datos</a>{% endif %}
-      <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button>
-      {% if current_user.rol in ('admin', 'lider') %}<div class="btn-group"><a class="btn btn-outline-dark" href="{{ url_for('normativa.informe', socio_id=socio.id) }}" title="Informe de gestiones histórico y actual, enmarcado en la norma, para responder a la SEPS"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</a>
-        <a class="btn btn-outline-dark" href="{{ url_for('normativa.informe', socio_id=socio.id, formato='xlsx') }}" title="Anexo en Excel"><i class="bi bi-file-earmark-excel"></i></a></div>{% endif %}
-      <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalExportarFicha" title="Exportar la ficha a Excel o PDF eligiendo qué información sale"><i class="bi bi-download"></i> Exportar ficha</button>
-      <button class="btn btn-outline-secondary" onclick="window.print()" title="Imprimir ficha"><i class="bi bi-printer"></i></button>
+    {# Acciones: las diarias a la vista (una sola resaltada) y el resto en menús, para no competir con las etiquetas de estado #}
+    <div class="acciones-ficha no-imprimir">
+      <a href="#form-gestion" class="btn btn-accion principal"><i class="bi bi-plus-circle"></i> Registrar gestión</a>
+      <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalAcuerdo" {{ 'disabled' if reservado }} {% if bloqueo_acuerdo %}title="{{ bloqueo_acuerdo }}"{% endif %}><i class="bi bi-file-earmark-check"></i> Nuevo acuerdo / acta</button>
+      <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalPago"><i class="bi bi-cash"></i> Registrar pago</button>
+      <button class="btn btn-accion" data-bs-toggle="modal" data-bs-target="#modalDocumento"><i class="bi bi-paperclip"></i> Subir documento</button>
+      {% if demandables and bloqueo_demanda %}<button class="btn btn-accion" disabled title="{{ bloqueo_demanda }}"><i class="bi bi-shield-lock"></i> Demanda en pausa por reclamo</button>
+      {% elif demandables %}<a class="btn btn-accion" href="{{ url_for('demandas.generar', op_id=demandables[0].id) if demandables|length == 1 else url_for('demandas.inicio', cedula=socio.cedula) }}" title="La operación está vencida o castigada"><i class="bi bi-hammer"></i> Generar demanda</a>{% endif %}
+      <span class="corte"></span>
+      {% set op_wa = (activas or [none])[0] %}
+      <div class="dropdown">
+        <button class="btn btn-accion dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-chat-dots"></i> Comunicar</button>
+        <ul class="dropdown-menu">
+          <li><a class="dropdown-item" href="{{ url_for('modelos.correo_socio', socio_id=socio.id) }}"><i class="bi bi-envelope"></i> Correo al socio</a></li>
+          {% if op_wa and socio.celular %}<li><a class="dropdown-item" href="{{ url_for('lideres.whatsapp', op_id=op_wa.id) }}"><i class="bi bi-whatsapp"></i> WhatsApp</a></li>{% endif %}
+          {% if op_wa %}<li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalAviso" {{ 'disabled' if reservado }}><i class="bi bi-bell"></i> Aviso de pago o mora</button></li>{% endif %}
+        </ul>
+      </div>
+      <div class="dropdown">
+        <button class="btn btn-accion dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-file-earmark-text"></i> Documentos</button>
+        <ul class="dropdown-menu">
+          <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button></li>
+          {% if current_user.rol in ('admin', 'lider') %}<li><a class="dropdown-item" href="{{ url_for('normativa.informe', socio_id=socio.id) }}" title="Informe de gestiones histórico y actual, enmarcado en la norma, para responder a la SEPS"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('normativa.informe', socio_id=socio.id, formato='xlsx') }}"><i class="bi bi-file-earmark-excel"></i> Informe SEPS (Excel)</a></li>{% endif %}
+          <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalExportarFicha" title="Exportar la ficha a Excel o PDF eligiendo qué información sale"><i class="bi bi-download"></i> Exportar ficha</button></li>
+          <li><button type="button" class="dropdown-item" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir ficha</button></li>
+        </ul>
+      </div>
+      <div class="dropdown">
+        <button class="btn btn-accion dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-three-dots"></i> Más opciones</button>
+        <ul class="dropdown-menu">
+          {% if activas %}<li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalAlivio"><i class="bi bi-umbrella"></i> Registrar alivio / diferimiento</button></li>{% endif %}
+          <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalDatos"><i class="bi bi-person-lines-fill"></i> Datos nuevos</button></li>
+          {% if puede_reclamos %}<li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalReclamo"><i class="bi bi-shield-exclamation"></i> Registrar reclamo</button></li>{% endif %}
+          {% if socio.origen == 'manual' %}<li><a class="dropdown-item" href="{{ url_for('main.completar_socio', socio_id=socio.id) }}"><i class="bi bi-pencil-square"></i> Completar datos</a></li>{% endif %}
+        </ul>
+      </div>
     </div>
   </div>
 </div>

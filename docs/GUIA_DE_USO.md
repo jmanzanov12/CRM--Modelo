@@ -145,6 +145,10 @@ Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar p
   exporte la lista a Excel. En la ficha del socio los documentos también aparecen por causal.
 - **Ubicaciones:** el mapa de la ficha reúne domicilio, trabajo, visitas y fotos con GPS. Para
   georreferenciar sin visita, pegue coordenadas o un enlace de Google Maps.
+- **Botones de la ficha:** lo diario está a la vista (*Registrar gestión*, *Nuevo acuerdo / acta*,
+  *Registrar pago*, *Subir documento* y, si corresponde, *Generar demanda*). Lo demás está en tres menús:
+  **Comunicar** (correo, WhatsApp, aviso de pago o mora), **Documentos** (generar documento, informe SEPS,
+  exportar e imprimir la ficha) y **Más opciones** (alivio, datos nuevos, reclamo, completar datos).
 - **Generar documento:** cualquier modelo (acta, notificación, carta) con los datos del caso.
 - **Correo al socio:** elija un modelo preventivo o de cobranza, revise la vista previa y envíe. El
   envío queda registrado como gestión. Fuera del horario permitido no se envía.
@@ -159,11 +163,11 @@ Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar p
 Menú **Registrar socio**. Solo la cédula y los nombres son obligatorios. Si no tiene número de
 operación, el sistema pone uno provisional. Cuando el socio llegue en la carga del core, el caso se une
 solo y **no se cambia lo que usted registró ni el acuerdo**. Para completar datos después, use
-*Completar datos* en la ficha.
+*Completar datos* en la ficha (menú *Más opciones*).
 
 ## 9. Datos nuevos del socio
 
-Si consigue un teléfono, una dirección o un correo nuevo, toque **Datos nuevos** en la ficha. Queda en
+Si consigue un teléfono, una dirección o un correo nuevo, toque **Datos nuevos** en la ficha (menú *Más opciones*). Queda en
 el historial y las cargas del core no lo borran.
 
 ## 10. Reclamos ante la SEPS
@@ -179,7 +183,7 @@ Los acuerdos que nacen de un reclamo quedan marcados.
 ### Alivios financieros y diferimiento de cuotas (fenómeno El Niño)
 
 Cuando el socio pide diferir sus cuotas (Res. JPRFM-2026-051-F: hasta 90 días, una sola vez por entidad,
-una o varias operaciones en la misma solicitud), toque **Registrar alivio / diferimiento** en su ficha:
+una o varias operaciones en la misma solicitud), toque **Registrar alivio / diferimiento** en su ficha (menú *Más opciones*):
 
 - Marque las operaciones, el tipo de alivio, si la solicitud fue **física o electrónica**, el inicio y los
   días (o la fecha en que concluye), la próxima cuota y la nueva última cuota.
@@ -217,7 +221,7 @@ aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
   observación de la norma). Los líderes fijan las metas del mes ahí mismo.
 - **Gastos judiciales:** peritajes, publicaciones y citaciones de todos los juicios, con los
   pendientes de pago.
-- **Informe SEPS:** en la ficha del socio, el informe de todas sus gestiones (históricas y actuales)
+- **Informe SEPS:** en la ficha del socio (menú *Documentos*), el informe de todas sus gestiones (históricas y actuales)
   enmarcado en la norma, en Word y Excel, listo para responder a la Superintendencia.
 - **Jefes de agencia:** en *Oficiales* crean y administran a los oficiales de su agencia.
 - **Equipo en línea:** mapa con la última ubicación de los gestores que tienen el seguimiento
