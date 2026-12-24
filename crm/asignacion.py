@@ -26,7 +26,7 @@ from flask_login import current_user
 from sqlalchemy import func
 
 from .auth import rol_requerido
-from .correo import notificar_reasignacion
+from .correo import correo_valido, notificar_reasignacion
 from .importer import asignar
 from .models import CARTERA_POR_DEFECTO, ROLES, TIPOS_CARTERA, Carga, Operacion, Socio, User, db
 from .utils import a_decimal, a_entero, auditar, limpiar_texto
@@ -295,12 +295,16 @@ def vista_previa():
         if not login or not nombre or rol not in CARTERA_POR_DEFECTO or not re.fullmatch(r"[a-z0-9._-]{3,60}", login):
             flash("Para el usuario nuevo escriba nombre, usuario (letras, números, punto o guion) y rol.", "danger")
             return volver
+        if not correo_valido((fm.get("nuevo_email") or "").strip()):
+            flash("Escriba el correo institucional del usuario nuevo: ahí recibe sus notificaciones y en su nombre salen "
+                  "los avisos al socio.", "danger")
+            return volver
         if User.query.filter(func.lower(User.usuario) == login).first():
             flash(f"El usuario {login} ya existe: elíjalo en «Todo a un solo usuario».", "danger")
             return volver
         nuevo_usuario = {"usuario": login, "nombre": nombre, "rol": rol,
                          "agencia": limpiar_texto(fm.get("nuevo_agencia")),
-                         "email": (fm.get("nuevo_email") or "").strip() or None}
+                         "email": fm["nuevo_email"].strip().lower()}
         plan.update({o.id: "nuevo" for o in libres})
         detalle = f"todo al usuario nuevo {nombre} ({login})"
     elif metodo == "manual":

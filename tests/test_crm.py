@@ -193,7 +193,7 @@ def test_permisos(app):
     assert c.get(f"/socio/{s2}").status_code == 200
     assert c.get(f"/socio/{s1}").status_code == 403
     # El jefe solo crea oficiales de su agencia
-    c.post("/admin/usuarios/nuevo", data={"usuario": "of1", "nombre": "Oficial 1", "rol": "admin",
+    c.post("/admin/usuarios/nuevo", data={"usuario": "of1", "nombre": "Oficial 1", "email": "of1@coop.example", "rol": "admin",
                                           "clave": "clave12345"})
     with app.app_context():
         of = User.query.filter_by(usuario="of1").one()
@@ -1628,7 +1628,7 @@ def test_asignacion_de_cartera_sin_asignar(app):
         assert Operacion.query.filter_by(numero="N7").one().asignado_a.usuario == "g2"
     # Usuario nuevo con todo lo que queda
     r = c.post("/asignacion/vista-previa", data={"tipo": "extrajudicial", "metodo": "nuevo", "nuevo_nombre": "Estudio Uno",
-                                                 "nuevo_usuario": "estudio.uno", "nuevo_rol": "empresa"})
+                                                 "nuevo_usuario": "estudio.uno", "nuevo_email": "nuevo@coop.example", "nuevo_rol": "empresa"})
     token = _re.search(r"/asignacion/aplicar/([0-9a-f]{32})", r.get_data(as_text=True)).group(1)
     r = c.post(f"/asignacion/aplicar/{token}", follow_redirects=True)
     html = r.get_data(as_text=True)
@@ -1899,7 +1899,7 @@ def test_seguimiento_en_linea_de_gestores(app):
     assert c.post("/ubicacion", json={"lat": -2.9, "lng": -79.0}).get_json()["activa"] is False
     # El administrador lo activa solo para quien lo requiere
     login(c, "admin")
-    c.post(f"/admin/usuarios/{g1_id}", data={"nombre": "G1", "usuario": "g1", "rol": "gestor", "agencia": "Matriz",
+    c.post(f"/admin/usuarios/{g1_id}", data={"nombre": "G1", "usuario": "g1", "email": "g1@coop.example", "rol": "gestor", "agencia": "Matriz",
                                        "recibe_cartera": "extrajudicial", "peso_asignacion": "1", "activo": "1",
                                        "seguimiento_en_linea": "1"})
     login(c, "g1")

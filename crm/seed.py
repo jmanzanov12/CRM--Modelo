@@ -196,6 +196,9 @@ def cargar_catalogos():
     cargar_modelos_base()
 
 
+DOMINIO_DEMO = "cooperativa.example"  # dominio reservado: nunca llega a un buzón real
+
+
 def cargar_demo():
     """Usuarios y cartera ficticia para probar. Clave de todos los usuarios demo: demo12345"""
     from .importer import procesar_carga
@@ -215,7 +218,7 @@ def cargar_demo():
     ]
     for login, nombre, rol, agencia, recibe in usuarios:
         u = User(usuario=login, nombre=nombre, rol=rol, agencia=agencia, recibe_cartera=recibe,
-                 debe_cambiar_clave=False)
+                 debe_cambiar_clave=False, email=f"{login}@{DOMINIO_DEMO}")
         u.set_password("demo12345")
         db.session.add(u)
     db.session.commit()
@@ -323,3 +326,46 @@ def cargar_gastos_demo():
             n += 1
     db.session.commit()
     return n
+
+
+def cargar_gracia_demo():
+    """Créditos ficticios en meses de gracia (solo si aún no hay ninguno): uno de cada tipo, con distinto avance.
+    Completa también el correo institucional ficticio de los usuarios de ejemplo."""
+    from .gracia import sumar_meses
+    from .importer import procesar_carga
+    from .models import Configuracion, Operacion
+
+    if Operacion.query.filter(Operacion.gracia_meses > 0).first():
+        return 0
+    demo = ("lider1", "jefe.norte", "abogado1", "abogado2", "empresa1", "gestor1", "oficial.norte", "oficial.sur")
+    for u in User.query.filter(User.usuario.in_(demo)):
+        u.email = u.email or f"{u.usuario}@{DOMINIO_DEMO}"
+    casos = [  # nombre, origen, novación, meses de gracia, meses y días transcurridos, solo capital, agencia
+        ("NARVAEZ CEVALLOS IRMA", "NOVACION", "SI", 6, 0, 0, False, "Matriz"),
+        ("OBANDO REINA CESAR", "RENOVADA", "", 12, 3, 0, False, "Norte"),
+        ("PORTILLA CHAVEZ NELLY", "RENOVADA", "", 6, 6, 0, False, "Sur"),
+        ("QUIROZ BOLAÑOS HUGO", "REFINANCIAMIENTO", "", 6, 2, 0, True, "Norte"),
+        ("ROSERO MAFLA SONIA", "RESTRUCTURACION", "", 9, 5, 12, False, "Matriz"),
+        ("SANTACRUZ YEPEZ IVAN", "RENOVADA", "SI", 4, 1, 20, True, "Sur"),
+        ("TORO ERAZO GLADYS", "NUEVA", "", 3, 1, 0, False, "Matriz"),
+    ]
+    rnd = random.Random(24)
+    filas = []
+    for k, (nombre, origen, novacion, meses, pasados, dias, capital, agencia) in enumerate(casos):
+        concesion = sumar_meses(hoy(), -pasados) - timedelta(days=dias)
+        primera = sumar_meses(concesion, meses + 1)
+        monto = rnd.randint(30, 150) * 100
+        filas.append({
+            "cedula": f"04{50 + k}{rnd.randint(100000, 999999)}", "nombre": nombre, "numero_operacion": f"OP-{2000 + k}",
+            "producto": "Microcrédito", "agencia": agencia, "monto_original": monto, "saldo_capital": monto, "dias_mora": 0,
+            "celular": f"09{rnd.randint(10000000, 99999999)}", "email": f"socio{k + 1}@socios.example",
+            "fecha_concesion": concesion, "fecha_vencimiento": sumar_meses(primera, 24), "origen_operacion": origen,
+            "novacion": novacion, "gracia_meses": meses, "fecha_proximo_pago_capital": primera,
+            "fecha_proximo_pago": sumar_meses(concesion, pasados + 1) if capital else primera,
+            "valor_cuota": round(monto * 0.012, 2) if capital else round(monto / 20, 2)})
+    admin = User.query.filter_by(rol="admin").first()
+    c = procesar_carga(filas, "extrajudicial", admin, origen="demo", archivo="demo meses de gracia", retirar=False)
+    # En la demostración todo se simula: los avisos quedan activos para ver cómo funcionan.
+    db.session.merge(Configuracion(clave="notif_gracia_activa", valor="1"))
+    db.session.commit()
+    return c.nuevos

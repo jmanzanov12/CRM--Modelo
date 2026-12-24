@@ -13,6 +13,7 @@ from . import exportar
 from .auth import puede_administrar_usuario, rol_requerido
 from .importer import Repartidor, asignar
 from .reasignaciones import causal_del_formulario, causales as causales_reasignacion
+from .correo import correo_valido, es_correo_personal
 from .models import (CARTERA_POR_DEFECTO, CATEGORIAS_ETAPA, GRUPOS_CATALOGO, RECIBE_CARTERA, ROLES, ApiKey, Auditoria, Catalogo,
                      Operacion, User, db)
 from .utils import a_decimal, auditar, limpiar_texto, normalizar
@@ -69,12 +70,19 @@ def usuario(user_id=None):
         login = (f.get("usuario") or "").strip().lower()
         nombre = (f.get("nombre") or "").strip()
         error = None
+        correo_inst = (f.get("email") or "").strip().lower()
+        queda_activo = u is None or f.get("activo") == "1"
         if not login or not nombre:
             error = "Usuario y nombre son obligatorios."
         elif " " in login:
             error = "El usuario no puede tener espacios."
         elif User.query.filter(func.lower(User.usuario) == login, User.id != (u.id if u else 0)).first():
             error = f"El usuario '{login}' ya existe."
+        elif correo_inst and not correo_valido(correo_inst):
+            error = "El correo institucional no es válido."
+        elif not correo_inst and queda_activo:
+            error = ("Escriba el correo institucional del usuario: ahí recibe sus notificaciones y en su nombre salen "
+                     "los avisos al socio.")
         if error:
             flash(error, "danger")
             return render_template("usuarios/form.html", u=u, roles=roles, form=f, RECIBE_CARTERA=RECIBE_CARTERA,
@@ -85,7 +93,10 @@ def usuario(user_id=None):
             db.session.add(u)
         estaba_activo = u.activo if not nuevo else True
         u.usuario, u.nombre, u.rol = login, nombre, rol
-        u.email = (f.get("email") or "").strip() or None
+        u.email = correo_inst or None
+        if es_correo_personal(correo_inst):
+            flash(f"{correo_inst} es un correo personal. Se recomienda uno institucional: con él salen los avisos al "
+                  "socio.", "warning")
         u.telefono = (f.get("telefono") or "").strip() or None
         u.agencia = (f.get("agencia") or "").strip() or None
         if current_user.rol == "jefe_agencia":
@@ -162,7 +173,7 @@ def redistribuir_cartera(usuario, causal="Desactivación del usuario", detalle=N
 @bp.route("/usuarios/importar", methods=["POST"])
 @rol_requerido("admin", "jefe_agencia")
 def importar_usuarios():
-    """Crea usuarios en lote desde Excel (columnas: usuario, nombre, rol, agencia, email, telefono, clave)."""
+    """Crea usuarios en lote desde Excel (columnas: usuario, nombre, rol, agencia, correo institucional, telefono, clave)."""
     archivo = request.files.get("archivo")
     if not archivo or not archivo.filename.lower().endswith(".xlsx"):
         flash("Seleccione un archivo .xlsx.", "danger")
@@ -172,7 +183,8 @@ def importar_usuarios():
     if not filas:
         flash("El archivo está vacío.", "danger")
         return redirect(url_for("admin.usuarios"))
-    enc = [normalizar(c) for c in filas[0]]
+    enc = ["email" if normalizar(c) in ("correo", "correo_institucional", "correo_electronico") else normalizar(c)
+           for c in filas[0]]
     roles_por_nombre = {normalizar(v): k for k, v in ROLES.items()} | {k: k for k in ROLES} | {"supervisor": "lider"}
     resultado = []
     for fila in filas[1:]:
@@ -188,8 +200,10 @@ def importar_usuarios():
             estado, clave = "rol no válido o no permitido", ""
         elif User.query.filter(func.lower(User.usuario) == login).first():
             estado, clave = "ya existía (no se cambió)", ""
+        elif not correo_valido((d.get("email") or "").strip()):
+            estado, clave = "falta el correo institucional o no es válido (no se creó)", ""
         else:
-            u = User(usuario=login, nombre=nombre, rol=rol, email=d.get("email"), telefono=d.get("telefono"),
+            u = User(usuario=login, nombre=nombre, rol=rol, email=d["email"].strip().lower(), telefono=d.get("telefono"),
                      agencia=current_user.agencia if current_user.rol == "jefe_agencia" else d.get("agencia"),
                      recibe_cartera=CARTERA_POR_DEFECTO.get(rol, "ninguna"))
             u.set_password(clave)
@@ -205,10 +219,11 @@ def importar_usuarios():
 @bp.route("/usuarios/plantilla")
 @rol_requerido("admin", "jefe_agencia")
 def plantilla_usuarios():
-    return exportar.excel("plantilla_usuarios", "Usuarios", ["Usuario", "Nombre", "Rol", "Agencia", "Email",
+    return exportar.excel("plantilla_usuarios", "Usuarios", ["Usuario", "Nombre", "Rol", "Agencia",
+                                                             "Correo institucional",
                                                              "Telefono", "Clave"],
                           [["ana.perez", "Ana Pérez", "Oficial de crédito", "Matriz", "ana@coop.ec", "0991111111", ""],
-                           ["ab.torres", "Ab. Juan Torres", "Abogado", "", "", "", ""]])
+                           ["ab.torres", "Ab. Juan Torres", "Abogado", "", "juan.torres@coop.ec", "", ""]])
 
 
 # --------------------------------------------------------------------------
@@ -444,8 +459,8 @@ def correos():
     if request.method == "POST":
         if request.form.get("accion") == "prueba":
             reg = enviar(current_user.email, "Prueba de correo de ManzCore 360",
-                         "<p>Si recibe este mensaje, las alertas por correo funcionan.</p>", "prueba",
-                         usuario=current_user)
+                         "<p>Si recibe este mensaje, las alertas por correo funcionan. El remitente es como lo "
+                         "verán los socios.</p>", "prueba", usuario=current_user, remitente=current_user)
             db.session.commit()
             mensajes = {"enviado": ("Correo de prueba enviado a " + (current_user.email or ""), "success"),
                         "sin_correo": ("Su usuario no tiene correo. Agréguelo en Usuarios.", "warning"),
@@ -458,9 +473,9 @@ def correos():
         return redirect(url_for("admin.correos"))
     consulta = EnvioCorreo.query.filter(EnvioCorreo.tipo != "corrida").order_by(EnvioCorreo.fecha.desc())
     if request.args.get("exportar"):
-        return exportar.excel("historial_correos", "Correos", ["Fecha", "Para", "Asunto", "Tipo", "Estado", "Detalle",
-                                                               "Socio"], [
-            [e.fecha, e.destinatario, e.asunto, e.tipo, e.estado, e.detalle, e.socio.nombre if e.socio else ""]
+        return exportar.excel("historial_correos", "Correos", ["Fecha", "En nombre de", "Para", "Asunto", "Tipo",
+                                                               "Estado", "Detalle", "Socio"], [
+            [e.fecha, e.remitente, e.destinatario, e.asunto, e.tipo, e.estado, e.detalle, e.socio.nombre if e.socio else ""]
             for e in consulta.limit(100000)])
     pagina = consulta.paginate(per_page=100, error_out=False)
     sin_correo = User.query.filter(User.activo.is_(True), or_(User.email.is_(None), User.email == ""),

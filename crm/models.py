@@ -172,6 +172,13 @@ class Operacion(db.Model):
     valor_cuota = db.Column(db.Numeric(14, 2))
     fecha_concesion = db.Column(db.Date)
     fecha_vencimiento = db.Column(db.Date)
+    # Novaciones, refinanciamientos y reestructuraciones con meses de gracia (ver crm/gracia.py)
+    origen_operacion = db.Column(db.String(20))  # nueva | renovada | novacion | refinanciamiento | reestructuracion
+    novacion = db.Column(db.Boolean)  # lo dice el archivo o lo confirma la administración (None = sin dato)
+    gracia_meses = db.Column(db.Integer)
+    fecha_proximo_pago_capital = db.Column(db.Date)
+    # Primera cuota después de la gracia. Queda fija al llegar: el core sigue moviendo su «próximo pago».
+    gracia_primera_cuota = db.Column(db.Date, index=True)
     garante = db.Column(db.String(200))
     cedula_garante = db.Column(db.String(20))
     # Datos judiciales
@@ -877,6 +884,7 @@ class EnvioCorreo(db.Model):
     asunto = db.Column(db.String(300))
     tipo = db.Column(db.String(40))  # agenda_diaria | reasignacion | acuerdo | prueba
     clave = db.Column(db.String(120), index=True)  # identifica el aviso para no repetirlo
+    remitente = db.Column(db.String(150))  # correo institucional del usuario en cuyo nombre salió
     estado = db.Column(db.String(20))  # enviado | error | sin_correo | no_configurado
     detalle = db.Column(db.String(500))
     socio_id = db.Column(db.Integer, db.ForeignKey("socios.id"), index=True)  # correos enviados al socio

@@ -38,6 +38,9 @@ CAMPOS_CRM = {
     "dias_mora": "Días de mora", "cuotas_vencidas": "Cuotas vencidas", "calificacion": "Calificación de riesgo (A1…E)",
     "fecha_concesion": "Fecha de concesión",
     "fecha_vencimiento": "Fecha de vencimiento", "fecha_proximo_pago": "Fecha del próximo pago",
+    "origen_operacion": "Origen (nueva, renovada, novación, refinanciamiento, reestructuración)",
+    "novacion": "¿Es novación? (sí / no)", "gracia_meses": "Meses de gracia",
+    "fecha_proximo_pago_capital": "Fecha del próximo pago de capital",
     "valor_cuota": "Valor de la cuota", "telefono": "Teléfono", "celular": "Celular", "email": "Correo",
     "ciudad": "Ciudad", "direccion": "Dirección", "direccion_trabajo": "Dirección de trabajo", "garante": "Garante",
     "cedula_garante": "Cédula del garante", "numero_juicio": "Número de juicio", "juzgado": "Juzgado",
@@ -45,7 +48,8 @@ CAMPOS_CRM = {
     # Archivos de pagos del core
     "monto": "Monto del pago", "fecha": "Fecha del pago", "referencia": "Referencia del pago",
 }
-CAMPOS_FECHA = ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago", "fecha")
+CAMPOS_FECHA = ("fecha_concesion", "fecha_vencimiento", "fecha_proximo_pago", "fecha_proximo_pago_capital",
+                "fecha")
 CAMPOS_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota", "monto",
                  "saldo_interes", "saldo_mora", "saldo_otros")
 

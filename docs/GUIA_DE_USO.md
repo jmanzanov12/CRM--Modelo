@@ -158,6 +158,10 @@ Los pagos se aplican solos a las cuotas. Si el acuerdo cambia, use **Modificar p
   próximo pago o un aviso amistoso de sus días de atraso y valor vencido. El texto lo define la
   administración. Respeta la norma de contacto y queda en el historial.
 
+**Correo institucional.** Cada usuario debe tener el suyo: se pide al crearlo o al asignarle cartera. Ahí recibe todas
+sus notificaciones, y en su nombre salen los correos al socio, cuyas respuestas le llegan a él. Si no hay proveedor de
+WhatsApp, SMS o llamadas, o ninguno funciona, el aviso sale siempre por **correo**.
+
 ## 8. Socios que no están en la base
 
 Menú **Registrar socio**. Solo la cédula y los nombres son obligatorios. Si no tiene número de
@@ -197,6 +201,23 @@ una o varias operaciones en la misma solicitud), toque **Registrar alivio / dife
 - **Cargar alivios o solicitudes:** suba el reporte del core en Excel o muchas solicitudes a la vez; cada
   archivo va al expediente del socio por la cédula o el número de operación de su nombre o su contenido.
 - Si un alivio se registró por error, se **anula** con su motivo: no se borra del historial.
+
+### Meses de gracia: novaciones, refinanciamientos y reestructuraciones
+
+El menú **Meses de gracia** reúne los créditos que aún no llegan a su primera cuota, cada uno con su nombre, el mes
+de gracia en que va, cuánto falta para concluir, la fecha de la primera cuota y el último aviso al socio. La ficha
+muestra lo mismo arriba.
+
+- **De dónde sale:** de la carga de cartera (columnas *Origen operación*, *Meses de gracia*, *Fecha próximo pago
+  capital*, *Fecha concesión* y, si la base la trae, *Novación*).
+- **Novación probable:** operación renovada con meses de gracia. El administrador la confirma o descarta en la ficha, o
+  confirma todas en *Avisos automáticos*. Los créditos nuevos con gracia se ven, pero no reciben estos avisos.
+- **Avisos automáticos** (menú *Meses de gracia* → *Avisos automáticos*, solo administrador; vienen apagados): uno por
+  cada mes de gracia, con cuánto falta y la invitación a hacer abonos anticipados, y otros a los 60, 30, 15 y 5 días
+  de la primera cuota. Van por todos los medios elegidos y respetan el horario legal. No salen si el crédito está en
+  mora, tiene un alivio vigente o un reclamo que frena la cobranza.
+- **El responsable** (oficial, gestor, empresa o abogado) recibe ese día en su correo institucional la lista de sus
+  socios avisados y de los que no se pudo contactar.
 
 ## 11. Seguimiento y alertas
 

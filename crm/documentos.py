@@ -670,7 +670,7 @@ def cargar_modelos_base():
 
 def enviar_al_socio(operacion, asunto, cuerpo, usuario, para=None, clave=None):
     """Envía un correo al socio y lo deja en el historial de gestiones. Devuelve el registro EnvioCorreo."""
-    from .correo import enviar
+    from .correo import enviar, remitente_de
     from .servicios import registrar_gestion
 
     from .cumplimiento import verificar_contacto
@@ -684,7 +684,8 @@ def enviar_al_socio(operacion, asunto, cuerpo, usuario, para=None, clave=None):
                           socio_id=operacion.socio_id)
         db.session.add(reg)
         return reg
-    reg = enviar([para] if para else [], asunto, texto_a_html(cuerpo), "socio", clave=clave, usuario=None)
+    reg = enviar([para] if para else [], asunto, texto_a_html(cuerpo), "socio", clave=clave, usuario=None,
+                 remitente=remitente_de(operacion, usuario))
     reg.socio_id = operacion.socio_id
     if reg.estado == "sin_correo":
         reg.detalle = "El socio no tiene correo registrado."

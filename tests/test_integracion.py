@@ -298,7 +298,7 @@ def test_doble_factor_y_clave_temporal_obligatoria(app):
     login(c, "admin")
     with app.app_context():
         uid = User.query.filter_by(usuario="g1").one().id
-    c.post(f"/admin/usuarios/{uid}", data={"usuario": "g1", "nombre": "G1", "rol": "gestor", "activo": "1",
+    c.post(f"/admin/usuarios/{uid}", data={"usuario": "g1", "nombre": "G1", "email": "g1@coop.example", "rol": "gestor", "activo": "1",
                                             "recibe_cartera": "extrajudicial", "peso_asignacion": "1",
                                             "quitar_doble_factor": "1"})
     with app.app_context():

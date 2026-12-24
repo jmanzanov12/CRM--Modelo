@@ -78,6 +78,7 @@ PLANTILLA_COLUMNAS = [
     ("Dirección", "Calle Sucre y Bolívar"), ("Dirección trabajo", ""), ("Garante", "GOMEZ ANA"),
     ("Cédula garante", "0407654321"), ("Número juicio", ""), ("Juzgado", ""), ("Estado procesal", ""),
     ("Ciudad", "Ibarra"), ("Fecha próximo pago", date(2026, 12, 20)), ("Valor cuota", 180.5),
+    ("Origen operación", "NUEVA"), ("Novación", ""), ("Meses de gracia", 0), ("Fecha próximo pago capital", None),
     ("Asignar a", ""),
 ]
 
@@ -109,7 +110,10 @@ def plantilla_cartera():
         "6. Fechas en formato dd/mm/aaaa. Montos sin símbolo de moneda.",
         "7. 'Fecha próximo pago' y 'Valor cuota' sirven para los recordatorios de pago (cartera preventiva)",
         "   y los avisos de mora temprana que el CRM envía al socio por correo, SMS o WhatsApp.",
-        "7. Se aceptan otros nombres de columna habituales de los cores (p. ej. 'Identificación',",
+        "8. 'Meses de gracia' (0 si no tiene), 'Origen operación' (NUEVA, RENOVADA, NOVACIÓN, REFINANCIAMIENTO o",
+        "   REESTRUCTURACIÓN) y 'Novación' (SÍ o NO) identifican los créditos en gracia y activan su cobranza",
+        "   preventiva. 'Fecha próximo pago capital' ayuda a saber cuándo es la primera cuota.",
+        "9. Se aceptan otros nombres de columna habituales de los cores (p. ej. 'Identificación',",
         "   'Crédito', 'Saldo', 'Oficina'). Así puede subir el reporte del core casi sin cambios.",
     ]:
         ayuda.append([linea])

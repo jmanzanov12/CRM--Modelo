@@ -96,6 +96,9 @@ def create_app(config_class=Config):
     from .alivios import bp as alivios_bp
 
     app.register_blueprint(alivios_bp)
+    from .gracia import bp as gracia_bp
+
+    app.register_blueprint(gracia_bp)
     from .exportar_ficha import bp as ficha_exportar_bp
 
     app.register_blueprint(ficha_exportar_bp)
@@ -374,11 +377,14 @@ def registrar_comandos(app):
                     u.set_password(clave_demo)
                 db.session.commit()
         if User.query.filter_by(usuario="lider1").first():  # datos ficticios: gastos judiciales de ejemplo
-            from .seed import cargar_gastos_demo
+            from .seed import cargar_gastos_demo, cargar_gracia_demo
 
             n = cargar_gastos_demo()
             if n:
                 click.echo(f"Gastos judiciales de ejemplo: {n}")
+            n = cargar_gracia_demo()
+            if n:
+                click.echo(f"Créditos en meses de gracia de ejemplo: {n}")
         from .models import Configuracion
 
         if not db.session.get(Configuracion, "notif_simulacion"):
