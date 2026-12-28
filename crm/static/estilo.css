@@ -54,6 +54,53 @@ main { padding: 1.5rem; }
 .linea-tiempo li { position: relative; padding: .2rem 0 1rem 2.2rem; border-left: 2px solid #dee2e6; margin-left: .8rem; }
 .linea-tiempo li .icono { position: absolute; left: -.95rem; top: 0; width: 1.8rem; height: 1.8rem; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; color: #fff; font-size: .85rem; }
+.filtro-historial { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .75rem 1rem; }
+.filtro-historial .form-select, .filtro-historial input[type=date] { width: auto; min-width: 0; }
+.filtro-historial [data-para=rango] { max-width: 100%; }
+.titulo-mes { display: flex; align-items: center; gap: .75rem; width: 100%; padding: .6rem 1rem; border: 0; border-top: 1px solid #dee2e6;
+  background: #fff; text-align: left; font-size: 1rem; }
+.titulo-mes:hover, .mes-historial:not([data-estado=cerrado]) .titulo-mes { background: #f4f7fa; }
+.titulo-mes .signo { flex: none; width: 1.5rem; height: 1.5rem; display: grid; place-items: center; border: 1px solid #9fb3c8;
+  border-radius: .3rem; background: #fff; color: #2f5d8a; font-weight: 600; line-height: 1; }
+.titulo-mes .signo::before { content: "−"; }
+.mes-historial[data-estado=cerrado] .signo::before { content: "+"; }
+.titulo-mes .nombre { flex: 1; font-weight: 600; }
+.titulo-mes .cuenta, .titulo-dia .cuenta { font-weight: 400; font-size: .85rem; color: #6c757d; }
+.mes-historial[data-estado=cerrado] .contenido-mes, .mes-historial:not([data-estado=parcial]) .ver-resto,
+.mes-historial[data-estado=parcial] .fuera { display: none; }
+.titulo-dia { display: flex; justify-content: space-between; padding: .35rem 1rem; font-size: .82rem; font-weight: 600; color: #495057;
+  background: #fafbfc; border-top: 1px solid #dee2e6; }
+.fila-historial { border-top: 1px solid #eef1f4; font-size: .88rem; }
+.fila-historial .linea { display: grid; grid-template-columns: 2.8rem minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) 5.2rem; gap: .1rem .75rem;
+  align-items: center; padding: .45rem 1rem; list-style: none; }
+.fila-historial summary { cursor: pointer; }
+.fila-historial summary::-webkit-details-marker { display: none; }
+.fila-historial summary:hover { background: #f4f7fa; }
+.fila-historial .que { font-weight: 600; overflow-wrap: anywhere; }
+.fila-historial .hora { font-variant-numeric: tabular-nums; color: #495057; }
+.fila-historial .quien { color: #6c757d; }
+.fila-historial .ver { color: #2f5d8a; text-align: right; }
+.fila-historial summary .ver::before { content: "Ver detalle"; }
+.fila-historial details[open] .ver::before { content: "Ocultar"; }
+.fila-historial .detalle { padding: 0 1rem .7rem 4.55rem; }
+.ver-resto { display: block; width: 100%; padding: .5rem; border: 0; border-top: 1px solid #dee2e6; background: #fff; color: #2f5d8a; font-size: .88rem; font-weight: 500; }
+.ver-resto:hover { background: #f4f7fa; }
+@media (min-width: 992px) { /* el mes tiene su propio desplazamiento: la pantalla no se alarga */
+  .contenido-mes, .panel-mes { max-height: 25rem; overflow-y: auto; }
+  .titulo-dia { position: sticky; top: 0; z-index: 1; }
+}
+@media (max-width: 767px) {
+  .fila-historial .linea { grid-template-columns: 2.8rem minmax(0, 1fr) auto; }
+  .fila-historial .resultado, .fila-historial .quien { grid-column: 2 / 4; }
+  .fila-historial .que { grid-column: 2; } .fila-historial .ver { grid-column: 3; grid-row: 1; }
+  .fila-historial .detalle { padding-left: 1rem; }
+}
+@media print { .contenido-mes, .panel-mes { max-height: none; overflow: visible; } }
+.badge-automatica { background: #e9ecef; color: #495057; border: 1px solid #ced4da; font-weight: 500; }
+.opciones-informe { display: grid; gap: .75rem; }
+.opciones-informe input[type=date] { min-width: 0; }
+.opciones-informe > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); align-items: center; gap: .5rem; }
+@media (max-width: 575px) { .opciones-informe > div { grid-template-columns: minmax(0, 1fr); gap: .25rem; } }
 .banner-acuerdo { border-left: 6px solid; }
 .ficha-cabecera h2 { font-size: 1.4rem; font-weight: 600; margin: 0; }
 .form-label { font-weight: 500; font-size: .85rem; margin-bottom: .2rem; }

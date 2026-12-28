@@ -291,7 +291,7 @@ def exportar_base():
             hoja_gest.append(llave(g.operacion_id) + [g.fecha, "Judicial" if g.categoria == "judicial" else "Cobranza",
                              rama_nombre(g), g.tipo, g.resultado, g.estado_procesal, g.interlocutor, g.contacto,
                              g.observacion, g.monto_promesa, g.fecha_promesa, g.fecha_proxima_accion, g.proxima_accion,
-                             g.usuario.nombre if g.usuario else "", g.origen])
+                             g.usuario.nombre if g.usuario else "", g.origen, g.realizada_por])
     hoja_ac, hoja_cuotas = [], []
     for lista in _por_operacion(Acuerdo, ids, Acuerdo.fecha).values():
         for a in lista:
@@ -334,7 +334,7 @@ def exportar_base():
         ("Juicios", ENCABEZADOS_JUICIOS, filas_juicios([o for o in ops if o.numero_juicio or o.tipo_cartera == "judicial"])),
         ("Gestiones", k + ["Fecha", "Categoría", "Rama", "Tipo de gestión", "Resultado", "Etapa procesal",
                            "Con quién se habló", "Contacto", "Observación", "Monto compromiso", "Fecha compromiso",
-                           "Próxima acción (fecha)", "Próxima acción", "Registrado por", "Origen"], hoja_gest),
+                           "Próxima acción (fecha)", "Próxima acción", "Registrado por", "Origen", "Realizada por"], hoja_gest),
         ("Acuerdos", k + ["N° acuerdo", "Fecha", "Tipo", "Formalidad", "Estado", "Monto acordado", "Deuda reconocida",
                           "Valor condonado", "Pagado", "Saldo pendiente", "Cuotas vencidas"], hoja_ac),
         ("Cuotas de acuerdos", k + ["N° acuerdo", "N° cuota", "Descripción", "Vence", "Valor", "Pagado", "Fecha de pago",

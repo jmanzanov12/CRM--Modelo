@@ -64,9 +64,9 @@
         {% if acuerdo_vigente.cuotas_vencidas %}<div class="text-danger">{{ acuerdo_vigente.cuotas_vencidas|length }} cuota(s) vencida(s)</div>{% endif %}</div></div>{% endif %}
     <div class="card mb-3"><div class="card-header d-flex justify-content-between"><span><i class="bi bi-clock-history"></i> Últimas gestiones</span>
       <a class="small" href="{{ url_for('main.ficha', socio_id=socio.id) }}#historial" target="_top">Ver todo</a></div>
-      <ul class="list-group list-group-flush small">
-        {% for item in linea[:12] %}{% set x = item.obj %}<li class="list-group-item">
-          {% if item.tipo == 'gestion' %}<div class="d-flex justify-content-between"><strong>{{ 'Avance procesal' if x.categoria == 'judicial' else x.tipo }}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>
+      <ul class="list-group list-group-flush small panel-mes">
+        {% for item in linea_mes %}{% set x = item.obj %}<li class="list-group-item">
+          {% if item.tipo == 'gestion' %}<div class="d-flex justify-content-between"><strong>{{ 'Avance procesal' if x.categoria == 'judicial' else x.tipo }}{% if x.automatica %} <span class="badge badge-automatica"><i class="bi bi-robot"></i> Automática</span>{% endif %}</strong><span class="text-muted">{{ x.fecha|fecha }}</span></div>
             <div>{{ x.resultado or x.estado_procesal or '' }}</div>{% if x.observacion %}<div class="text-muted">{{ x.observacion|truncate(140) }}</div>{% endif %}
             <div class="text-muted">{{ x.usuario.nombre if x.usuario else '' }}</div>
           {% elif item.tipo == 'reclamo' %}<div class="d-flex justify-content-between"><strong style="color:#6f42c1">{{ item.texto }}</strong><span class="text-muted">{{ item.fecha|fecha }}</span></div>

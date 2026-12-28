@@ -77,8 +77,7 @@
         <button class="btn btn-accion dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-file-earmark-text"></i> Documentos</button>
         <ul class="dropdown-menu">
           <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalGenerar"><i class="bi bi-file-earmark-word"></i> Generar documento</button></li>
-          {% if current_user.rol in ('admin', 'lider') %}<li><a class="dropdown-item" href="{{ url_for('normativa.informe', socio_id=socio.id) }}" title="Informe de gestiones histórico y actual, enmarcado en la norma, para responder a la SEPS"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('normativa.informe', socio_id=socio.id, formato='xlsx') }}"><i class="bi bi-file-earmark-excel"></i> Informe SEPS (Excel)</a></li>{% endif %}
+          {% if current_user.rol in ('admin', 'lider') %}<li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalInformeSeps" title="Informe de gestiones enmarcado en la norma, de un mes, un día, un periodo o el historial completo"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</button></li>{% endif %}
           <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalExportarFicha" title="Exportar la ficha a Excel o PDF eligiendo qué información sale"><i class="bi bi-download"></i> Exportar ficha</button></li>
           <li><button type="button" class="dropdown-item" onclick="window.print()"><i class="bi bi-printer"></i> Imprimir ficha</button></li>
         </ul>
@@ -191,6 +190,9 @@
 
 <div class="row g-3">
   <div class="col-lg-8">
+    {# ---------- Historial: el mes en curso a la vista, junto a «Registrar gestión» ---------- #}
+    {% include "socios/_historial.html" %}
+
     {# ---------- Operaciones ---------- #}
     <div class="card mb-3">
       <div class="card-header" id="operaciones"><i class="bi bi-folder2-open"></i> Operaciones ({{ activas|length }} activa{{ 's' if activas|length != 1 }})</div>
@@ -338,37 +340,6 @@
               <button class="btn btn-sm btn-danger">Dar de baja</button></form></td></tr>{% endif %}
         {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Sin datos de contacto. Use «Agregar».</td></tr>{% endfor %}</tbody></table></div>
       <datalist id="causasBaja">{% for x in contactos_mod.CAUSAS_BAJA %}<option value="{{ x }}">{% endfor %}</datalist>
-    </div>
-
-    {# ---------- Historial ---------- #}
-    <div class="card mb-3" id="historial">
-      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-clock-history"></i> Historial de gestión ({{ linea|length }})</span></div>
-      <div class="card-body">
-        {% if not linea %}<p class="text-muted mb-0">No hay gestiones registradas todavía.</p>{% endif %}
-        <ul class="linea-tiempo">
-        {% for item in linea %}{% set o = item.obj %}
-          {% if item.tipo == 'reclamo' %}
-          <li><span class="icono" style="background:#6f42c1"><i class="bi bi-shield-exclamation"></i></span>
-            <div class="d-flex justify-content-between"><a class="fw-semibold" href="{{ url_for('reclamos.ver', reclamo_id=o.id) }}">{{ item.texto }}</a><small class="text-muted">{{ item.fecha|fecha }}</small></div>
-            <div class="small text-muted">Reclamo (no es gestión de cobranza){% if o.numero_tramite %} · Trámite {{ o.numero_tramite }}{% endif %}</div></li>
-          {% elif item.tipo == 'pago' %}
-          <li><span class="icono bg-success"><i class="bi bi-cash"></i></span>
-            <div class="d-flex justify-content-between"><strong class="text-success">Pago {{ o.monto|dinero }}</strong><small class="text-muted">{{ o.fecha|fecha }}</small></div>
-            <div class="small text-muted">Op. {{ o.operacion.numero }} · {{ 'Informado por el core' if o.origen == 'core' else 'Registrado por ' ~ (o.usuario.nombre if o.usuario else '') }}{% if o.referencia %} · Ref. {{ o.referencia }}{% endif %}</div></li>
-          {% else %}
-          {% set color = 'danger' if o.categoria == 'judicial' else ('success' if o.resultado and ('Promesa' in o.resultado or 'Pagó' in o.resultado or 'acuerdo' in o.resultado) else 'primary') %}
-          <li><span class="icono bg-{{ color }}"><i class="bi bi-{{ 'bank' if o.categoria == 'judicial' else ('telephone' if 'Llamada' in o.tipo else ('whatsapp' if 'WhatsApp' in o.tipo else ('house' if 'Visita' in o.tipo else 'chat-dots'))) }}"></i></span>
-            <div class="d-flex justify-content-between flex-wrap"><strong>{{ o.tipo }}{% if o.estado_procesal %}: {{ o.estado_procesal }}{% endif %}{% if o.resultado %} <span class="fw-normal">· {{ o.resultado }}</span>{% endif %}</strong>
-              <small class="text-muted">{{ o.fecha|fecha }}</small></div>
-            <div class="small text-muted">{{ o.usuario.nombre }} ({{ o.usuario.rol_nombre }}){% if o.operacion %} · Op. {{ o.operacion.numero }}{% endif %}{% if o.contacto %} · {{ o.contacto }}{% endif %}{% if o.mapa_url %} · <a href="{{ o.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a>{% set dist = geo.distancia_m(o.latitud, o.longitud, socio.domicilio_lat, socio.domicilio_lng) %}{% if dist is not none %} <span class="badge {{ 'text-bg-light border' if dist <= 300 else 'text-bg-warning' }}" title="Distancia entre donde se registró la gestión y el domicilio georreferenciado">a {{ geo.distancia_txt(dist) }} del domicilio</span>{% endif %}{% endif %}{% if o.origen == 'movil' %} · <i class="bi bi-phone" title="Registrada desde el celular"></i>{% endif %}</div>
-            {% if o.observacion %}<div class="mt-1" style="white-space: pre-line">{{ o.observacion }}</div>{% endif %}
-            {% if o.monto_promesa or o.fecha_promesa %}<div class="small mt-1"><span class="badge bg-success-subtle text-success-emphasis">Promesa: {{ o.monto_promesa|dinero }} para el {{ o.fecha_promesa|fecha }}</span></div>{% endif %}
-            {% if o.fecha_proxima_accion %}<div class="small mt-1"><span class="badge bg-warning-subtle text-warning-emphasis">Próxima acción {{ o.fecha_proxima_accion|fecha }}{% if o.proxima_accion %}: {{ o.proxima_accion }}{% endif %}</span></div>{% endif %}
-          </li>
-          {% endif %}
-        {% endfor %}
-        </ul>
-      </div>
     </div>
 
     {# ---------- Acuerdos y actas ---------- #}
@@ -570,6 +541,7 @@
 </div>
 
 {% include "socios/_modales.html" %}
+{% if current_user.rol in ('admin', 'lider') %}{% include "socios/_informe_seps.html" %}{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -610,6 +582,7 @@
   mapa.fitBounds(limites, {padding: [30, 30], maxZoom: 17});
 })();
 </script>{% endif %}
+<script src="{{ estatico('historial.js') }}"></script>
 {% include "socios/_scripts_ficha.html" %}
 <script>
 // Ampliar: el registro completo (igual que en otra pestaña) se abre dentro de esta misma pantalla.

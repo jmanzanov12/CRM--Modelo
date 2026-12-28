@@ -2,22 +2,23 @@
 
 Cada sección se arma como una o más tablas (título, encabezados, filas). El Excel pone una hoja por tabla y
 el PDF las pone una tras otra, con la marca ManzCore 360 y el nombre de la entidad. Se respeta lo que el
-usuario puede ver en la ficha: un usuario que no ve todo solo exporta las operaciones que tiene asignadas.
+usuario puede ver en la ficha: quien no ve toda la cartera solo exporta los saldos de las operaciones que tiene
+asignadas, y el historial de gestiones del socio completo.
 """
 import os
-from datetime import date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
 
-from flask import Blueprint, abort, current_app, request, send_file
+from flask import Blueprint, abort, current_app, flash, redirect, request, send_file, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 
-from . import exportar, riesgo
+from . import exportar, historial, riesgo
 from .auth import operaciones_visibles, puede_ver_socio
 from .models import (TIPOS_PROCESO, Acuerdo, Configuracion, Documento, GastoJudicial, Gestion, HistorialAsignacion,
                      Notificacion, Operacion, Pago, Plazo, Reclamo, Socio, db)
-from .utils import a_fecha, ahora, auditar, hoy
+from .utils import ahora, auditar, hoy
 
 bp = Blueprint("ficha_exportar", __name__)
 
@@ -30,7 +31,7 @@ SECCIONES = [
     ("acuerdos", "Acuerdos y actas", True, "Acuerdos de pago y actas transaccionales con su estado"),
     ("cuotas", "Cuotas de los acuerdos", False, "Plan de pagos de cada acuerdo: vencimientos y lo pagado"),
     ("alivios", "Alivios financieros", True, "Diferimientos: periodo, próxima y última cuota, sustento"),
-    ("historial", "Historial de gestión", True, "Gestiones de cobranza, avances procesales y pagos, por fecha"),
+    ("historial", "Historial de gestión", True, "Gestiones de cobranza, avances procesales, pagos y reclamos, con fecha y hora"),
     ("pagos", "Pagos", False, "Pagos registrados o informados por el core"),
     ("contactos", "Teléfonos, correos y direcciones", False, "Todos los datos de contacto, activos y dados de baja"),
     ("calificacion", "Evolución de la calificación", False, "Calificaciones por las que pasó y en cuál pagó"),
@@ -51,16 +52,19 @@ def _dinero(v):
     return float(v) if isinstance(v, Decimal) else v
 
 
-def _datos(socio, desde=None, hasta=None):
+def _datos(socio, desde=None, hasta=None, quien=None):
     """Lo mismo que muestra la ficha, con la misma regla de visibilidad."""
     if current_user.ve_todo:
         operaciones = socio.operaciones.order_by(Operacion.estado, Operacion.numero).all()
     else:
         operaciones = operaciones_visibles(current_user, socio.operaciones).order_by(Operacion.estado).all()
     ids = [o.id for o in operaciones] or [0]
+    # Igual que en la pantalla: quien tiene al socio ve todo su historial de gestiones (decisión del 20-12-2026)
     gestiones = Gestion.query.filter(Gestion.socio_id == socio.id)
-    if not current_user.ve_todo:
-        gestiones = gestiones.filter(Gestion.operacion_id.in_(ids))
+    if quien == "automatica":
+        gestiones = gestiones.filter(Gestion.automatica)
+    elif quien == "persona":
+        gestiones = gestiones.filter(~Gestion.automatica)
     documentos = Documento.query.filter(Documento.socio_id == socio.id)
     if not current_user.ve_todo:
         documentos = documentos.filter(or_(Documento.operacion_id.in_(ids), Documento.operacion_id.is_(None)))
@@ -101,6 +105,9 @@ def _datos(socio, desde=None, hasta=None):
         d["pagos"] = [p for p in pagos if en_rango(p.fecha)]
     else:
         d["pagos"] = pagos
+    linea = historial.linea_de_tiempo(socio.id, d["gestiones"], d["pagos"])
+    d["linea"] = [x for x in linea if (not quien or x["quien"] == quien)
+                  and (not (desde or hasta) or historial.en_periodo(x["fecha"], desde, hasta))]
     return d
 
 
@@ -193,19 +200,28 @@ def _tablas(clave, socio, d):
                    a.fecha_ultima_cuota, a.calificacion, a.gestor.nombre if a.gestor else "",
                    "Con documento" if a.id in d["sustento"] else "SIN SUSTENTO"] for a in d["alivios"]])]
     if clave == "historial":
-        linea = [(g.fecha, "Avance procesal" if g.categoria == "judicial" else "Gestión de cobranza",
-                  g.tipo + (f": {g.estado_procesal}" if g.estado_procesal else ""), g.resultado,
-                  g.operacion.numero if g.operacion else "", g.contacto,
-                  " ".join(x for x in [g.observacion or "",
-                                       f"Promesa {g.monto_promesa:,.2f} para el {g.fecha_promesa:%d/%m/%Y}." if g.monto_promesa and g.fecha_promesa else "",
-                                       f"Próxima acción {g.fecha_proxima_accion:%d/%m/%Y}: {g.proxima_accion or ''}" if g.fecha_proxima_accion else ""] if x),
-                  f"{g.usuario.nombre} ({g.usuario.rol_nombre})") for g in d["gestiones"]]
-        linea += [(datetime.combine(p.fecha, time()), "Pago", f"Pago $ {p.monto:,.2f}", "", p.operacion.numero, "",
-                   f"Ref. {p.referencia}" if p.referencia else "",
-                   "Core" if p.origen == "core" else (p.usuario.nombre if p.usuario else "")) for p in d["pagos"]]
-        linea.sort(key=lambda x: x[0], reverse=True)
+        filas = []
+        for item in d["linea"]:
+            o = item["obj"]
+            if item["tipo"] == "gestion":
+                texto = " ".join(x for x in [
+                    o.observacion or "",
+                    f"Promesa {o.monto_promesa:,.2f} para el {o.fecha_promesa:%d/%m/%Y}." if o.monto_promesa and o.fecha_promesa else "",
+                    f"Próxima acción {o.fecha_proxima_accion:%d/%m/%Y}: {o.proxima_accion or ''}" if o.fecha_proxima_accion else ""] if x)
+                filas.append([o.fecha, "Avance procesal" if o.categoria == "judicial" else "Gestión de cobranza",
+                              o.tipo + (f": {o.estado_procesal}" if o.estado_procesal else ""), o.resultado,
+                              o.operacion.numero if o.operacion else "", o.contacto, texto,
+                              f"{o.usuario.nombre} ({o.usuario.rol_nombre})", o.realizada_por])
+            elif item["tipo"] == "pago":
+                filas.append([item["fecha"], "Pago", f"Pago $ {o.monto:,.2f}", "", o.operacion.numero, "",
+                              f"Ref. {o.referencia}" if o.referencia else "",
+                              "Core" if o.origen == "core" else (o.usuario.nombre if o.usuario else ""), ""])
+            else:
+                filas.append([item["fecha"], "Reclamo (no es gestión)", item["texto"], "",
+                              o.operacion.numero if o.operacion else "", "",
+                              f"Trámite {o.numero_tramite}" if o.numero_tramite else "", "", ""])
         return [("Historial de gestión", ["Fecha", "Clase", "Gestión", "Resultado", "Operación", "Contacto",
-                                          "Observación", "Registrado por"], [list(x) for x in linea])]
+                                          "Observación", "Registrado por", "Realizada por"], filas)]
     if clave == "pagos":
         return [("Pagos", ["Fecha", "Operación", "Monto", "Origen", "Referencia", "Registrado por", "Calificación al pagar",
                            "Días de mora al pagar"],
@@ -282,9 +298,9 @@ def _tablas(clave, socio, d):
     return []
 
 
-def armar(socio, secciones, desde=None, hasta=None):
+def armar(socio, secciones, desde=None, hasta=None, quien=None):
     """Tablas de las secciones elegidas, en el orden de la ficha."""
-    d = _datos(socio, desde, hasta)
+    d = _datos(socio, desde, hasta, quien)
     tablas = []
     for clave in CLAVES:
         if clave in secciones:
@@ -299,8 +315,13 @@ def exportar_ficha(socio_id):
     if not puede_ver_socio(current_user, socio):
         abort(403)
     secciones = [s for s in request.args.getlist("sec") if s in CLAVES] or [s[0] for s in SECCIONES if s[2]]
-    desde, hasta = a_fecha(request.args.get("desde")), a_fecha(request.args.get("hasta"))
-    tablas = armar(socio, secciones, desde, hasta)
+    quien = request.args.get("quien") if request.args.get("quien") in historial.QUIEN else None
+    try:
+        desde, hasta = historial.leer_periodo(request.args)
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("main.ficha", socio_id=socio.id) + "#historial")
+    tablas = armar(socio, secciones, desde, hasta, quien)
     nombre = f"ficha_{socio.cedula}"
     if request.args.get("formato") == "pdf":
         contenido = pdf(socio, tablas, desde, hasta)
@@ -310,15 +331,10 @@ def exportar_ficha(socio_id):
                          download_name=f"{nombre}_{ahora():%Y%m%d_%H%M}.pdf")
     portada = [("Ficha", ["Ficha del socio", ""],
                 [["Socio", socio.nombre], ["Cédula", socio.cedula], ["Generado", ahora()],
-                 ["Por", current_user.nombre], ["Periodo", _periodo(desde, hasta)],
+                 ["Por", current_user.nombre], ["Periodo", historial.nombre_periodo(desde, hasta)],
+                 ["Gestiones", historial.QUIEN.get(quien, "Todas (personas y automáticas)")],
                  ["Secciones", ", ".join(TITULOS[s] for s in secciones)]])]
     return exportar.libro(nombre, portada + tablas)
-
-
-def _periodo(desde, hasta):
-    if not desde and not hasta:
-        return "Todo el historial"
-    return f"{'desde ' + desde.strftime('%d/%m/%Y') if desde else ''} {'hasta ' + hasta.strftime('%d/%m/%Y') if hasta else ''}".strip()
 
 
 # ----------------------------------------------------------------------------------------------- PDF
@@ -397,7 +413,7 @@ def pdf(socio, tablas, desde=None, hasta=None):
     doc.set_font("Helvetica", "", 10)
     doc.set_text_color(80, 80, 80)
     doc.cell(0, 6, _txt(f"C.I. {socio.cedula}" + (f" · Agencia {socio.agencia}" if socio.agencia else "")
-                        + f" · Periodo: {_periodo(desde, hasta)}"), new_x="LMARGIN", new_y="NEXT")
+                        + f" · Periodo: {historial.nombre_periodo(desde, hasta)}"), new_x="LMARGIN", new_y="NEXT")
     doc.set_text_color(0, 0, 0)
     doc.ln(2)
     encabezado = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=acento)

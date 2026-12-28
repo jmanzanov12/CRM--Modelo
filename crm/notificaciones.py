@@ -33,7 +33,7 @@ from flask_login import current_user, login_required
 from . import exportar
 from .auth import puede_ver_operacion, rol_requerido
 from .cumplimiento import verificar_contacto
-from .models import Configuracion, Notificacion, Operacion, User, db
+from .models import Configuracion, Gestion, Notificacion, Operacion, User, db
 from .utils import ahora, auditar, hoy
 
 bp = Blueprint("notificaciones", __name__)
@@ -399,7 +399,7 @@ def intentar(op, tipo, canal, c, momento, usuario=None, clave=None, compuesto=No
             registrar_gestion(
                 op, responsable, categoria="prejudicial", tipo=f"{NOMBRE_GESTION.get(tipo, 'Aviso')} por {CANALES[canal]}",
                 resultado=resultado, contacto=n.destino,
-                observacion=((("Enviado automáticamente por el CRM. " if not usuario else "") + observacion_extra
+                observacion=(((Gestion.FRASE_AUTOMATICA + " " if not usuario else "") + observacion_extra
                               + ("Guion leído: " if canal == "llamada" else "") + n.mensaje)[:4000]),
                 medio=medio, interlocutor="titular", fecha_contacto=momento, origen="automatico")
     return n

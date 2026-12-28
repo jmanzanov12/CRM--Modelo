@@ -12,6 +12,7 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 import sqlalchemy as sa
 import sqlalchemy.orm  # noqa: F401  (sa.orm.Session para el candado del historial)
+from sqlalchemy.ext.hybrid import hybrid_property
 
 from .utils import ahora, hoy
 
@@ -391,6 +392,24 @@ class Gestion(db.Model):
         if self.latitud is None or self.longitud is None:
             return None
         return f"https://www.google.com/maps?q={self.latitud:.6f},{self.longitud:.6f}"
+
+    # Las automáticas las envía el CRM a nombre del responsable del socio. Un aviso que una persona envía desde la
+    # ficha también queda con origen «automatico», pero sin esta frase: cuenta como hecho por una persona.
+    FRASE_AUTOMATICA = "Enviado automáticamente por el CRM."
+
+    @hybrid_property
+    def automatica(self):
+        return self.origen == "automatico" and (self.observacion or "").startswith(self.FRASE_AUTOMATICA)
+
+    @automatica.inplace.expression
+    @classmethod
+    def _automatica_sql(cls):
+        return db.and_(db.func.coalesce(cls.origen, "") == "automatico",
+                       db.func.coalesce(cls.observacion, "").like(cls.FRASE_AUTOMATICA + "%"))
+
+    @property
+    def realizada_por(self):
+        return "Automática (CRM)" if self.automatica else "Persona"
 
     operacion = db.relationship("Operacion")
     socio = db.relationship("Socio")
