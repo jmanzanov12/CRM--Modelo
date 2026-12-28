@@ -4,7 +4,7 @@ import os
 import re
 import secrets
 import uuid
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_from_directory, session,
@@ -14,7 +14,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import contains_eager, joinedload
 from werkzeug.utils import secure_filename
 
-from . import exportar, geo, riesgo
+from . import exportar, geo, historial, riesgo
 from .firmas import ESTADOS as ESTADOS_FIRMA
 from .geo import puntos_del_socio
 from .evolucion import evolutivo_socio
@@ -199,20 +199,10 @@ def _contexto_ficha(socio_id):
     historial_asig = HistorialAsignacion.query.filter(HistorialAsignacion.operacion_id.in_(ids)) \
         .order_by(HistorialAsignacion.fecha.desc()).all()
 
-    # Línea de tiempo única: gestiones + pagos, de lo más reciente a lo más antiguo.
     gestiones_lista = gestiones.all()
     documentos_lista = documentos.all()
-    linea = [{"tipo": "gestion", "fecha": g.fecha, "obj": g} for g in gestiones_lista]
-    linea += [{"tipo": "pago", "fecha": datetime.combine(p.fecha, time()), "obj": p} for p in pagos]
-    # Reclamos: su registro y su resultado quedan en la línea de tiempo (no cuentan como gestión del asesor)
-    for r in Reclamo.query.filter_by(socio_id=socio.id):
-        linea.append({"tipo": "reclamo", "fecha": r.creado or datetime.combine(r.fecha, time()), "obj": r,
-                      "texto": f"{r.tipo_nombre} registrado: {r.causa_nombre}"})
-        if r.fecha_resultado and r.estado_efectivo != "en_tramite":
-            linea.append({"tipo": "reclamo", "fecha": datetime.combine(r.fecha_resultado, time(23, 59)), "obj": r,
-                          "texto": f"Resultado del reclamo: {r.estado_nombre}"
-                                   + (f". {r.comentario_cierre}" if r.comentario_cierre else "")})
-    linea.sort(key=lambda x: x["fecha"], reverse=True)
+    # Línea de tiempo única: gestiones + pagos + reclamos, de lo más reciente a lo más antiguo.
+    linea = historial.linea_de_tiempo(socio.id, gestiones_lista, pagos)
 
     from . import gracia
     from .alivios import alivio_actual, alivios_del_socio, ids_con_sustento
@@ -220,7 +210,9 @@ def _contexto_ficha(socio_id):
 
     alivios = alivios_del_socio(socio.id, None if current_user.ve_todo else ids)
     return dict(
-        socio=socio, operaciones=operaciones, linea=linea, acuerdos=acuerdos,
+        socio=socio, operaciones=operaciones, linea=linea, historial_meses=historial.agrupar(linea), acuerdos=acuerdos,
+        meses_informe=historial.meses_con_historial([(g.fecha_contacto or g.fecha) for g in gestiones_lista]),
+        n_automaticas=sum(g.automatica for g in gestiones_lista), n_gestiones=len(gestiones_lista),
         alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),
         TIPOS_ALIVIO=TIPOS_ALIVIO, ORIGENES_ALIVIO=ORIGENES_ALIVIO, MEDIOS_SOLICITUD=MEDIOS_SOLICITUD,
         gracias=gracia.de_operaciones(operaciones), avisos_gracia=gracia.ultimos_avisos(operaciones), tipo_origen=gracia.tipo,
@@ -1266,6 +1258,14 @@ def _filtrar_gestiones():
         q = q.filter(Gestion.tipo == f["tipo"])
     if f.get("resultado"):
         q = q.filter(Gestion.resultado == f["resultado"])
+    if f.get("quien") == "automatica":
+        q = q.filter(Gestion.automatica)
+    elif f.get("quien") == "persona":
+        q = q.filter(~Gestion.automatica)
+    # Socio por cédula o nombre: todas las palabras, en cualquier orden («juan perez» encuentra PEREZ JUAN)
+    for palabra in (f.get("q") or "").split():
+        q = q.filter(Gestion.socio.has(or_(Socio.nombre.icontains(palabra, autoescape=True),
+                                           Socio.cedula.icontains(palabra, autoescape=True))))
     return q.order_by(Gestion.fecha.desc()), desde, hasta
 
 
@@ -1276,7 +1276,12 @@ def gestiones():
     pagina = (q).paginate(per_page=current_app.config["ITEMS_POR_PAGINA"], error_out=False)
     usuarios = User.query.filter(User.activo.is_(True)).order_by(User.nombre).all() \
         if current_user.rol in ("admin", "lider", "jefe_agencia") else []
+    h = hoy()
+    fin_anterior = h.replace(day=1) - timedelta(days=1)
+    rapidos = [("Hoy", h, h), ("Este mes", h.replace(day=1), h), ("Mes anterior", fin_anterior.replace(day=1), fin_anterior),
+               ("Todo", date(2000, 1, 1), h)]
     return render_template("gestiones/lista.html", pagina=pagina, desde=desde, hasta=hasta, usuarios=usuarios,
+                           rapidos=rapidos, otros={k: v for k, v in request.args.items() if k not in ("desde", "hasta", "page")},
                            tipos=[t for t in Catalogo.valores("gestion_prejudicial") if rama_de(t) != "procesal"] + ["Actuación procesal"],
                            resultados=Catalogo.valores("resultado"))
 
@@ -1289,13 +1294,13 @@ def exportar_gestiones():
               g.operacion.tipo_nombre if g.operacion else "", g.operacion.numero_juicio if g.operacion else "",
               "Judicial" if g.categoria == "judicial" else "Cobranza", rama_nombre(g), g.tipo, g.resultado,
               g.estado_procesal, g.contacto, g.observacion, g.monto_promesa, g.fecha_promesa,
-              g.fecha_proxima_accion, g.proxima_accion, g.usuario.nombre, g.usuario.rol_nombre]
+              g.fecha_proxima_accion, g.proxima_accion, g.usuario.nombre, g.usuario.rol_nombre, g.realizada_por]
              for g in q.options(joinedload(Gestion.socio), joinedload(Gestion.operacion), joinedload(Gestion.usuario))
              .limit(200000)]
     return exportar.excel("gestiones", "Gestiones", [
         "Cédula", "Operación", "Fecha y hora", "Socio", "Tipo cartera", "N° juicio", "Categoría", "Rama", "Tipo gestión", "Resultado",
         "Estado procesal", "Contacto", "Observación", "Monto promesa", "Fecha promesa", "Próxima acción (fecha)",
-        "Próxima acción", "Registrado por", "Rol",
+        "Próxima acción", "Registrado por", "Rol", "Realizada por",
     ], filas)
 
 

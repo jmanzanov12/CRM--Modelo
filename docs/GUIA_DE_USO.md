@@ -40,7 +40,8 @@ Se abre la **ficha del socio**, donde está todo en una sola pantalla:
 - Datos de contacto (toque el teléfono para llamar o el icono de WhatsApp para escribir).
 - Acuerdo vigente: en **verde** si está al día, en **rojo** si tiene cuotas vencidas.
 - Operaciones, saldos, días de mora y situación judicial.
-- Historial completo de gestiones, acuerdos, pagos y documentos.
+- Historial completo de gestiones, acuerdos, pagos y documentos. El historial va agrupado por mes y día, se filtra por
+  día, mes o periodo y por quién hizo la gestión (una persona o el CRM), y el Excel o PDF sale con lo que se ve.
 
 ## 5. Registrar una gestión
 
@@ -242,7 +243,8 @@ aplicó. En la ficha, el botón **Histórico** descarga todo lo del socio.
   observación de la norma). Los líderes fijan las metas del mes ahí mismo.
 - **Gastos judiciales:** peritajes, publicaciones y citaciones de todos los juicios, con los
   pendientes de pago.
-- **Informe SEPS:** en la ficha del socio (menú *Documentos*), el informe de todas sus gestiones (históricas y actuales)
+- **Informe SEPS:** en la ficha del socio (menú *Documentos*), el informe de sus gestiones de un mes, un día, un periodo
+  o el historial completo; lo de otras fechas sale aparte, como antecedentes. Está
   enmarcado en la norma, en Word y Excel, listo para responder a la Superintendencia.
 - **Jefes de agencia:** en *Oficiales* crean y administran a los oficiales de su agencia.
 - **Equipo en línea:** mapa con la última ubicación de los gestores que tienen el seguimiento

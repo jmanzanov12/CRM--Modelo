@@ -1,0 +1,58 @@
+{# Historial del socio agrupado por mes y día, con filtro por día, mes o periodo y por quién hizo la gestión.
+   El filtro ocurre en la misma pantalla: no recarga, para no perder lo que se esté escribiendo en «Registrar gestión». #}
+{% macro n_gest(n) %}{{ n }} {{ 'gestión' if n == 1 else 'gestiones' }}{% endmacro %}
+<div class="card mb-3" id="historial">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span><i class="bi bi-clock-history"></i> Historial de gestión <span class="text-muted fw-normal small" id="hTotal">{{ n_gest(n_gestiones) }}{% if n_automaticas %} ({{ n_gestiones - n_automaticas }} de personas, {{ n_automaticas }} automáticas){% endif %}</span></span>
+    {% if linea %}<span class="d-flex gap-2 no-imprimir">
+      <a class="btn btn-sm btn-accion" id="hExcel" data-base="{{ url_for('ficha_exportar.exportar_ficha', socio_id=socio.id, sec='historial', formato='xlsx') }}" href="{{ url_for('ficha_exportar.exportar_ficha', socio_id=socio.id, sec='historial', formato='xlsx') }}" title="Exporta justo lo que se ve"><i class="bi bi-file-earmark-excel"></i> Excel</a>
+      <a class="btn btn-sm btn-accion" id="hPdf" data-base="{{ url_for('ficha_exportar.exportar_ficha', socio_id=socio.id, sec='historial', formato='pdf') }}" href="{{ url_for('ficha_exportar.exportar_ficha', socio_id=socio.id, sec='historial', formato='pdf') }}" title="Exporta justo lo que se ve"><i class="bi bi-file-earmark-pdf"></i> PDF</a></span>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if not linea %}<p class="text-muted mb-0">No hay gestiones registradas todavía.</p>{% else %}
+    <div class="filtro-historial no-imprimir" id="hFiltro">
+      <div class="btn-group btn-group-sm" role="group" aria-label="Fechas">
+        {% for v, t in [('todo', 'Todo'), ('dia', 'Día'), ('mes', 'Mes'), ('rango', 'Periodo')] %}<input type="radio" class="btn-check" name="hPeriodo" id="hP{{ v }}" value="{{ v }}" autocomplete="off" {{ 'checked' if v == 'todo' }}><label class="btn btn-outline-secondary" for="hP{{ v }}">{{ t }}</label>{% endfor %}
+      </div>
+      <input type="date" class="form-control form-control-sm d-none" id="hDia" data-para="dia" aria-label="Día" value="{{ linea[0].fecha.strftime('%Y-%m-%d') }}">
+      <select class="form-select form-select-sm d-none" id="hMes" data-para="mes" aria-label="Mes">{% for m in historial_meses %}<option value="{{ m.clave }}">{{ m.nombre }}</option>{% endfor %}</select>
+      <span class="d-none align-items-center gap-1" data-para="rango"><input type="date" class="form-control form-control-sm" id="hDesde" aria-label="Desde"><span class="small text-muted">a</span><input type="date" class="form-control form-control-sm" id="hHasta" aria-label="Hasta"></span>
+      <select class="form-select form-select-sm" id="hQuien" aria-label="Quién hizo la gestión"><option value="">Personas y automáticas</option><option value="persona">Hechas por una persona</option><option value="automatica">Automáticas</option></select>
+    </div>
+    <p class="text-muted d-none mb-0" id="hNada">No hay registros con ese filtro.</p>
+    {% for m in historial_meses %}
+    <section class="mes-historial" data-mes="{{ m.clave }}">
+      <h3 class="titulo-mes"><span>{{ m.nombre }}</span><span class="cuenta">{{ n_gest(m.gestiones) }}</span></h3>
+      {% for d in m.dias %}
+      <div class="dia-historial" data-dia="{{ d.clave }}">
+        <div class="titulo-dia">{{ d.nombre }}<span class="cuenta">{{ n_gest(d.gestiones) if d.gestiones }}</span></div>
+        <ul class="linea-tiempo">
+        {% for item in d['items'] %}{% set o = item.obj %}
+          {% if item.tipo == 'reclamo' %}
+          <li data-quien="{{ item.quien }}"><span class="icono" style="background:#6f42c1"><i class="bi bi-shield-exclamation"></i></span>
+            <div class="d-flex justify-content-between"><a class="fw-semibold" href="{{ url_for('reclamos.ver', reclamo_id=o.id) }}">{{ item.texto }}</a><small class="text-muted">{{ item.fecha|fecha }}</small></div>
+            <div class="small text-muted">Reclamo (no es gestión de cobranza){% if o.numero_tramite %} · Trámite {{ o.numero_tramite }}{% endif %}</div></li>
+          {% elif item.tipo == 'pago' %}
+          <li data-quien="{{ item.quien }}"><span class="icono bg-success"><i class="bi bi-cash"></i></span>
+            <div class="d-flex justify-content-between"><strong class="text-success">Pago {{ o.monto|dinero }}</strong><small class="text-muted">{{ o.fecha|fecha }}</small></div>
+            <div class="small text-muted">Op. {{ o.operacion.numero }} · {{ 'Informado por el core' if o.origen == 'core' else 'Registrado por ' ~ (o.usuario.nombre if o.usuario else '') }}{% if o.referencia %} · Ref. {{ o.referencia }}{% endif %}</div></li>
+          {% else %}
+          {% set color = 'danger' if o.categoria == 'judicial' else ('success' if o.resultado and ('Promesa' in o.resultado or 'Pagó' in o.resultado or 'acuerdo' in o.resultado) else 'primary') %}
+          <li data-quien="{{ item.quien }}"><span class="icono bg-{{ color }}"><i class="bi bi-{{ 'bank' if o.categoria == 'judicial' else ('telephone' if 'Llamada' in o.tipo else ('whatsapp' if 'WhatsApp' in o.tipo else ('house' if 'Visita' in o.tipo else 'chat-dots'))) }}"></i></span>
+            <div class="d-flex justify-content-between flex-wrap"><strong>{{ o.tipo }}{% if o.estado_procesal %}: {{ o.estado_procesal }}{% endif %}{% if o.resultado %} <span class="fw-normal">· {{ o.resultado }}</span>{% endif %}{% if o.automatica %} <span class="badge badge-automatica" title="La envió el CRM; queda a nombre del responsable del socio"><i class="bi bi-robot"></i> Automática</span>{% endif %}</strong>
+              <small class="text-muted">{{ o.fecha|fecha }}</small></div>
+            <div class="small text-muted">{% if o.automatica %}Responsable: {% endif %}{{ o.usuario.nombre }} ({{ o.usuario.rol_nombre }}){% if o.operacion %} · Op. {{ o.operacion.numero }}{% endif %}{% if o.contacto %} · {{ o.contacto }}{% endif %}{% if o.mapa_url %} · <a href="{{ o.mapa_url }}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a>{% set dist = geo.distancia_m(o.latitud, o.longitud, socio.domicilio_lat, socio.domicilio_lng) %}{% if dist is not none %} <span class="badge {{ 'text-bg-light border' if dist <= 300 else 'text-bg-warning' }}" title="Distancia entre donde se registró la gestión y el domicilio georreferenciado">a {{ geo.distancia_txt(dist) }} del domicilio</span>{% endif %}{% endif %}{% if o.fecha_contacto and (o.fecha - o.fecha_contacto).total_seconds()|abs > 300 %} · Contacto: {{ o.fecha_contacto|fecha }}{% endif %}{% if o.origen == 'movil' %} · <i class="bi bi-phone" title="Registrada desde el celular"></i>{% endif %}</div>
+            {% if o.observacion %}<div class="mt-1" style="white-space: pre-line">{{ o.observacion }}</div>{% endif %}
+            {% if o.monto_promesa or o.fecha_promesa %}<div class="small mt-1"><span class="badge bg-success-subtle text-success-emphasis">Promesa: {{ o.monto_promesa|dinero }} para el {{ o.fecha_promesa|fecha }}</span></div>{% endif %}
+            {% if o.fecha_proxima_accion %}<div class="small mt-1"><span class="badge bg-warning-subtle text-warning-emphasis">Próxima acción {{ o.fecha_proxima_accion|fecha }}{% if o.proxima_accion %}: {{ o.proxima_accion }}{% endif %}</span></div>{% endif %}
+          </li>
+          {% endif %}
+        {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+    {% endif %}
+  </div>
+</div>

@@ -54,6 +54,19 @@ main { padding: 1.5rem; }
 .linea-tiempo li { position: relative; padding: .2rem 0 1rem 2.2rem; border-left: 2px solid #dee2e6; margin-left: .8rem; }
 .linea-tiempo li .icono { position: absolute; left: -.95rem; top: 0; width: 1.8rem; height: 1.8rem; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; color: #fff; font-size: .85rem; }
+.filtro-historial { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+.filtro-historial .form-select, .filtro-historial input[type=date] { width: auto; min-width: 0; }
+.filtro-historial [data-para=rango] { max-width: 100%; }
+.titulo-mes { display: flex; justify-content: space-between; align-items: baseline; font-size: 1rem; font-weight: 600;
+  margin: 0 0 .5rem; padding-bottom: .35rem; border-bottom: 1px solid #ced4da; }
+.mes-historial + .mes-historial { margin-top: 1.25rem; }
+.titulo-dia { display: flex; justify-content: space-between; font-size: .85rem; font-weight: 600; color: #495057; margin: .5rem 0 .6rem; }
+.titulo-mes .cuenta, .titulo-dia .cuenta { font-weight: 400; font-size: .85rem; color: #6c757d; }
+.badge-automatica { background: #e9ecef; color: #495057; border: 1px solid #ced4da; font-weight: 500; }
+.opciones-informe { display: grid; gap: .75rem; }
+.opciones-informe input[type=date] { min-width: 0; }
+.opciones-informe > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); align-items: center; gap: .5rem; }
+@media (max-width: 575px) { .opciones-informe > div { grid-template-columns: minmax(0, 1fr); gap: .25rem; } }
 .banner-acuerdo { border-left: 6px solid; }
 .ficha-cabecera h2 { font-size: 1.4rem; font-weight: 600; margin: 0; }
 .form-label { font-weight: 500; font-size: .85rem; margin-bottom: .2rem; }

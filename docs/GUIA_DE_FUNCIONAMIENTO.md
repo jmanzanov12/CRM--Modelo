@@ -162,6 +162,8 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
   cumplimiento, operaciones, responsables en el tiempo, todas las gestiones (de cobranza y judiciales,
   históricas y actuales) con fecha, hora, medio, con quién, responsable y si cumplió la norma,
   acuerdos, pagos, reclamos, documentos y espacio de firma. Anexo en Excel.
+  Se elige un mes, un día, un periodo o el historial completo; con fechas, los acuerdos, pagos, reclamos y
+  documentos de otras fechas salen al final como antecedentes. Las gestiones automáticas van identificadas.
 - **Bitácora de accesos:** quién abrió cada ficha, quién exportó, quién emitió informes y cambios de
   configuración, con filtros por socio, acción y usuario (LOPDP).
 - **Seguridad:** bloqueo tras 5 intentos fallidos durante 15 minutos; claves de al menos 10
