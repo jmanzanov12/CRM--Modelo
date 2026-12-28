@@ -12,7 +12,7 @@
     <label class="form-label">Mensaje (puede editarlo)</label>
     <textarea name="texto" class="form-control mb-2" rows="7">{{ texto }}</textarea>
     <div class="form-text mb-3">Sin amenazas ni presiones (LODC art. 49). Solo al titular: no se envía la deuda a terceros. Los modelos se editan en <em>Modelos de documentos</em> (tipo «Mensaje de WhatsApp»).</div>
-    <button class="btn btn-success" {{ 'disabled' if problemas or not numero }}><i class="bi bi-whatsapp"></i> Abrir WhatsApp y registrar</button>
+    <button class="btn btn-primary" {{ 'disabled' if problemas or not numero }}><i class="bi bi-whatsapp"></i> Abrir WhatsApp y registrar</button>
     <a class="btn btn-light" href="{{ url_for('main.ficha', socio_id=socio.id) }}">Volver</a>
   </form>
 </div></div>

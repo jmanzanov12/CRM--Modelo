@@ -83,6 +83,18 @@ CAMPOS_INSTITUCION = [
     ("procurador_matricula", "Matrícula profesional del procurador", ""),
     ("procurador_datos", "Otros datos del procurador (edad, estado civil, domicilio)", "de … años de edad, de estado civil …, domiciliado en …"),
     ("procurador_email", "Correo del procurador", ""),
+    # Demandas: segundo procurador (opcional) y datos que se repiten en todas las demandas
+    ("procurador2_titulo", "Título del segundo procurador (opcional)", "Ab."),
+    ("procurador2_nombre", "Nombre del segundo procurador judicial (opcional)", ""),
+    ("procurador2_cedula", "Cédula del segundo procurador", ""),
+    ("procurador2_matricula", "Matrícula profesional del segundo procurador", ""),
+    ("procurador2_datos", "Otros datos del segundo procurador (edad, estado civil, domicilio)", "de … años de edad, de estado civil …, domiciliada en …"),
+    ("procurador2_email", "Correo del segundo procurador", ""),
+    ("demanda_unidad_judicial", "Unidad judicial por defecto para las demandas", "Unidad Judicial Civil con sede en …"),
+    ("demanda_correos_notificacion", "Correos para notificaciones en las demandas", "legal@…; abogado@…"),
+    ("demanda_literal_citacion", "Literal del pagaré donde el deudor fija su correo para citaciones", "H"),
+    ("demanda_literal_vencimiento", "Literal del pagaré que permite declarar el plazo vencido", "E"),
+    ("sbu_vigente", "Salario básico unificado vigente (para el tope del procedimiento monitorio)", "482"),
 ]
 CAMPOS.append(("Institución (se configura una vez)", [(c, d) for c, d, _ in CAMPOS_INSTITUCION]))
 CAMPOS[-2][1].extend([("acuerdo_fecha_formal", "Fecha del acuerdo formal (a los 20 días del mes de octubre del año dos mil veintiséis)"),
@@ -481,7 +493,7 @@ def generar_documento(plantilla, operacion, usuario, acuerdo=None, extra=None):
     acuerdo = acuerdo or acuerdo_del_caso(operacion)
     nombre_archivo = re.sub(r"[^\w\- ]", "", f"{plantilla.nombre} {operacion.socio.cedula}").strip() + ".docx"
     tipo_doc = {"acta": "Acta transaccional", "acuerdo": "Acuerdo de pago firmado"}.get(plantilla.tipo, "Notificación")
-    registro = Documento(socio_id=operacion.socio_id, operacion_id=operacion.id,
+    registro = Documento(origen="generado", socio_id=operacion.socio_id, operacion_id=operacion.id,
                          acuerdo_id=acuerdo.id if acuerdo and plantilla.tipo in ("acta", "acuerdo") else None,
                          usuario_id=usuario.id, tipo=tipo_doc, descripcion=f"Generado con el modelo «{plantilla.nombre}»",
                          nombre_original=nombre_archivo, archivo=interno, tamano=os.path.getsize(ruta))
@@ -658,7 +670,7 @@ def cargar_modelos_base():
 
 def enviar_al_socio(operacion, asunto, cuerpo, usuario, para=None, clave=None):
     """Envía un correo al socio y lo deja en el historial de gestiones. Devuelve el registro EnvioCorreo."""
-    from .correo import enviar
+    from .correo import enviar, remitente_de
     from .servicios import registrar_gestion
 
     from .cumplimiento import verificar_contacto
@@ -672,7 +684,8 @@ def enviar_al_socio(operacion, asunto, cuerpo, usuario, para=None, clave=None):
                           socio_id=operacion.socio_id)
         db.session.add(reg)
         return reg
-    reg = enviar([para] if para else [], asunto, texto_a_html(cuerpo), "socio", clave=clave, usuario=None)
+    reg = enviar([para] if para else [], asunto, texto_a_html(cuerpo), "socio", clave=clave, usuario=None,
+                 remitente=remitente_de(operacion, usuario))
     reg.socio_id = operacion.socio_id
     if reg.estado == "sin_correo":
         reg.detalle = "El socio no tiene correo registrado."

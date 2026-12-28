@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Avisos de acuerdos al socio{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0"><i class="bi bi-file-earmark-check"></i> Avisos de acuerdos y compromisos al socio</h1>
+  <div class="d-flex gap-2"><a class="btn btn-outline-secondary" href="{{ url_for('notificaciones.configurar') }}"><i class="bi bi-chat-dots"></i> Avisos al socio y proveedores</a>
+    <form method="post">{{ csrf() }}<button class="btn btn-outline-primary" name="accion" value="enviar_hoy" data-confirmar="¿Enviar ahora los avisos de acuerdos de hoy? Los que ya salieron no se repiten."><i class="bi bi-send"></i> Enviar los de hoy</button></form></div>
+</div>
+<p class="text-muted">Automáticos: al registrar un acuerdo o compromiso, unos días antes de cada pago, el día del pago y, si no paga, el aviso de acuerdo incumplido con el valor no pagado y el <strong>saldo total de la deuda</strong>.
+  Salen con la agenda de cada mañana (el de registro, al momento), respetan la norma de contacto, van al correo y teléfonos elegidos en la ficha del socio para notificaciones y quedan en su historial.
+  Hoy vencen <strong>{{ pagos_hoy }}</strong> pago(s) de acuerdos y hay <strong>{{ acuerdos_vencidos }}</strong> acuerdo(s) con pagos vencidos.</p>
+<form method="post">{{ csrf() }}
+<div class="row g-3">
+{% for tipo, nombre in TIPOS.items() %}
+  <div class="col-lg-6"><div class="card h-100"><div class="card-header d-flex justify-content-between align-items-center">
+    <span>{{ loop.index }}. {{ nombre }}</span>
+    <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="notif_{{ tipo }}_activa" value="1" id="a{{ tipo }}" {{ 'checked' if c['notif_' ~ tipo ~ '_activa'] == '1' }}><label class="form-check-label" for="a{{ tipo }}">Automático</label></div></div>
+    <div class="card-body">
+      {% if tipo == 'acuerdo_preventiva' %}<div class="mb-2"><label class="form-label small mb-1">Días antes de cada pago</label><input name="notif_acuerdo_preventiva_dias" class="form-control" value="{{ c.notif_acuerdo_preventiva_dias }}"><div class="form-text">Ej.: 3,1 avisa 3 días antes y 1 día antes.</div></div>{% endif %}
+      {% if tipo == 'acuerdo_incumplido' %}<div class="mb-2"><label class="form-label small mb-1">Días de atraso del pago</label><input name="notif_acuerdo_incumplido_dias" class="form-control" value="{{ c.notif_acuerdo_incumplido_dias }}"><div class="form-text">Ej.: 1,5 avisa al día siguiente del vencimiento y a los 5 días.</div></div>{% endif %}
+      <div class="mb-2"><label class="form-label small mb-1">Canales</label><div class="d-flex flex-wrap gap-3">{% for k, v in CANALES.items() %}
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="notif_{{ tipo }}_canales" value="{{ k }}" id="{{ tipo }}{{ k }}" {{ 'checked' if k in c['notif_' ~ tipo ~ '_canales'].split(',') }}><label class="form-check-label" for="{{ tipo }}{{ k }}">{{ v }}</label></div>{% endfor %}</div></div>
+      <div class="mb-2"><label class="form-label small mb-1">Asunto del correo</label><input name="notif_{{ tipo }}_asunto" class="form-control" value="{{ c['notif_' ~ tipo ~ '_asunto'] }}"></div>
+      <div class="mb-2"><label class="form-label small mb-1">Mensaje (correo, SMS y WhatsApp)</label><textarea name="notif_{{ tipo }}_texto" rows="4" class="form-control">{{ c['notif_' ~ tipo ~ '_texto'] }}</textarea></div>
+      <div class="mb-0"><label class="form-label small mb-1"><i class="bi bi-telephone-outbound"></i> Guion de la llamada con bot</label><textarea name="notif_{{ tipo }}_guion" rows="3" class="form-control">{{ c['notif_' ~ tipo ~ '_guion'] }}</textarea></div>
+    </div></div></div>
+{% endfor %}
+</div>
+<div class="form-text mt-2">Campos: {% for k in CAMPOS %}<code>{{ '{{' ~ k ~ '}}' }}</code> {% endfor %}. <code>{{ '{{deuda_total}}' }}</code> es el saldo total de todas las operaciones activas del socio; <code>{{ '{{valor_incumplido}}' }}</code>, lo vencido y no pagado del acuerdo.</div>
+<button class="btn btn-primary btn-lg mt-3"><i class="bi bi-save"></i> Guardar</button>
+</form>
+{% endblock %}

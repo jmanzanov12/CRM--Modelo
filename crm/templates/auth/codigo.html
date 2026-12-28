@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Código de seguridad{% endblock %}
+{% block publico %}
+<div class="login-fondo d-flex align-items-center justify-content-center p-3">
+  <div class="card shadow-lg" style="max-width: 400px; width: 100%;">
+    <div class="card-body p-4">
+      <h1 class="h5 text-center mb-2"><i class="bi bi-shield-lock" aria-hidden="true"></i> Código de seguridad</h1>
+      <p class="text-muted small text-center">Abra la app autenticadora de su celular y escriba el código de 6 dígitos del CRM.</p>
+      {% with mensajes = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in mensajes %}<div class="alert alert-{{ cat }} py-2 small">{{ msg }}</div>{% endfor %}
+      {% endwith %}
+      <form method="post">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label class="form-label" for="codigo">Código</label>
+        <input class="form-control form-control-lg text-center fs-3 mb-3" id="codigo" name="codigo" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" autofocus required>
+        <button class="btn btn-primary btn-lg w-100">Ingresar</button>
+      </form>
+      <p class="text-muted small text-center mt-3 mb-0">¿Perdió el celular? Pida al administrador que le quite el doble factor. <a href="{{ url_for('auth.logout') }}">Volver</a></p>
+    </div>
+  </div>
+</div>
+{% endblock %}

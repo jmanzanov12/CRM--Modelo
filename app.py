@@ -44,6 +44,12 @@ if __name__ == "__main__":
         for a in APPS.values():
             iniciar_respaldos(a)  # respaldo diario a la hora CRM_HORA_RESPALDO
 
+    from crm.intercambio import iniciar_integracion
+
+    if os.environ.get("CRM_SIN_INTEGRACION") != "1":
+        for a in APPS.values():
+            iniciar_integracion(a)  # carpeta de intercambio y eventos en línea con el core
+
     puerto = int(os.environ.get("PORT", "8000"))
     if ENTIDADES:
         print(f"  {len(APPS)} entidad(es) configurada(s). Direcciones en la consola del creador.")

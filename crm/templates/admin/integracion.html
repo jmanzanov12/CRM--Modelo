@@ -1,9 +1,40 @@
 {% extends "base.html" %}
 {% from "macros.html" import csrf %}
-{% block titulo %}Integración{% endblock %}
+{% block titulo %}Integración<form method="post" class="card mt-3">{{ csrf() }}
+  <div class="card-header">Carpeta de intercambio y eventos en línea</div>
+  <div class="card-body row g-3">
+    <div class="col-lg-6">
+      <h2 class="h6">Carpeta de intercambio (cores sin API)</h2>
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="activo" id="iActivo" {{ 'checked' if conf('intercambio_activo') == '1' }}><label class="form-check-label" for="iActivo">Procesar archivos automáticamente</label></div>
+      <label class="form-label small" for="iCarpeta">Carpeta (vacío = la del CRM)</label><input id="iCarpeta" name="carpeta" class="form-control form-control-sm" value="{{ conf('intercambio_carpeta') }}" placeholder="{{ carpeta }}">
+      <div class="row g-2 mt-1">
+        <div class="col-4"><label class="form-label small" for="iMin">Cada (minutos)</label><input id="iMin" type="number" min="1" name="minutos" class="form-control form-control-sm" value="{{ conf('intercambio_minutos', '5') }}"></div>
+        <div class="col-8"><label class="form-label small" for="iPerfil">Perfil del core</label><select id="iPerfil" name="perfil" class="form-select form-select-sm"><option value="">Automático</option>{% for p in perfiles %}<option {{ 'selected' if conf('intercambio_perfil') == p }}>{{ p }}</option>{% endfor %}</select></div>
+        <div class="col-8"><label class="form-label small" for="iCod">Archivos de salida en</label><select id="iCod" name="codificacion" class="form-select form-select-sm">{% for v, t in CODIFICACIONES.items() %}<option value="{{ v }}" {{ 'selected' if conf('intercambio_codificacion', 'utf-8-sig') == v }}>{{ t }}</option>{% endfor %}</select></div>
+        <div class="col-4"><label class="form-label small" for="iSep">Separador</label><select id="iSep" name="separador" class="form-select form-select-sm">{% for v in [';', ',', '|'] %}<option {{ 'selected' if conf('intercambio_separador', ';') == v }}>{{ v }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="small text-muted mt-2">Ruta actual: <code>{{ carpeta }}</code>. El core deja en <code>entrada\</code> archivos que empiecen con <code>cartera_extrajudicial</code>, <code>cartera_judicial</code> (agregue <code>parcial</code> al nombre si no trae toda la cartera) o <code>pagos</code>. Lo procesado pasa a <code>procesados\</code> con un informe <code>.log</code>; lo rechazado, a <code>errores\</code>. En <code>salida\</code> el CRM deja las gestiones nuevas y los acuerdos vigentes para el core. Las dobles asignaciones se excluyen hasta que la administración las revise.</div>
+    </div>
+    <div class="col-lg-6">
+      <h2 class="h6">Eventos en línea (webhook)</h2>
+      <label class="form-label small" for="wUrl">Dirección que recibe los eventos (opcional)</label><input id="wUrl" name="webhook_url" class="form-control form-control-sm" value="{{ conf('webhook_url') }}" placeholder="https://core.suentidad.fin.ec/crm/eventos">
+      <div class="mt-2">{% set elegidos = conf('webhook_eventos', TIPOS_EVENTO|join(',')).split(',') %}{% for k, t in TIPOS_EVENTO.items() %}
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="ev_{{ k }}" id="ev{{ loop.index }}" {{ 'checked' if k in elegidos }}><label class="form-check-label small" for="ev{{ loop.index }}">{{ t }} <code>{{ k }}</code></label></div>{% endfor %}</div>
+      <div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="webhook_secreto_nuevo" id="wSec"><label class="form-check-label small" for="wSec">Generar una clave de firma nueva</label></div>
+      {% if conf('webhook_secreto') %}<div class="small mt-1">Clave de firma (cabecera <code>X-CRM-Firma: sha256=…</code>, HMAC-SHA256 del cuerpo): <code class="user-select-all">{{ conf('webhook_secreto') }}</code></div>{% endif %}
+      <div class="small text-muted mt-2">{% if conf('webhook_url') %}Eventos pendientes de enviar: <strong>{{ eventos_pendientes }}</strong>{% if ultimo_error %} · último error: {{ ultimo_error.ultimo_error }}{% endif %}. {% endif %}Los eventos se guardan 90 días. Si el core no puede recibir llamadas, puede leer los mismos eventos con <code>GET /api/v1/eventos?desde=&lt;último id&gt;</code>.</div>
+    </div>
+  </div>
+  <div class="card-footer d-flex gap-2"><button class="btn btn-primary" name="accion" value="intercambio">Guardar</button><button class="btn btn-outline-secondary" name="accion" value="procesar_ahora" formnovalidate>Procesar ahora</button></div>
+</form>
+{% endblock %}
 {% block contenido %}
 <h1 class="h4 mb-1"><i class="bi bi-plug"></i> Integración con el core financiero</h1>
-<p class="text-muted">Hay dos formas de conectar el CRM con cualquier core: <strong>(1)</strong> subir el reporte del core en Excel (Cargar Excel), o <strong>(2)</strong> que el core envíe y consulte datos automáticamente por la API. Para la API, cree una llave y entréguela al equipo de sistemas.</p>
+<p class="text-muted">El CRM se conecta con cualquier core, del más antiguo al más moderno, de cuatro formas: <strong>(1)</strong> subir el reporte del core en <a href="{{ url_for('main.cargas') }}">Cargar cartera</a> (Excel, .xls, CSV/TXT, ancho fijo, FoxPro, XML o JSON); <strong>(2)</strong> una <strong>carpeta de intercambio</strong> donde el core deja sus archivos y el CRM los procesa solo; <strong>(3)</strong> la <strong>API</strong>; y <strong>(4)</strong> <strong>eventos en línea</strong> para que el core se entere al instante de cada gestión, acuerdo o pago.</p>
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a class="btn btn-outline-primary" href="{{ url_for('admin.perfiles') }}"><i class="bi bi-diagram-3"></i> Perfiles del core ({{ perfiles|length }})</a>
+  <a class="btn btn-outline-secondary" href="{{ url_for('api.openapi') }}" target="_blank" rel="noopener"><i class="bi bi-filetype-json"></i> Descripción OpenAPI</a>
+</div>
 {% if token_nuevo %}
 <div class="alert alert-warning"><strong>Copie esta llave ahora; no se volverá a mostrar:</strong><br><code class="fs-6 user-select-all">{{ token_nuevo }}</code></div>
 {% endif %}
@@ -24,6 +55,9 @@
       <tr><td><code>GET /socios/{cedula}</code></td><td>Ficha completa: operaciones, acuerdo vigente, gestiones.</td></tr>
       <tr><td><code>GET /gestiones?desde=AAAA-MM-DD&amp;hasta=AAAA-MM-DD</code></td><td>Gestiones de un periodo.</td></tr>
       <tr><td><code>GET /acuerdos?estado=vigente</code></td><td>Acuerdos y cuotas.</td></tr>
+      <tr><td><code>GET /operaciones?pagina=1</code></td><td>Cartera con responsable (paginada).</td></tr>
+      <tr><td><code>GET /eventos?desde=0</code></td><td>Eventos en línea desde el último id leído.</td></tr>
+      <tr><td colspan="2" class="text-muted">Los listados aceptan <code>?formato=csv</code> para sistemas que solo leen texto.</td></tr>
     </tbody></table>
     <p class="mb-1">Ejemplo de envío de cartera:</p>
 <pre class="bg-light p-2 rounded">curl -X POST {{ request.host_url }}api/v1/cartera \
@@ -35,4 +69,31 @@
     <p class="mb-0">Detalle completo en el archivo <code>docs/API.md</code> del código fuente.</p>
   </div></div></div>
 </div>
+<form method="post" class="card mt-3">{{ csrf() }}
+  <div class="card-header">Carpeta de intercambio y eventos en línea</div>
+  <div class="card-body row g-3">
+    <div class="col-lg-6">
+      <h2 class="h6">Carpeta de intercambio (cores sin API)</h2>
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="activo" id="iActivo" {{ 'checked' if conf('intercambio_activo') == '1' }}><label class="form-check-label" for="iActivo">Procesar archivos automáticamente</label></div>
+      <label class="form-label small" for="iCarpeta">Carpeta (vacío = la del CRM)</label><input id="iCarpeta" name="carpeta" class="form-control form-control-sm" value="{{ conf('intercambio_carpeta') }}" placeholder="{{ carpeta }}">
+      <div class="row g-2 mt-1">
+        <div class="col-4"><label class="form-label small" for="iMin">Cada (minutos)</label><input id="iMin" type="number" min="1" name="minutos" class="form-control form-control-sm" value="{{ conf('intercambio_minutos', '5') }}"></div>
+        <div class="col-8"><label class="form-label small" for="iPerfil">Perfil del core</label><select id="iPerfil" name="perfil" class="form-select form-select-sm"><option value="">Automático</option>{% for p in perfiles %}<option {{ 'selected' if conf('intercambio_perfil') == p }}>{{ p }}</option>{% endfor %}</select></div>
+        <div class="col-8"><label class="form-label small" for="iCod">Archivos de salida en</label><select id="iCod" name="codificacion" class="form-select form-select-sm">{% for v, t in CODIFICACIONES.items() %}<option value="{{ v }}" {{ 'selected' if conf('intercambio_codificacion', 'utf-8-sig') == v }}>{{ t }}</option>{% endfor %}</select></div>
+        <div class="col-4"><label class="form-label small" for="iSep">Separador</label><select id="iSep" name="separador" class="form-select form-select-sm">{% for v in [';', ',', '|'] %}<option {{ 'selected' if conf('intercambio_separador', ';') == v }}>{{ v }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="small text-muted mt-2">Ruta actual: <code>{{ carpeta }}</code>. El core deja en <code>entrada\</code> archivos que empiecen con <code>cartera_extrajudicial</code>, <code>cartera_judicial</code> (agregue <code>parcial</code> al nombre si no trae toda la cartera) o <code>pagos</code>. Lo procesado pasa a <code>procesados\</code> con un informe <code>.log</code>; lo rechazado, a <code>errores\</code>. En <code>salida\</code> el CRM deja las gestiones nuevas y los acuerdos vigentes para el core. Las dobles asignaciones se excluyen hasta que la administración las revise.</div>
+    </div>
+    <div class="col-lg-6">
+      <h2 class="h6">Eventos en línea (webhook)</h2>
+      <label class="form-label small" for="wUrl">Dirección que recibe los eventos (opcional)</label><input id="wUrl" name="webhook_url" class="form-control form-control-sm" value="{{ conf('webhook_url') }}" placeholder="https://core.suentidad.fin.ec/crm/eventos">
+      <div class="mt-2">{% set elegidos = conf('webhook_eventos', TIPOS_EVENTO|join(',')).split(',') %}{% for k, t in TIPOS_EVENTO.items() %}
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="ev_{{ k }}" id="ev{{ loop.index }}" {{ 'checked' if k in elegidos }}><label class="form-check-label small" for="ev{{ loop.index }}">{{ t }} <code>{{ k }}</code></label></div>{% endfor %}</div>
+      <div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="webhook_secreto_nuevo" id="wSec"><label class="form-check-label small" for="wSec">Generar una clave de firma nueva</label></div>
+      {% if conf('webhook_secreto') %}<div class="small mt-1">Clave de firma (cabecera <code>X-CRM-Firma: sha256=…</code>, HMAC-SHA256 del cuerpo): <code class="user-select-all">{{ conf('webhook_secreto') }}</code></div>{% endif %}
+      <div class="small text-muted mt-2">{% if conf('webhook_url') %}Eventos pendientes de enviar: <strong>{{ eventos_pendientes }}</strong>{% if ultimo_error %} · último error: {{ ultimo_error.ultimo_error }}{% endif %}. {% endif %}Los eventos se guardan 90 días. Si el core no puede recibir llamadas, puede leer los mismos eventos con <code>GET /api/v1/eventos?desde=&lt;último id&gt;</code>.</div>
+    </div>
+  </div>
+  <div class="card-footer d-flex gap-2"><button class="btn btn-primary" name="accion" value="intercambio">Guardar</button><button class="btn btn-outline-secondary" name="accion" value="procesar_ahora" formnovalidate>Procesar ahora</button></div>
+</form>
 {% endblock %}

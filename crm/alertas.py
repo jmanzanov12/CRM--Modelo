@@ -8,10 +8,13 @@ Tipos:
   * Pago próximo         – crédito al día cuya próxima cuota (del core) vence en los próximos días.
   * Nueva asignación     – operación asignada en los últimos 3 días y aún sin gestión.
   * Sin gestión          – operación activa sin gestión en los últimos N días.
+  * Alivio financiero    – diferimiento por concluir, retoma de pagos o registrado sin documento de sustento.
+  * Meses de gracia      – primera cuota en los próximos 30 días (novación, refinanciamiento, reestructuración).
+  * Reclamo              – recordatorio del reclamo, plazo para cumplir lo acordado u ordenado, cuotas del acuerdo.
 """
 from datetime import datetime, time, timedelta
 
-from flask import Blueprint, current_app, g, render_template, url_for
+from flask import Blueprint, current_app, g, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import and_, func, or_
 
@@ -92,19 +95,17 @@ def calcular_alertas(usuario):
             c.fecha_vencimiento, c.acuerdo.socio, c.acuerdo.operacion,
         ))
 
-    # Plazos y audiencias judiciales: vencidos sin cumplir o que vencen en los próximos 3 días
+    # Escritos por ingresar, audiencias y plazos: desde sus días de aviso y, vencidos, hasta revisarlos
+    from .abandono import cuando_txt, plazos_por_avisar
     from .models import Plazo
 
-    plazos = Plazo.query.filter(Plazo.cumplido.is_(False), Plazo.operacion_id.in_(db.session.query(visibles.c.id)),
-                                Plazo.vence < datetime.combine(h + timedelta(days=4), time.min)) \
-        .order_by(Plazo.vence).limit(LIMITE)
-    for p in plazos:
+    for p in plazos_por_avisar(h, Plazo.query.filter(Plazo.operacion_id.in_(db.session.query(visibles.c.id))))[:LIMITE]:
         vencido = p.vence.date() < h
         alertas.append(_alerta(
-            "plazo", "danger" if vencido or p.vence.date() == h else "warning",
-            ("Plazo vencido: " if vencido else "Audiencia / plazo: ") + p.descripcion,
-            f"{p.vence:%d/%m/%Y %H:%M}" + (f" · {p.lugar}" if p.lugar else ""), p.vence.date(),
-            p.operacion.socio, p.operacion,
+            "plazo", "danger" if vencido or p.vence.date() <= h + timedelta(days=1) else "warning",
+            ("Sin revisar · " if vencido else "") + p.titulo,
+            f"{p.vence:%d/%m/%Y %H:%M} · {cuando_txt(p, h)}" + (f" · {p.lugar}" if p.lugar else "")
+            + (f" · {p.detalle[:120]}" if p.detalle else ""), p.vence.date(), p.operacion.socio, p.operacion,
         ))
 
     # Gastos judiciales (peritajes…) por pagar que vencen en 3 días o ya vencieron
@@ -117,14 +118,35 @@ def calcular_alertas(usuario):
                                f"{current_app.jinja_env.filters['dinero'](gj.valor)} hasta {gj.fecha_limite:%d/%m/%Y}",
                                gj.fecha_limite, gj.operacion.socio, gj.operacion))
 
-    # Riesgo de abandono del juicio: 4 o más meses sin avance procesal útil (COGEP arts. 245-246)
-    from .abandono import juicios_sin_impulso
+    # Riesgo de abandono: juicios sin sentencia con un mes o más sin avance procesal útil (COGEP arts. 245-247)
+    from .abandono import DIARIO_DESDE, juicios_sin_impulso, texto_tiempo, tiempo_sin_gestion
 
     for op, ultimo, meses, limite in juicios_sin_impulso(operaciones_visibles(usuario, Operacion.query), h)[:LIMITE]:
-        alertas.append(_alerta("abandono", "danger" if meses >= 5 else "warning",
-                               f"Riesgo de abandono: {meses} meses sin avance procesal",
-                               f"Último avance útil {ultimo:%d/%m/%Y}; abandono posible desde {limite:%d/%m/%Y}",
+        restan = (limite - h).days
+        alertas.append(_alerta("abandono", "danger" if meses >= DIARIO_DESDE else ("warning" if meses >= 3 else "info"),
+                               f"Riesgo de abandono: {texto_tiempo(*tiempo_sin_gestion(ultimo, h))} sin avance procesal",
+                               f"Último avance útil {ultimo:%d/%m/%Y}; "
+                               + (f"faltan {restan} días para el abandono ({limite:%d/%m/%Y})" if restan > 0
+                                  else f"el plazo de abandono se cumplió el {limite:%d/%m/%Y}"),
                                limite, op.socio, op))
+
+    # Alivios financieros (diferimientos): por concluir, retoma de pagos y sin documento de sustento
+    from .alivios import alertas_alivios
+
+    for tipo, nivel, titulo, detalle, fecha, socio, op in alertas_alivios(usuario, h):
+        alertas.append(_alerta(tipo, nivel, titulo, detalle, fecha, socio, op))
+
+    # Meses de gracia (novaciones, refinanciamientos, reestructuraciones): primera cuota cerca
+    from .gracia import alertas_gracia
+
+    for tipo, nivel, titulo, detalle, fecha, socio, op in alertas_gracia(usuario, h):
+        alertas.append(_alerta(tipo, nivel, titulo, detalle, fecha, socio, op))
+
+    # Reclamos: recordatorios, plazos de cumplimiento y cuotas del acuerdo del reclamo
+    from .reclamos import alertas_reclamos
+
+    for tipo, nivel, titulo, detalle, fecha, socio, op in alertas_reclamos(usuario, h):
+        alertas.append(_alerta(tipo, nivel, titulo, detalle, fecha, socio, op))
 
     nuevas = Operacion.query.filter(
         Operacion.estado == "activa", Operacion.asignado_a_id == usuario.id,
@@ -179,5 +201,16 @@ def alertas_de_socio(usuario, socio_id):
 def lista():
     alertas, total_sin = calcular_alertas(current_user)
     g._alertas = alertas
+    if request.args.get("exportar"):
+        from . import exportar
+
+        niveles = {"danger": "Urgente", "warning": "Para hoy", "info": "Próximo / nuevo", "secondary": "Sin gestión"}
+        return exportar.excel("alertas", "Alertas", [
+            "Prioridad", "Alerta", "Detalle", "Fecha", "Socio", "Cédula", "Operación", "Responsable"], [
+            [niveles.get(a["nivel"], a["nivel"]), a["titulo"], a["detalle"], a["fecha"],
+             a["socio"].nombre if a["socio"] else "", a["socio"].cedula if a["socio"] else "",
+             a["operacion"].numero if a["operacion"] else "",
+             a["operacion"].asignado_a.nombre if a["operacion"] and a["operacion"].asignado_a else ""]
+            for a in alertas])
     return render_template("alertas.html", alertas=alertas, total_sin=total_sin,
                            dias_sin=current_app.config["DIAS_SIN_GESTION"])

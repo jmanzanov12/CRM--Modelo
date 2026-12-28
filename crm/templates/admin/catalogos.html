@@ -1,25 +1,78 @@
 {% extends "base.html" %}
 {% from "macros.html" import csrf %}
 {% block titulo %}Listas y catálogos{% endblock %}
+{% macro alternar(c, grupo) %}
+  {% if c.fijo %}<span class="badge text-bg-light border" title="Opción establecida: no se cambia ni se desactiva"><i class="bi bi-lock-fill"></i> Establecida</span>
+  {% else %}<form method="post" class="d-inline">{{ csrf() }}<input type="hidden" name="accion" value="alternar"><input type="hidden" name="id" value="{{ c.id }}"><input type="hidden" name="grupo" value="{{ grupo }}">
+    <button class="btn btn-sm btn-link py-0">{{ 'Desactivar' if c.activo else 'Activar' }}</button></form>{% endif %}
+{% endmacro %}
+{% macro agregar(grupo, categoria, texto) %}
+  <form method="post" class="d-flex gap-2 mt-1">{{ csrf() }}<input type="hidden" name="accion" value="agregar"><input type="hidden" name="grupo" value="{{ grupo }}"><input type="hidden" name="categoria" value="{{ categoria }}">
+    <input name="valor" class="form-control form-control-sm" placeholder="{{ texto }}" required maxlength="120"><button class="btn btn-sm btn-outline-primary text-nowrap"><i class="bi bi-plus"></i> Agregar</button></form>
+{% endmacro %}
 {% block contenido %}
 <h1 class="h4 mb-1"><i class="bi bi-list-check"></i> Listas y catálogos</h1>
-<p class="text-muted">Estas son las opciones que aparecen en los formularios. Puede agregar nuevas o desactivar las que no use (no se borran para no perder el historial).</p>
+<p class="text-muted mb-3">Estas son las opciones que el usuario elige al registrar una gestión. Puede <strong>agregar</strong> nuevas ramas del árbol de gestión y etapas procesales.
+  Las opciones <span class="badge text-bg-light border"><i class="bi bi-lock-fill"></i> Establecida</span> (las etapas del COGEP y el árbol de fábrica) no se pueden cambiar ni desactivar.
+  Las que se agregan tampoco se borran: solo se desactivan, para no perder el historial.</p>
+
+{# ---------- Árbol de gestión ---------- #}
+<div class="card mb-3" id="gestion_prejudicial"><div class="card-header"><i class="bi bi-diagram-3"></i> Árbol de gestión: rama → tipo de gestión → resultado</div>
+  <div class="card-body">
+    <p class="small text-muted">Cada rama muestra en el registro solo sus campos: <strong>Contacto</strong> pide con quién se habló y respeta la norma de contacto;
+      <strong>Negociación</strong> registra compromisos, acuerdos, actas, mediación y conciliación; <strong>Judicial</strong> pide procedimiento, etapa procesal y datos del juicio.
+      Todas se pueden usar aunque el socio esté en juicio.</p>
+    <div class="row g-3">
+    {% for rama in arbol %}
+      <div class="col-xl-4"><div class="border rounded p-2 h-100">
+        <div class="fw-semibold mb-2">{{ rama.nombre }}</div>
+        {% for t in rama.tipos %}
+          <details class="mb-2 {{ 'text-muted' if not t.obj.activo }}" id="tipo{{ t.obj.id }}"><summary class="d-flex justify-content-between align-items-center">
+            <span class="{{ 'text-decoration-line-through' if not t.obj.activo }}"><i class="bi bi-caret-right"></i> {{ t.valor }}</span>{{ alternar(t.obj, 'gestion_prejudicial') }}</summary>
+            {% if rama.clave != 'procesal' %}<ul class="list-unstyled small ms-3 mt-1 mb-1">
+              {% for r in t.resultados if r.categoria == t.valor %}<li class="d-flex justify-content-between {{ 'text-decoration-line-through text-muted' if not r.activo }}"><span>↳ {{ r.valor }}</span>{{ alternar(r, 'resultado') }}</li>{% endfor %}
+              {% if rama.generales %}<li class="text-muted">↳ y los resultados generales de la rama</li>{% endif %}
+            </ul>
+            <div class="ms-3">{{ agregar('resultado', t.valor, 'Nuevo resultado de «' ~ t.valor ~ '»') }}</div>
+            {% else %}<div class="small text-muted ms-3">Pide tipo de proceso, etapa procesal y datos del juicio.</div>{% endif %}
+          </details>
+        {% endfor %}
+        <div class="mt-2">{{ agregar('gestion_prejudicial', rama.clave, 'Nuevo tipo en «' ~ rama.nombre ~ '»') }}</div>
+        {% if rama.clave != 'procesal' %}
+        <div class="small fw-semibold mt-3">Resultados generales de la rama</div>
+        <ul class="list-unstyled small mb-1">{% for r in rama.generales %}<li class="d-flex justify-content-between {{ 'text-decoration-line-through text-muted' if not r.activo }}"><span>{{ r.valor }}</span>{{ alternar(r, 'resultado') }}</li>{% else %}<li class="text-muted">Ninguno</li>{% endfor %}</ul>
+        {{ agregar('resultado', rama.clave, 'Resultado para toda la rama') }}{% endif %}
+      </div></div>
+    {% endfor %}
+    </div>
+  </div>
+</div>
+
 <div class="row g-3">
-{% for grupo, nombre in grupos.items() %}
-  <div class="col-lg-6" id="{{ grupo }}"><div class="card h-100"><div class="card-header">{{ nombre }}</div>
-    <ul class="list-group list-group-flush">
-      {% for c in datos[grupo] %}<li class="list-group-item d-flex justify-content-between align-items-center py-1 {{ 'text-muted text-decoration-line-through' if not c.activo }}"><span>{{ c.valor }}
-          {% if grupo == 'estado_procesal' %}<span class="badge text-bg-light border">{{ CATEGORIAS_ETAPA.get(c.categoria or 'comun', c.categoria) }}</span>
-          {% if c.nota %}<small class="text-muted d-block">{{ c.nota }}</small>{% endif %}
-          {% if c.creado_por %}<small class="text-muted d-block">Agregada por {{ c.creado_por.nombre }}</small>{% endif %}{% endif %}</span>
-        <form method="post">{{ csrf() }}<input type="hidden" name="accion" value="alternar"><input type="hidden" name="id" value="{{ c.id }}"><input type="hidden" name="grupo" value="{{ grupo }}">
-          <button class="btn btn-sm btn-link">{{ 'Desactivar' if c.activo else 'Activar' }}</button></form></li>{% endfor %}
-    </ul>
-    <div class="card-footer bg-white"><form method="post" class="d-flex gap-2">{{ csrf() }}<input type="hidden" name="accion" value="agregar"><input type="hidden" name="grupo" value="{{ grupo }}">
-      <input name="valor" class="form-control form-control-sm" placeholder="{{ 'Nueva etapa (ej.: Copias para citar)' if grupo == 'estado_procesal' else 'Nueva opción' }}" required>
-      {% if grupo == 'estado_procesal' %}<select name="categoria" class="form-select form-select-sm" style="max-width:11rem">{% for k, v in CATEGORIAS_ETAPA.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
-      <input name="nota" class="form-control form-control-sm" placeholder="Nota (artículo)" style="max-width:9rem">{% endif %}<button class="btn btn-sm btn-primary">Agregar</button></form></div>
+{# ---------- Etapas procesales ---------- #}
+  <div class="col-lg-8" id="estado_procesal"><div class="card h-100"><div class="card-header"><i class="bi bi-bank"></i> {{ grupos['estado_procesal'] }}</div>
+    <div class="card-body">
+    {% for cat, nombre in CATEGORIAS_ETAPA.items() %}{% set lista = datos['estado_procesal']|selectattr('categoria', 'equalto', cat)|list %}
+      {% if lista %}<div class="fw-semibold small mt-2">{{ nombre }}</div>
+      <ul class="list-group list-group-flush mb-2">
+        {% for c in lista %}<li class="list-group-item d-flex justify-content-between align-items-center py-1 {{ 'text-muted text-decoration-line-through' if not c.activo }}"><span>{{ c.valor }}
+          {% if c.nota %}<small class="text-muted"> · {{ c.nota }}</small>{% endif %}
+          {% if c.creado_por %}<small class="text-muted d-block">Agregada por {{ c.creado_por.nombre }}</small>{% endif %}</span>{{ alternar(c, 'estado_procesal') }}</li>{% endfor %}
+      </ul>{% endif %}
+    {% endfor %}
+    </div>
+    <div class="card-footer bg-white"><form method="post" class="d-flex flex-wrap gap-2">{{ csrf() }}<input type="hidden" name="accion" value="agregar"><input type="hidden" name="grupo" value="estado_procesal">
+      <input name="valor" class="form-control form-control-sm" style="max-width:18rem" placeholder="Nueva etapa (ej.: Oficio al registrador)" required>
+      <select name="categoria" class="form-select form-select-sm" style="max-width:13rem">{% for k, v in CATEGORIAS_ETAPA.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+      <input name="nota" class="form-control form-control-sm" placeholder="Nota (artículo)" style="max-width:9rem"><button class="btn btn-sm btn-primary">Agregar</button></form></div>
   </div></div>
-{% endfor %}
+
+{# ---------- Tipos de documento ---------- #}
+  <div class="col-lg-4" id="tipo_documento"><div class="card h-100"><div class="card-header"><i class="bi bi-paperclip"></i> {{ grupos['tipo_documento'] }}</div>
+    <ul class="list-group list-group-flush">
+      {% for c in datos['tipo_documento'] %}<li class="list-group-item d-flex justify-content-between align-items-center py-1 {{ 'text-muted text-decoration-line-through' if not c.activo }}"><span>{{ c.valor }}</span>{{ alternar(c, 'tipo_documento') }}</li>{% endfor %}
+    </ul>
+    <div class="card-footer bg-white">{{ agregar('tipo_documento', '', 'Nuevo tipo de documento') }}</div>
+  </div></div>
 </div>
 {% endblock %}

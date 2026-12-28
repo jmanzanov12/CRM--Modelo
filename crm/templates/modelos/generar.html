@@ -5,7 +5,7 @@
 <h1 class="h4 mb-1"><a href="{{ url_for('main.ficha', socio_id=op.socio_id) }}" class="text-decoration-none"><i class="bi bi-arrow-left"></i></a>
   <i class="bi bi-file-earmark-word"></i> {{ modelo.nombre }}</h1>
 <p class="text-muted mb-3">{{ op.socio.nombre }} · {{ op.socio.cedula }} · Op. {{ op.numero }}{% if acuerdo %} · {{ acuerdo.tipo_nombre }} de {{ acuerdo.monto_total|dinero }}{% endif %}</p>
-<div class="alert alert-info small">Los datos del socio, del crédito, del acuerdo, de la cooperativa y la tabla de pagos se llenan solos. Escriba aquí solo lo propio de este caso.
+<div class="alert alert-info small">Los datos del socio, del crédito, del acuerdo, de la cooperativa y la tabla de pagos se llenan solos. Escriba aquí solo lo propio de este socio/cliente.
   Para una tabla (liquidación, tabla de pagos detallada), cópiela desde Excel y péguela: en el documento sale como tabla.</div>
 <form method="post" action="{{ url_for('modelos.generar', op_id=op.id) }}" class="card"><div class="card-body">{{ csrf() }}
   <input type="hidden" name="modelo_id" value="{{ modelo.id }}"><input type="hidden" name="completado" value="1">

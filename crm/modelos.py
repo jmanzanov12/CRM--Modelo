@@ -158,7 +158,7 @@ def correo_socio(socio_id):
 
     reclamo = reclamo_del_caso(op)
     if request.method == "POST" and caso_reservado(current_user, op):
-        flash("Este caso tiene un reclamo ante el ente de control: solo la administración puede contactar al socio.",
+        flash("Este socio/cliente tiene un reclamo ante el ente de control: solo la administración puede contactar al socio.",
               "danger")
         return redirect(url_for("main.ficha", socio_id=socio.id))
     if request.method == "POST":

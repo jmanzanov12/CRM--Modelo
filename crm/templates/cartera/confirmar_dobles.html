@@ -16,7 +16,7 @@
     {% for k, v in DECISIONES.items() %}<button type="button" class="btn btn-sm btn-outline-secondary" data-todos="{{ k }}">{{ v }}</button>{% endfor %}
   </div>
   <div class="table-responsive"><table class="table align-middle mb-0">
-    <thead><tr><th>Socio</th><th>Operaciones del archivo</th><th>Situación</th><th style="min-width:330px">¿Qué desea hacer?</th></tr></thead>
+    <thead><tr><th>Socio</th><th>Operaciones del archivo</th><th>Situación</th><th style="min-width:330px">Decisión</th></tr></thead>
     <tbody>{% for c in conflictos %}{% set elegida = (elegidas or {}).get(c.cedula) %}
       <tr>
         <td><strong>{{ c.nombre }}</strong><div class="small text-muted">{{ c.cedula }}</div></td>

@@ -26,14 +26,14 @@ from flask_login import current_user
 from sqlalchemy import func
 
 from .auth import rol_requerido
-from .correo import notificar_reasignacion
+from .correo import correo_valido, notificar_reasignacion
 from .importer import asignar
 from .models import CARTERA_POR_DEFECTO, ROLES, TIPOS_CARTERA, Carga, Operacion, Socio, User, db
 from .utils import a_decimal, a_entero, auditar, limpiar_texto
 
 bp = Blueprint("asignacion", __name__, url_prefix="/asignacion")
 
-CRITERIOS = {"socios": "Número de socios", "casos": "Número de casos", "monto": "Monto (saldo total)"}
+CRITERIOS = {"socios": "Número de socios/clientes", "casos": "Número de operaciones", "monto": "Monto (saldo total)"}
 METODOS = {
     "azar": "Al azar y equilibrado entre los usuarios que elija",
     "uno": "Todo a un solo usuario",
@@ -271,7 +271,7 @@ def vista_previa():
             flash("Elija al menos un usuario para repartir.", "danger")
             return volver
         if not criterios:
-            flash("Elija al menos un criterio de equilibrio (socios, casos o monto).", "danger")
+            flash("Elija al menos un criterio de equilibrio (socios/clientes, operaciones o monto).", "danger")
             return volver
         reparto, sin_usuario = repartir_al_azar(
             grupos, elegidos, criterios, respetar_agencia=fm.get("respetar_agencia") == "1",
@@ -295,12 +295,16 @@ def vista_previa():
         if not login or not nombre or rol not in CARTERA_POR_DEFECTO or not re.fullmatch(r"[a-z0-9._-]{3,60}", login):
             flash("Para el usuario nuevo escriba nombre, usuario (letras, números, punto o guion) y rol.", "danger")
             return volver
+        if not correo_valido((fm.get("nuevo_email") or "").strip()):
+            flash("Escriba el correo institucional del usuario nuevo: ahí recibe sus notificaciones y en su nombre salen "
+                  "los avisos al socio.", "danger")
+            return volver
         if User.query.filter(func.lower(User.usuario) == login).first():
             flash(f"El usuario {login} ya existe: elíjalo en «Todo a un solo usuario».", "danger")
             return volver
         nuevo_usuario = {"usuario": login, "nombre": nombre, "rol": rol,
                          "agencia": limpiar_texto(fm.get("nuevo_agencia")),
-                         "email": (fm.get("nuevo_email") or "").strip() or None}
+                         "email": fm["nuevo_email"].strip().lower()}
         plan.update({o.id: "nuevo" for o in libres})
         detalle = f"todo al usuario nuevo {nombre} ({login})"
     elif metodo == "manual":
@@ -314,10 +318,10 @@ def vista_previa():
         return volver
 
     if not ops:
-        flash("No hay casos sin asignar con esos filtros.", "warning")
+        flash("No hay socios/clientes sin asignar con esos filtros.", "warning")
         return volver
     if libres and len(plan) == del_responsable:
-        flash("Ningún caso quedó con usuario: " + ("elija el usuario de al menos un socio." if metodo == "manual" else
+        flash("Ningún socio/cliente quedó con usuario: " + ("elija el usuario de al menos un socio." if metodo == "manual" else
               "revise los usuarios elegidos o desmarque «respetar la agencia»."), "warning")
         return volver
     token = secrets.token_hex(16)
@@ -336,8 +340,8 @@ def vista_previa():
     for u in elegidos:
         if u.id not in con_casos:
             resumen.append({"usuario": u.nombre, "socios": 0, "casos": 0, "monto": 0, "promedio": 0,
-                            "nota": "No recibió casos: ninguno es de su agencia ({})".format(u.agencia)
-                            if fm.get("respetar_agencia") == "1" and u.agencia else "No recibió casos"})
+                            "nota": "No recibió socios/clientes: ninguno es de su agencia ({})".format(u.agencia)
+                            if fm.get("respetar_agencia") == "1" and u.agencia else "No recibió socios/clientes"})
     return render_template(
         "asignacion/vista_previa.html", token=token, resumen=resumen,
         detalle=detalle, total=len(plan), del_responsable=del_responsable, muestra=muestra,
@@ -388,10 +392,10 @@ def aplicar(token):
         if o is None or o.estado != "activa" or o.asignado_a_id is not None or uid not in usuarios:
             omitidas += 1  # ya la asignó otra persona o salió de la cartera
             continue
-        asignar(o, uid, motivo, current_user)
+        asignar(o, uid, motivo, current_user, forma="asignacion")
         por_usuario[uid].append(o)
     asignadas = sum(len(v) for v in por_usuario.values())
-    auditar("asignacion_cartera", f"{asignadas} caso(s) {TIPOS_CARTERA.get(datos['tipo'], '')}: {datos['detalle']}")
+    auditar("asignacion_cartera", f"{asignadas} operación(es) {TIPOS_CARTERA.get(datos['tipo'], '')}: {datos['detalle']}")
     db.session.commit()
     os.remove(ruta)
     for uid, lista in por_usuario.items():
@@ -400,7 +404,7 @@ def aplicar(token):
             notificar_reasignacion(u, lista, current_user)
         except Exception:  # el correo no debe impedir la asignación
             current_app.logger.exception("No se pudo avisar la asignación a %s", u.usuario)
-    msg = f"Se asignaron {asignadas} caso(s) a {len(por_usuario)} usuario(s)."
+    msg = f"Se asignaron {asignadas} operación(es) a {len(por_usuario)} usuario(s)."
     if omitidas:
         msg += f" {omitidas} ya no estaban sin asignar y se omitieron."
     if nuevo:

@@ -242,8 +242,12 @@ def revisar_gestion(socio, tipo, form, momento_registro):
         return datos
     con_tercero = interlocutor == "tercero" and any(p.startswith("Con un tercero") for p in problemas)
     if reglas()["modo"] == "bloquear" or con_tercero:
+        pista = ""
+        if not form.get("fecha_contacto") and problemas_de_horario(momento):
+            pista = (" El CRM se puede usar a cualquier hora: si el contacto ocurrió dentro del horario permitido y lo "
+                     "está registrando después, indique la fecha y hora real en «Indicar otra hora de contacto».")
         raise ValueError("No se puede registrar esta gestión según la norma (LODC art. 49 y norma SPDP): "
-                         + " ".join(problemas))
+                         + " ".join(problemas) + pista)
     justificacion = (form.get("justificacion") or "").strip()
     if not justificacion:
         raise ValueError("Esta gestión tiene observaciones de cumplimiento: " + " ".join(problemas)

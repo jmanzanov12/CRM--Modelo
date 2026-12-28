@@ -4,7 +4,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h1 class="h4 mb-0"><i class="bi bi-trophy"></i> Metas y comparativo</h1>
   <form class="d-flex gap-2"><input type="month" name="mes" value="{{ mes }}" class="form-control form-control-sm"><button class="btn btn-sm btn-primary">Ver</button>
-    <button class="btn btn-sm btn-success" name="exportar" value="1"><i class="bi bi-file-earmark-excel"></i></button></form>
+    <button class="btn btn-sm btn-accion" name="exportar" value="1"><i class="bi bi-file-earmark-excel"></i></button></form>
 </div>
 <p class="text-muted small">Abogados, empresas de cobranza, gestores y oficiales lado a lado. Ordenado por avance de la meta de recuperación. Contactabilidad = gestiones en las que se habló con el socio, codeudor o garante. «Observadas» = gestiones con observación de la norma de contacto.</p>
 <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="mes" value="{{ mes }}">

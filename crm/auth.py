@@ -105,6 +105,12 @@ def login():
             flash(f"Usuario bloqueado por intentos fallidos. Intente en {minutos} minuto(s) o pida al "
                   "administrador que lo desbloquee.", "danger")
             return render_template("auth/login.html"), 429
+        if u and u.activo and u.check_password(clave) and u.doble_factor and u.totp_secreto:
+            from flask import session
+
+            session["2fa_uid"], session["2fa_desde"] = u.id, ahora().timestamp()
+            session["2fa_next"] = request.args.get("next")
+            return redirect(url_for("doble_factor.pedir_codigo"))
         if u and u.activo and u.check_password(clave):
             login_user(u)
             u.ultimo_ingreso = ahora()

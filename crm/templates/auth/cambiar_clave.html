@@ -7,8 +7,8 @@
   <div class="card-body">
     <form method="post">{{ csrf() }}
       <div class="mb-3"><label class="form-label">Clave actual</label><input class="form-control" type="password" name="actual" required></div>
-      <div class="mb-3"><label class="form-label">Clave nueva (mínimo 8 caracteres)</label><input class="form-control" type="password" name="nueva" minlength="8" required></div>
-      <div class="mb-3"><label class="form-label">Repita la clave nueva</label><input class="form-control" type="password" name="repetir" minlength="8" required></div>
+      <div class="mb-3"><label class="form-label">Clave nueva (mínimo 10 caracteres, con letras y números)</label><input class="form-control" type="password" name="nueva" minlength="10" required></div>
+      <div class="mb-3"><label class="form-label">Repita la clave nueva</label><input class="form-control" type="password" name="repetir" minlength="10" required></div>
       <button class="btn btn-primary">Guardar</button>
     </form>
   </div>

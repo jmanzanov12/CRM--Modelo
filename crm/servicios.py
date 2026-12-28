@@ -59,7 +59,7 @@ def _numerar(acuerdo):
 
 def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_cuotas, frecuencia_dias,
                   fecha, fecha_primera_cuota, observacion="", plan=None, deuda_original=None,
-                  valor_condonado=None, motivo_condonacion=None):
+                  valor_condonado=None, motivo_condonacion=None, formalidad=None):
     """Crea un acuerdo o acta. Con `plan` (lista de (fecha, valor, descripción)) las cuotas son libres:
     pueden tener distinto valor y fechas, incluidos abonos extraordinarios."""
     if plan:
@@ -93,6 +93,7 @@ def crear_acuerdo(operacion, usuario, tipo, monto_total, cuota_inicial, numero_c
         tipo=tipo, operacion_id=operacion.id, socio_id=operacion.socio_id, usuario_id=usuario.id, fecha=fecha,
         monto_total=monto_total, cuota_inicial=cuota_inicial, numero_cuotas=numero_cuotas,
         frecuencia_dias=frecuencia_dias, fecha_primera_cuota=fecha_primera_cuota, observacion=observacion,
+        formalidad="formal" if tipo == "acta" else (formalidad if formalidad in ("formal", "verbal") else "formal"),
     )
     # Deuda reconocida y condonación: si no se indica la deuda, se toma el saldo actual de la operación.
     deuda = a_decimal(deuda_original)
@@ -146,7 +147,8 @@ def aplicar_pago(operacion, monto, fecha=None, referencia=None, origen="manual",
     acuerdo = Acuerdo.query.filter_by(operacion_id=operacion.id, estado="vigente").order_by(Acuerdo.id.desc()).first()
     pago = Pago(operacion_id=operacion.id, socio_id=operacion.socio_id, acuerdo_id=acuerdo.id if acuerdo else None,
                 fecha=fecha, monto=monto, origen=origen, referencia=referencia,
-                usuario_id=usuario.id if usuario else None, responsable_id=operacion.asignado_a_id)
+                usuario_id=usuario.id if usuario else None, responsable_id=operacion.asignado_a_id,
+                calificacion=operacion.calificacion_riesgo, dias_mora=operacion.dias_mora)
     db.session.add(pago)
     if acuerdo:
         restante = monto
@@ -171,6 +173,9 @@ def modificar_plan(acuerdo, plan, usuario, motivo=""):
     """Reemplaza las cuotas aún no pagadas de un acuerdo por un nuevo plan. Las cuotas con pagos se conservan."""
     plan = normalizar_plan(plan)
     conservadas = [c for c in acuerdo.cuotas if (c.monto_pagado or 0) > 0]
+    # El plan anterior queda escrito en el historial de gestión (el historial nunca se pierde).
+    plan_anterior = "; ".join(f"{c.fecha_vencimiento:%d/%m/%Y} {c.monto}" for c in acuerdo.cuotas
+                              if c not in conservadas and c.fecha_vencimiento)
     for c in list(acuerdo.cuotas):
         if c not in conservadas:
             acuerdo.cuotas.remove(c)
@@ -189,7 +194,8 @@ def modificar_plan(acuerdo, plan, usuario, motivo=""):
         categoria="judicial" if acuerdo.operacion.tipo_cartera == "judicial" else "prejudicial",
         tipo="Modificación del plan de pagos", resultado="Acepta acuerdo de pago",
         observacion=f"{acuerdo.tipo_nombre}: total {anterior} → {acuerdo.monto_total}, "
-                    f"{len(plan)} cuota(s) pendientes nuevas." + (f" Motivo: {motivo}" if motivo else ""),
+                    f"{len(plan)} cuota(s) pendientes nuevas." + (f" Motivo: {motivo}" if motivo else "")
+                    + (f" Plan anterior reemplazado: {plan_anterior}." if plan_anterior else ""),
     )
     auditar("plan_modificado", f"Acuerdo #{acuerdo.id}: {len(plan)} cuotas nuevas. {motivo}", usuario)
     return acuerdo

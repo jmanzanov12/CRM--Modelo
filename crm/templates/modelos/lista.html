@@ -7,7 +7,7 @@
   {% if puede_editar %}<a class="btn btn-primary" href="{{ url_for('modelos.editar') }}"><i class="bi bi-plus-lg"></i> Nuevo modelo</a>{% endif %}
 </div>
 <div class="alert alert-info small">
-  <strong>¿Cómo funciona?</strong> Un modelo es un texto o un archivo Word con <strong>campos entre llaves</strong>, por ejemplo
+  <strong>Funcionamiento.</strong> Un modelo es un texto o un archivo Word con <strong>campos entre llaves</strong>, por ejemplo
   <code>{{ '{{nombre}}' }}</code>, <code>{{ '{{saldo_total}}' }}</code> o <code>{{ '{{tabla_pagos}}' }}</code>.
   Desde la ficha del socio elija <em>Generar documento</em> o <em>Enviar correo al socio</em>, y el sistema llena los campos con los datos de la cartera y del acuerdo de pago.
   Al registrar un acuerdo o acta también puede generar su documento en el mismo paso.

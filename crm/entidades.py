@@ -21,7 +21,9 @@ Hay dos formas de instalar el CRM para una entidad:
 Se configuran en instance/entidades.json (o el archivo indicado en CRM_ENTIDADES):
 
     {"entidades": [
-      {"clave": "entidad1", "nombre": "Cooperativa Uno", "dominio": "crm.entidad-uno.fin.ec"},
+      {"clave": "entidad1", "nombre": "Cooperativa Uno", "tipo": "cooperativa", "dominio": "crm.entidad-uno.fin.ec"},
+      {"clave": "b9q4", "nombre": "Banco Tres", "tipo": "banco", "dominio": "cobranza.banco-tres.com"},
+      {"clave": "m2v8", "nombre": "Estudio Jurídico Cuatro", "tipo": "abogados", "dominio": "crm.estudio-cuatro.ec"},
       {"clave": "x7k2", "nombre": "Cooperativa Dos",
        "config": {"DATABASE_URL": "postgresql://usuario:clave@servidor/crm_dos", "MAIL_FROM": "cobranzas@…"}}
     ]}
@@ -36,6 +38,9 @@ import re
 
 from config import INSTANCE_DIR, Config
 
+# Tipo de entidad (opcional en entidades.json, campo "tipo"): solo es una etiqueta para la consola del creador.
+TIPOS_ENTIDAD = {"cooperativa": "Cooperativa", "banco": "Banco", "empresa": "Empresa de cobranza",
+                 "abogados": "Abogado o estudio jurídico", "otra": "Otra"}
 CLAVE_VALIDA = re.compile(r"^[a-z0-9][a-z0-9_-]{0,29}$")
 RUTAS_RESERVADAS = {"static", "creador"}
 
@@ -59,6 +64,7 @@ def leer_entidades(ruta=None):
             raise ValueError(f"Clave de entidad repetida: {e['clave']}")
         claves.add(e["clave"])
         e.setdefault("nombre", e["clave"])
+        e["tipo"] = e.get("tipo") if e.get("tipo") in TIPOS_ENTIDAD else "cooperativa"
         doms = e.get("dominio") or []
         e["dominios"] = [d.strip().lower() for d in ([doms] if isinstance(doms, str) else doms) if d.strip()]
         for d in e["dominios"]:
@@ -159,12 +165,12 @@ def _app_raiz():
 # No lista entidades ni dice cuántas hay: cada usuario entra con la dirección que le dio su administrador.
 PAGINA_NEUTRA = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>CRM de Cobranza</title>
+<title>ManzCore 360</title>
 <link href="/static/vendor/bootstrap.min.css" rel="stylesheet"><link rel="icon" href="/static/iconos/icono-192.png"></head>
-<body class="d-flex align-items-center" style="min-height:100vh;background:linear-gradient(135deg,#0e1b2e 0%,#1c3150 60%,#0e1b2e 100%)">
+<body class="d-flex align-items-center" style="min-height:100vh;background:linear-gradient(135deg,#1b2a41 0%,#2a3f5f 60%,#1b2a41 100%)">
 <div class="container" style="max-width:480px"><div class="card shadow">
-<div class="text-center py-3" style="background:#0e1b2e;border-bottom:3px solid #c9973f;border-radius:.5rem .5rem 0 0">
+<div class="text-center py-3" style="background:#1b2a41;border-bottom:3px solid #8a9bb0;border-radius:.5rem .5rem 0 0">
 <img src="/static/iconos/logo-abogado.png" alt="" style="width:150px"></div><div class="card-body p-4 text-center">
-<h1 class="h5 mb-2">CRM de Cobranza</h1>
+<h1 class="h5 mb-2">ManzCore 360</h1>
 <p class="text-muted mb-0">Ingrese con la dirección que le entregó el administrador de su institución.</p>
 </div></div></div></body></html>"""
