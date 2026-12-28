@@ -190,6 +190,9 @@
 
 <div class="row g-3">
   <div class="col-lg-8">
+    {# ---------- Historial: el mes en curso a la vista, junto a «Registrar gestión» ---------- #}
+    {% include "socios/_historial.html" %}
+
     {# ---------- Operaciones ---------- #}
     <div class="card mb-3">
       <div class="card-header" id="operaciones"><i class="bi bi-folder2-open"></i> Operaciones ({{ activas|length }} activa{{ 's' if activas|length != 1 }})</div>
@@ -338,9 +341,6 @@
         {% else %}<tr><td colspan="5" class="text-center text-muted py-3">Sin datos de contacto. Use «Agregar».</td></tr>{% endfor %}</tbody></table></div>
       <datalist id="causasBaja">{% for x in contactos_mod.CAUSAS_BAJA %}<option value="{{ x }}">{% endfor %}</datalist>
     </div>
-
-    {# ---------- Historial ---------- #}
-    {% include "socios/_historial.html" %}
 
     {# ---------- Acuerdos y actas ---------- #}
     <div class="card mb-3" id="acuerdos">

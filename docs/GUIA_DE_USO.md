@@ -40,7 +40,8 @@ Se abre la **ficha del socio**, donde está todo en una sola pantalla:
 - Datos de contacto (toque el teléfono para llamar o el icono de WhatsApp para escribir).
 - Acuerdo vigente: en **verde** si está al día, en **rojo** si tiene cuotas vencidas.
 - Operaciones, saldos, días de mora y situación judicial.
-- Historial completo de gestiones, acuerdos, pagos y documentos. El historial va agrupado por mes y día, se filtra por
+- Historial completo de gestiones, acuerdos, pagos y documentos. El mes en curso va abierto junto a
+  «Registrar gestión» y los anteriores se despliegan con **+**; se filtra por
   día, mes o periodo y por quién hizo la gestión (una persona o el CRM), y el Excel o PDF sale con lo que se ve.
 
 ## 5. Registrar una gestión

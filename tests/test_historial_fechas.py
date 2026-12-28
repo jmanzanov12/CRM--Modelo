@@ -127,3 +127,30 @@ def test_menu_gestiones_por_socio_y_quien(app):
     assert total("quien=automatica") == 2 and total("quien=persona") == 4
     html = c.get(f"/gestiones?{rango}&q=perez&quien=automatica").get_data(as_text=True)
     assert "Correo automático" in html and "Visita de diciembre" not in html and "Mes anterior" in html
+
+
+def test_mes_en_curso_abierto_y_anteriores_plegados(monkeypatch):
+    class G:
+        automatica = False
+
+    def linea(*fechas):
+        return [{"tipo": "gestion", "fecha": f, "quien": "persona", "obj": G} for f in sorted(fechas, reverse=True)]
+
+    def estados(meses):
+        return [(m["clave"], m["estado"]) for m in meses]
+
+    monkeypatch.setattr(historial, "hoy", lambda: date(2026, 12, 28))
+    dic = [datetime(2026, 12, d, 9) for d in range(1, 13)]
+    nov = [datetime(2026, 11, d, 9) for d in range(1, 13)]
+    octubre = [datetime(2026, 10, 5, 9)]
+    assert estados(historial.agrupar(linea(*dic, *nov, *octubre))) == [
+        ("2026-12", "abierto"), ("2026-11", "cerrado"), ("2026-10", "cerrado")]
+    # A inicio de mes: completa hasta 10 con las últimas del mes anterior
+    meses = historial.agrupar(linea(*dic[:3], *nov, *octubre))
+    assert estados(meses) == [("2026-12", "abierto"), ("2026-11", "parcial"), ("2026-10", "cerrado")]
+    assert meses[1]["visibles"] == 7
+    # Sin gestiones este mes: se dice expresamente
+    meses = historial.agrupar(linea(*nov))
+    assert estados(meses) == [("2026-12", "abierto"), ("2026-11", "parcial")] and meses[0]["dias"] == []
+    assert historial.agrupar([]) == []
+    assert len(historial.del_mes(linea(*dic, *dic, *nov))) == 24 and len(historial.del_mes(linea(*nov, *octubre))) == 12

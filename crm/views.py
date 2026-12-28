@@ -210,7 +210,7 @@ def _contexto_ficha(socio_id):
 
     alivios = alivios_del_socio(socio.id, None if current_user.ve_todo else ids)
     return dict(
-        socio=socio, operaciones=operaciones, linea=linea, historial_meses=historial.agrupar(linea), acuerdos=acuerdos,
+        socio=socio, operaciones=operaciones, linea=linea, historial_meses=historial.agrupar(linea), linea_mes=historial.del_mes(linea), acuerdos=acuerdos,
         meses_informe=historial.meses_con_historial([(g.fecha_contacto or g.fecha) for g in gestiones_lista]),
         n_automaticas=sum(g.automatica for g in gestiones_lista), n_gestiones=len(gestiones_lista),
         alivios=alivios, alivio=alivio_actual(alivios), alivios_sustento=ids_con_sustento([a.id for a in alivios]),

@@ -106,14 +106,27 @@ def linea_de_tiempo(socio_id, gestiones, pagos):
     return linea
 
 
+A_LA_VISTA = 10  # gestiones que siempre quedan a la vista, aunque el mes en curso tenga menos
+
+
 def agrupar(linea):
-    """[{clave, nombre, gestiones, dias: [{clave, nombre, gestiones, items}]}] conservando el orden de la línea."""
+    """[{clave, nombre, gestiones, automaticas, estado, visibles, dias: [{clave, nombre, gestiones, items}]}] conservando
+    el orden de la línea.
+
+    `estado` es cómo aparece el mes en la ficha: el mes en curso «abierto» y los anteriores «cerrado». Si el mes en
+    curso tiene menos de A_LA_VISTA gestiones, los más recientes salen «parcial» con las que faltan (`visibles`)."""
+    if not linea:
+        return []
+    actual = hoy()
+    clave_actual = f"{actual:%Y-%m}"
     meses = []
+    if f"{linea[0]['fecha']:%Y-%m}" < clave_actual:  # aún sin movimientos este mes: se dice, no se omite
+        meses.append(_mes_vacio(clave_actual, actual))
     for item in linea:
         f = item["fecha"]
         clave_mes, clave_dia = f"{f:%Y-%m}", f"{f:%Y-%m-%d}"
         if not meses or meses[-1]["clave"] != clave_mes:
-            meses.append({"clave": clave_mes, "nombre": nombre_mes(f.year, f.month), "gestiones": 0, "dias": []})
+            meses.append(_mes_vacio(clave_mes, f))
         dias = meses[-1]["dias"]
         if not dias or dias[-1]["clave"] != clave_dia:
             dias.append({"clave": clave_dia, "nombre": f"{DIAS[f.weekday()].capitalize()} {f:%d/%m/%Y}",
@@ -122,4 +135,24 @@ def agrupar(linea):
         if item["tipo"] == "gestion":
             meses[-1]["gestiones"] += 1
             dias[-1]["gestiones"] += 1
+            meses[-1]["automaticas"] += item["quien"] == "automatica"
+    faltan = A_LA_VISTA
+    for m in meses:
+        if m["clave"] >= clave_actual:
+            m["estado"] = "abierto"
+        elif faltan > 0:
+            m["estado"] = "parcial" if m["gestiones"] > faltan else "abierto"
+            m["visibles"] = faltan
+        faltan -= m["gestiones"]
     return meses
+
+
+def _mes_vacio(clave, fecha):
+    return {"clave": clave, "nombre": nombre_mes(fecha.year, fecha.month), "gestiones": 0, "automaticas": 0,
+            "estado": "cerrado", "visibles": A_LA_VISTA, "dias": []}
+
+
+def del_mes(linea, minimo=12):
+    """Lo del mes en curso para la pantalla de registro; si es poco, al menos los últimos `minimo` movimientos."""
+    inicio = datetime.combine(hoy().replace(day=1), time())
+    return linea[:max(minimo, sum(x["fecha"] >= inicio for x in linea))]

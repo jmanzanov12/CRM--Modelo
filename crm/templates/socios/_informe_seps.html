@@ -3,7 +3,7 @@
   <form method="get" action="{{ url_for('normativa.informe', socio_id=socio.id) }}" id="formInformeSeps">
   <div class="modal-header"><h5 class="modal-title"><i class="bi bi-file-earmark-ruled"></i> Informe SEPS</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
   <div class="modal-body">
-    <p class="mb-2">¿Qué fechas debe cubrir el informe de {{ socio.nombre }}?</p>
+    <p class="mb-2">Fechas que cubre el informe de {{ socio.nombre }}:</p>
     <div class="opciones-informe">
       <div><div class="form-check"><input class="form-check-input" type="radio" name="periodo" value="mes" id="isMes" checked><label class="form-check-label" for="isMes">Un mes</label></div>
         <select class="form-select form-select-sm" name="mes" data-para="mes" aria-label="Mes del informe">{% for clave, nombre, n in meses_informe %}<option value="{{ clave }}">{{ nombre }} ({{ n }} {{ 'gestión' if n == 1 else 'gestiones' }})</option>{% endfor %}</select></div>
