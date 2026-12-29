@@ -51,7 +51,7 @@ def texto_tiempo(meses, dias):
     return " y ".join(partes)
 
 
-def _etapas_de_ejecucion():
+def etapas_de_ejecucion():
     return {c.valor.lower() for c in Catalogo.query.filter_by(grupo="estado_procesal", categoria="ejecucion")}
 
 
@@ -84,7 +84,7 @@ def juicios_sin_impulso(q_operaciones=None, fecha=None, desde_meses=1):
                          .filter(Gestion.operacion_id.in_(ids), Gestion.categoria == "judicial",
                                  Gestion.estado_procesal.isnot(None))):
         etapas[op_id].add(etapa)
-    ejecucion = _etapas_de_ejecucion()
+    ejecucion = etapas_de_ejecucion()
     salida = []
     for op in ops:
         if not sin_sentencia(op, etapas[op.id], ejecucion):

@@ -190,6 +190,9 @@ class Operacion(db.Model):
     tipo_proceso = db.Column(db.String(20))  # ver TIPOS_PROCESO
     # Calificación de riesgo enviada por el core (A1…E). Si no viene, se calcula (ver crm/riesgo.py).
     calificacion = db.Column(db.String(3))
+    # Garantía, si el core la envía: reduce la provisión que calcula el CRM (ver crm/riesgo.py).
+    tipo_garantia = db.Column(db.String(20))  # hipotecaria | autoliquidable (vacío = otra o sin dato)
+    valor_garantia = db.Column(db.Numeric(14, 2))
     # Estado que marca el core: «resolucion», «vencida» o «castigada» (VIGENTE no se guarda). Si no viene, el estado de la cartera
     # (preventiva, vigente, en resolución, vencida) se calcula con los días de mora (ver crm/riesgo.py).
     estado_cartera = db.Column(db.String(12))
@@ -1002,7 +1005,7 @@ class Reclamo(db.Model):
     respuesta = db.Column(db.Text)  # lo que contestó la cooperativa (resumen)
     resolucion = db.Column(db.Text)  # lo que resolvió u ordenó la autoridad (resumen)
     fecha_resolucion = db.Column(db.Date)
-    estado = db.Column(db.String(15), index=True)  # ver ESTADOS_RECLAMO
+    estado = db.Column(db.String(30), index=True)  # ver ESTADOS_RECLAMO
     regla = db.Column(db.String(20), index=True)  # ver REGLAS_RECLAMO
     instrucciones = db.Column(db.Text)  # «lo establecido»: qué se puede y qué no se puede hacer, visible para todos
     monto_controversia = db.Column(db.Numeric(14, 2))  # valor que reclama el socio (para el tablero)
@@ -1058,6 +1061,14 @@ class Reclamo(db.Model):
             if "cumplido" in estados and not any(e in ("vigente", "incumplido") for e in estados):
                 return False  # acuerdo cumplido: la cobranza vuelve a la normalidad
         return True
+
+    @property
+    def condonacion_por_aplicar(self):
+        """El acuerdo del reclamo ya se cumplió y se condonó un valor: lo que queda en el core no se debe cobrar."""
+        if self.cerrado or self.estado_efectivo != "con_acuerdo" or self.activo:
+            return False
+        return any(a.estado == "cumplido" and (a.monto_condonado or 0) > 0 and a.tipo != "condiciones_originales"
+                   for a in self.acuerdos_reclamo)
 
     @property
     def estado_nombre(self):

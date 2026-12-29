@@ -91,7 +91,32 @@ def regla_del_caso(operacion):
 
 def frena_automaticos(operacion):
     """True si los avisos automáticos de cobranza y la gestión automática no deben salir para este caso."""
-    return regla_del_caso(operacion) in REGLAS_QUE_FRENAN
+    return regla_del_caso(operacion) in REGLAS_QUE_FRENAN or condonacion_por_aplicar(operacion)
+
+
+def condonacion_por_aplicar(operacion):
+    """True si el socio ya cumplió su acuerdo o acta con condonación: el saldo que sigue en el core es lo condonado y
+    no se cobra. Termina cuando la cooperativa lo aplica y la operación sale de la cartera."""
+    if operacion is None:
+        return False
+    ultimo = Acuerdo.query.filter(Acuerdo.operacion_id == operacion.id, Acuerdo.estado != "anulado") \
+        .order_by(Acuerdo.id.desc()).first()
+    if ultimo and acuerdo_condonado(ultimo):
+        return True
+    return any(r.afecta(operacion.id) and r.condonacion_por_aplicar and anterior_al_reclamo(operacion, r)
+               for r in Reclamo.query.filter(Reclamo.socio_id == operacion.socio_id, Reclamo.cerrado.isnot(True)))
+
+
+def acuerdo_condonado(acuerdo):
+    """Acta o acuerdo ya cumplido en que se pactó una condonación (con su motivo, si no es acta)."""
+    return bool(acuerdo.estado == "cumplido" and (acuerdo.valor_condonado or 0) > 0
+                and (acuerdo.tipo == "acta" or acuerdo.motivo_condonacion))
+
+
+def anterior_al_reclamo(operacion, reclamo):
+    """Un crédito que llegó después del reclamo no queda frenado por una condonación que no le corresponde."""
+    return bool(reclamo.operacion_id or not operacion.creado or not reclamo.creado
+                or operacion.creado <= reclamo.creado)
 
 
 def caso_reservado(usuario, operacion):

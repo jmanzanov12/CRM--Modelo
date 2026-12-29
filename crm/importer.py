@@ -55,6 +55,8 @@ COLUMNAS = {
                    "mora_valor", "interes_por_mora", "interes_mora_atrasado"],
     "saldo_otros": ["otros", "otros_rubros", "otros_valores", "otros_cargos", "total_otros", "rubros", "otros_conceptos",
                     "otros_rubros_atrasados"],
+    "tipo_garantia": ["tipo_garantia", "tipo_de_garantia", "clase_garantia"],
+    "valor_garantia": ["valor_garantia", "valor_de_garantia", "monto_garantia", "avaluo_garantia"],
     "dias_mora": ["dias_mora", "mora", "dias_vencido", "dias_de_mora", "dias_atraso", "dias_mora_capital"],
     "cuotas_vencidas": ["cuotas_vencidas", "cuotas_en_mora", "cuotas_atrasadas", "dividendos_vencidos", "cuotas_cap_atrasado",
                         "cuotas_capital_atrasadas"],
@@ -89,7 +91,7 @@ COLUMNAS = {
 }
 OBLIGATORIAS = ("cedula", "nombre", "numero_operacion")
 CAMPOS_OPERACION_DINERO = ("monto_original", "saldo_capital", "saldo_vencido", "saldo_total", "valor_cuota",
-                           "saldo_interes", "saldo_mora", "saldo_otros")
+                           "saldo_interes", "saldo_mora", "saldo_otros", "valor_garantia")
 CAMPOS_SOCIO = ("telefono", "celular", "email", "direccion", "direccion_trabajo", "ciudad")
 CAMPOS_OPERACION_TEXTO = ("producto", "agencia", "garante", "numero_juicio", "juzgado", "estado_procesal",
                           "tipo_proceso")
@@ -421,7 +423,7 @@ def procesar_carga(filas, tipo_cartera, usuario=None, origen="excel", archivo=No
             if campo in CAMPOS_OPERACION_DINERO or campo in CAMPOS_OPERACION_TEXTO or campo in (
                 "dias_mora", "cuotas_vencidas", "fecha_concesion", "fecha_vencimiento", "cedula_garante",
                 "fecha_proximo_pago", "calificacion", "estado_cartera", "origen_operacion", "novacion", "gracia_meses",
-                "fecha_proximo_pago_capital"
+                "fecha_proximo_pago_capital", "tipo_garantia"
             ):
                 if valor is None:
                     continue
@@ -607,6 +609,8 @@ def _convertir(fila):
     if "calificacion" in fila:
         from .riesgo import normalizar_calificacion
         datos["calificacion"] = normalizar_calificacion(fila.get("calificacion"))
+    if "tipo_garantia" in fila:
+        datos["tipo_garantia"] = riesgo.normalizar_garantia(fila.get("tipo_garantia"))
     if "estado_cartera" in fila:
         # Si el core deja de marcarla (p. ej. se levantó el castigo), se limpia: por eso se guarda también el vacío.
         datos["estado_cartera"] = riesgo.normalizar_estado_cartera(fila.get("estado_cartera")) or ""

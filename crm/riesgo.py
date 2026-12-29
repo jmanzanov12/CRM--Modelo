@@ -192,6 +192,62 @@ def movimiento_estado(antes, despues):
     return "mejoró" if d < a else ("empeoró" if d > a else "se mantuvo")
 
 
+# --------------------------------------------------------------------------
+# Provisión calculada
+# --------------------------------------------------------------------------
+# Porcentaje mínimo de provisión sobre el capital en cada calificación (Codificación, Libro I, Título II, Capítulo XXXVI,
+# Sección V, arts. 60 y 61; presentación de la SEPS del 28-02-2023, cotejada el 29-12-2026: José confirma que la norma no
+# ha variado). La tabla del art. 59 de esa presentación rigió solo hasta el 31-12-2022. El administrador puede cambiarlo en «Porcentajes de Mi lista de hoy» si la norma cambia.
+TABLA_PROVISION = {"A1": 1, "A2": 2, "A3": 3, "B1": 6, "B2": 10, "C1": 20, "C2": 40, "D": 60, "E": 100}
+
+
+def normalizar_garantia(valor):
+    """'hipotecaria', 'autoliquidable' (depósitos o inversiones en garantía) o None."""
+    v = normalizar(str(valor or ""))
+    if "hipotec" in v:
+        return "hipotecaria"
+    return "autoliquidable" if "autoliquid" in v or "auto liquid" in v or "deposito" in v or "poliza" in v else None
+
+
+def siguiente(calif):
+    """La calificación a la que pasa si no paga (E es la última)."""
+    return CALIFICACIONES[min(CALIFICACIONES.index(calif) + 1, len(CALIFICACIONES) - 1)]
+
+
+def provision(op, calif=None, tabla=None):
+    """Provisión estimada: el porcentaje de la calificación por el saldo de capital. La garantía autoliquidable cubre
+    su valor; con garantía hipotecaria se provisiona sobre el 60 % del saldo, salvo en D y E. Ese 60 % supone un avalúo
+    hecho por peritos: si lo hicieron asesores, la SEPS toma el saldo completo (cargue la garantía sin «hipotecaria»)."""
+    calif = calif or de_operacion(op)
+    base = float(op.saldo_capital or op.saldo_total or 0)
+    garantia = getattr(op, "tipo_garantia", None)
+    if garantia == "autoliquidable":
+        base = max(base - float(op.valor_garantia if op.valor_garantia is not None else base), 0)
+    elif garantia == "hipotecaria" and calif not in ("D", "E"):
+        base *= 0.6
+    return round(base * float((tabla or TABLA_PROVISION)[calif]) / 100, 2)
+
+
+def dias_para_cambiar(op):
+    """(días que faltan, a qué pasa) para el próximo cambio de calificación o de estado, o None. Si el core marca la
+    calificación o el estado, ese cambio lo hace el core y no se calcula aquí."""
+    dias, cambios = int(op.dias_mora or 0), []
+    if not normalizar_calificacion(getattr(op, "calificacion", None)):
+        for calif, tope in zip(CALIFICACIONES, TABLA_SEPS[segmento(op.producto)]):
+            if dias <= tope:
+                cambios.append((tope + 1 - dias, siguiente(calif)))
+                break
+    if not normalizar_estado_cartera(getattr(op, "estado_cartera", None)):
+        nombres = {0: "Temprana", 30: "En resolución", 180: "Vencida"}
+        tope = next((t for _, t in LIMITES_ESTADO if dias <= t), None)
+        if tope is not None:
+            cambios.append((tope + 1 - dias, nombres[tope]))
+    if not cambios:
+        return None
+    menor = min(d for d, _ in cambios)
+    return menor, " y a ".join(t for d, t in cambios if d == menor)
+
+
 def explicacion(op):
     """Por qué la operación tiene su calificación: si la envió el core o con qué segmento y rango se calculó."""
     del_core = normalizar_calificacion(getattr(op, "calificacion", None))

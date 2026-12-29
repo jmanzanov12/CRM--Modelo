@@ -13,14 +13,23 @@ una aplicación más, con su icono. Sirve en Android y iPhone.
 
 ## 2. Mi lista de hoy
 
-Menú **Mi lista de hoy** (o el botón *Empezar mi lista de hoy* en Inicio). Muestra a sus socios
-ordenados por prioridad: cuotas de acuerdos vencidas, audiencias y plazos próximos, promesas
-incumplidas, acciones pendientes, días sin gestión, mora y saldo. Cada socio dice **por qué** está
-arriba.
+Menú **Mi lista de hoy** (o el botón *Empezar mi lista de hoy* en Inicio). Cada usuario ve solo los socios que
+tiene asignados; el administrador y el líder ven toda la cartera y pueden elegir un responsable. El orden es:
+
+1. **Con fecha fija:** audiencias, escritos, riesgo de abandono, gastos por pagar y llamadas agendadas.
+2. **Cada estado de cartera** (en resolución, temprana, vencida, castigada y preventiva), de mayor a menor prioridad.
+   La prioridad es un porcentaje que suma cinco criterios: la provisión que genera el socio si no paga, los
+   incumplimientos, los días de mora, lo que está por cumplirse y el tiempo sin gestión.
+3. **Fuera de la lista:** socios que hoy no se deben gestionar (cobranza suspendida por un reclamo, alivio vigente, acuerdo
+   al día…). Lea el motivo antes de hacer algo.
+
+Cada fila dice **por qué** está ahí y **qué hacer**. La provisión es estimada: el porcentaje que corresponde a la
+calificación, según los días de mora, por el saldo de capital. El administrador cambia los porcentajes en
+*Administración → Porcentajes de Mi lista*.
 
 Toque **Empezar / siguiente socio**: se abre la ficha del socio más urgente. Registre la gestión y toque
-**Siguiente socio**; si no puede atenderlo ahora, **Saltar este socio**. Los que ya gestionó hoy bajan
-al final.
+**Siguiente socio**; si no puede atenderlo ahora, **Saltar este socio**. Los que ya gestionó hoy pasan al final. Los
+avisos automáticos no cuentan como gestión.
 
 ## 3. La pantalla de inicio
 
