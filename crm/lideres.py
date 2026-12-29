@@ -80,7 +80,7 @@ def _exportar_lista(r):
         "Orden", "Socio", "Cédula", "Dónde sale", "Operación", "Juicio", "Tipo de cartera", "Estado de cartera",
         "Responsable", "Días de mora", "Saldo de capital", "Saldo total", "Calificación", "Provisión estimada hoy",
         "Provisión estimada si no paga", *[f"{v} %" for v in prelacion.CRITERIOS.values()], "Prioridad %", "Motivo",
-        "Qué hacer", "Avisos", "Gestionado hoy"], filas)
+        "Gestión a realizar", "Avisos", "Gestionado hoy"], filas)
 
 
 @bp.route("/mi-lista/siguiente")
