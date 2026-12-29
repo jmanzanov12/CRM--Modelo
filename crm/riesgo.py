@@ -195,9 +195,9 @@ def movimiento_estado(antes, despues):
 # --------------------------------------------------------------------------
 # Provisión calculada
 # --------------------------------------------------------------------------
-# Porcentaje mínimo de provisión sobre el capital en cada calificación (SEPS, «Calificación de activos de riesgo y
-# constitución de provisiones», 28-02-2023; Codificación, Libro I, Título II, Capítulo XXXVI, Sección V). El
-# administrador puede cambiarlo en «Porcentajes de Mi lista de hoy» si la norma cambia.
+# Porcentaje mínimo de provisión sobre el capital en cada calificación (Codificación, Libro I, Título II, Capítulo XXXVI,
+# Sección V, arts. 60 y 61; presentación de la SEPS del 28-02-2023, cotejada el 29-12-2026: José confirma que la norma no
+# ha variado). La tabla del art. 59 de esa presentación rigió solo hasta el 31-12-2022. El administrador puede cambiarlo en «Porcentajes de Mi lista de hoy» si la norma cambia.
 TABLA_PROVISION = {"A1": 1, "A2": 2, "A3": 3, "B1": 6, "B2": 10, "C1": 20, "C2": 40, "D": 60, "E": 100}
 
 
@@ -216,7 +216,8 @@ def siguiente(calif):
 
 def provision(op, calif=None, tabla=None):
     """Provisión estimada: el porcentaje de la calificación por el saldo de capital. La garantía autoliquidable cubre
-    su valor; con garantía hipotecaria se provisiona sobre el 60 % del saldo, salvo en D y E."""
+    su valor; con garantía hipotecaria se provisiona sobre el 60 % del saldo, salvo en D y E. Ese 60 % supone un avalúo
+    hecho por peritos: si lo hicieron asesores, la SEPS toma el saldo completo (cargue la garantía sin «hipotecaria»)."""
     calif = calif or de_operacion(op)
     base = float(op.saldo_capital or op.saldo_total or 0)
     garantia = getattr(op, "tipo_garantia", None)

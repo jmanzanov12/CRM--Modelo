@@ -14,7 +14,7 @@
 <div class="card-footer bg-white small text-muted">En castigada, «Provisión» es el valor por recuperar, porque ya está provisionada al 100 %.</div></div>
 <div class="card mb-3"><div class="card-header bg-white fw-semibold">Provisión sobre el capital en cada calificación</div><div class="card-body">
 <div class="d-flex flex-wrap gap-2">{% for c, v in tabla.items() %}<label class="small" style="width:92px"><b>{{ c }}</b> <span class="text-muted">%</span><input class="form-control form-control-sm text-end" type="number" min="0" max="100" step="any" required name="provision_{{ c }}" title="{{ NOMBRES_RIESGO[c] }}" value="{{ request.form.get('provision_' ~ c, '%g'|format(v)) }}"></label>{% endfor %}</div>
-<p class="small text-muted mt-3 mb-0">Valores iniciales: porcentajes mínimos de la tabla de la SEPS para cooperativas. La provisión es estimada: este porcentaje por el saldo de capital, con la calificación que corresponde a los días de mora. Cámbielos si la norma cambia.</p></div></div>
+<p class="small text-muted mt-3 mb-0">Valores iniciales: porcentajes mínimos de la norma para cooperativas (arts. 60 y 61, según la SEPS). La provisión es estimada: este porcentaje por el saldo de capital, con la calificación que corresponde a los días de mora. Cámbielos si la norma cambia.</p></div></div>
 <div class="d-flex gap-2"><button class="btn btn-primary">Guardar porcentajes</button>
 <button class="btn btn-outline-secondary" name="restablecer" value="1" formnovalidate>Volver a los iniciales</button></div></form>
 <script>
