@@ -206,7 +206,8 @@ body.embebido .contenido { margin-left: 0; padding-bottom: 0; }
 .form-select optgroup { font-weight: 600; }
 .form-select option { font-weight: 400; }
 .btn:not(.btn-sm):not(.btn-lg) { --bs-btn-font-size: .875rem; }
-.btn-lg { --bs-btn-font-size: 1rem; }
+/* Tamaño ejecutivo: los botones de acción principal no son más grandes que los demás (José, 29-12-2026) */
+.btn-lg { --bs-btn-font-size: .875rem; --bs-btn-padding-y: .45rem; --bs-btn-padding-x: 1rem; --bs-btn-border-radius: .375rem; }
 #form-gestion > .card-header { gap: .5rem; }
 #form-gestion > .card-header .btn { font-size: .75rem; }
 #btnUbicacion, #formGestion [data-tomar] { padding-left: .3rem; padding-right: .3rem; font-size: .8rem; }
