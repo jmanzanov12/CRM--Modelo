@@ -1,0 +1,99 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Cambios por entidad</title><link href="/static/vendor/bootstrap.min.css" rel="stylesheet">
+<link href="/static/vendor/bootstrap-icons.min.css" rel="stylesheet"><style>
+body{background:#f3f5f8;--azul:#2f5d8a}.btn-primary{--bs-btn-bg:#2f5d8a;--bs-btn-border-color:#2f5d8a;--bs-btn-hover-bg:#244a70;--bs-btn-hover-border-color:#244a70}
+.btn-outline-primary{--bs-btn-color:#2f5d8a;--bs-btn-border-color:#2f5d8a;--bs-btn-hover-bg:#2f5d8a;--bs-btn-hover-border-color:#2f5d8a}
+th.ent,td.ent{text-align:center;min-width:150px}.tabla thead th{background:#e9eef5}.grupo td{background:#f7f9fc!important;color:#1b2a41}
+.interruptor{border:0;background:none;padding:4px 8px;line-height:1.2}.interruptor i{display:inline-block;width:42px;height:22px;border-radius:12px;background:#7d8896;position:relative}
+.interruptor i:after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:3px;left:3px}.interruptor.si i{background:var(--azul)}.interruptor.si i:after{left:23px}
+.interruptor span{display:block;font-size:.8rem;color:#5b6675;margin-top:2px}.interruptor:focus-visible{outline:2px solid var(--azul);border-radius:6px}
+</style></head><body>
+{% macro oculto() %}<input type="hidden" name="_csrf" value="{{ csrf }}">{% endmacro %}
+{% macro motivo(id) %}<label class="form-label" for="{{ id }}">Motivo</label><input id="{{ id }}" name="motivo" class="form-control" required minlength="5" maxlength="300" placeholder="Quién lo pidió y con qué documento">{% endmacro %}
+<nav class="navbar" style="background:#1b2a41;border-bottom:3px solid #8a9bb0"><div class="container-xl">
+<span class="navbar-brand text-white"><img src="/static/iconos/logo-abogado.png" alt="" style="height:34px"> Consola del creador</span>
+<div class="d-flex gap-2"><a class="btn btn-sm btn-outline-light" href="{{ url_for('inicio') }}">Administradores</a>
+<form method="post" action="{{ url_for('salir') }}">{{ oculto() }}<button class="btn btn-sm btn-outline-light">Salir</button></form></div></div></nav>
+<main class="container-xl py-4">
+{% if exposicion %}<div class="alert alert-warning py-2">Versión de muestra con entidades ficticias. Aquí los cambios rigen en el acto; en una entidad real viajan en su paquete.</div>{% endif %}
+{% if aviso %}<div class="alert alert-{{ aviso[0] }}" role="alert">{{ aviso[1] }}</div>{% endif %}
+<h1 class="h4 mb-1">Cambios por entidad</h1>
+<p class="text-muted">Usted define qué lleva cada entidad. Solo usted ve esta pantalla, y aquí no hay cartera ni datos de socios. Programa base: versión {{ version }}.</p>
+
+<h2 class="h5 mt-4">Entidades</h2>
+<div class="row g-3">{% for e in fichas if not e.archivada %}<div class="col-lg-6"><div class="card h-100 shadow-sm"><div class="card-body">
+<div class="d-flex justify-content-between gap-2"><div><div class="fw-bold">{{ e.nombre }}</div><div class="small text-muted">{{ e.tipo_txt }} · {{ 'En este servidor' if e.alojada else 'Servidor propio' }}</div></div>
+<span class="badge align-self-start {{ 'text-bg-light border' if e.al_dia else 'text-bg-warning' }}">{{ 'Al día' if e.al_dia else (('Falta aplicar' if e.alojada else 'Falta generar') if e.generar else 'Falta instalar') }}</span></div>
+<div class="my-2">Versión instalada: <strong>{{ e.instalado.version if e.instalado else 'ninguna' }}</strong>{% if e.instalado %} <span class="text-muted small">({{ e.instalado.instalado }})</span>{% endif %}</div>
+<form method="post" action="{{ url_for('generar_paquete', clave=e.clave) }}" class="row g-2 align-items-end">{{ oculto() }}<div class="col-sm">{{ motivo('mp-' ~ e.clave) }}</div>
+<div class="col-sm-auto"><button class="btn {{ 'btn-primary' if e.generar else 'btn-outline-primary' }} w-100">{{ 'Aplicar cambios' if e.alojada else 'Generar paquete' }}</button></div></form>
+{% if e.paquetes %}<details class="mt-3"><summary>Paquetes ({{ e.paquetes|length }})</summary><ul class="list-group list-group-flush small">
+{% for p in e.paquetes|reverse %}<li class="list-group-item px-0"><div class="d-flex flex-wrap justify-content-between gap-2"><span><strong>{{ p.version }}</strong> · {{ p.fecha }} · {{ p.motivo }}<br>{{ 'Instalada: ' ~ p.instalado if p.instalado else 'Sin instalar' }}</span>
+{% if p.archivo and not exposicion %}<a class="btn btn-sm btn-outline-primary align-self-start" href="{{ url_for('descargar_paquete', clave=e.clave, version=p.version) }}"><i class="bi bi-download"></i> Descargar</a>{% endif %}</div>
+{% if p.archivo %}<div class="text-muted text-break">Huella SHA-256: {{ p.sha256 }}</div>
+<form method="post" action="{{ url_for('marcar_instalado', clave=e.clave) }}" class="d-flex flex-wrap gap-2 mt-1">{{ oculto() }}<input type="hidden" name="version" value="{{ p.version }}"><input type="date" name="fecha" value="{{ hoy }}" class="form-control form-control-sm" style="width:auto" aria-label="Fecha de instalación" required><button class="btn btn-sm btn-outline-secondary">Es la versión instalada</button></form>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+{% if not e.alojada %}<details class="mt-2"><summary class="small text-muted">Archivar</summary><form method="post" action="{{ url_for('archivar_entidad', clave=e.clave) }}">{{ oculto() }}{{ motivo('ma-' ~ e.clave) }}<button class="btn btn-sm btn-outline-secondary mt-2">Archivar entidad</button></form></details>{% endif %}
+</div></div></div>{% else %}<div class="col-12 text-muted">Aún no hay entidades. Registre la primera.</div>{% endfor %}</div>
+<details class="card mt-3"><summary class="card-header bg-white fw-semibold">Registrar una entidad con servidor propio</summary><form method="post" action="{{ url_for('crear_entidad') }}" class="card-body row g-3">{{ oculto() }}
+<div class="col-md-5"><label class="form-label" for="en">Nombre</label><input id="en" name="nombre" class="form-control" required minlength="3" maxlength="120"></div>
+<div class="col-md-3"><label class="form-label" for="et">Tipo</label><select id="et" name="tipo" class="form-select">{% for k, v in TIPOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+<div class="col-md-4"><label class="form-label" for="eo">Otros nombres o siglas</label><input id="eo" name="otros_nombres" class="form-control" maxlength="200" placeholder="Separados por comas"><div class="form-text">Se usan para comprobar que ningún otro paquete la mencione.</div></div>
+<div class="col-12"><button class="btn btn-primary">Registrar</button></div></form></details>
+
+<h2 class="h5 mt-4">Qué lleva cada una</h2>
+<div class="card shadow-sm"><div class="table-responsive"><table class="table tabla align-middle mb-0"><thead><tr><th style="min-width:240px">Cambio</th>{% for e in entidades %}<th class="ent">{{ e.nombre }}</th>{% endfor %}<th></th></tr></thead><tbody>
+{% for tipo, titulo, ayuda in [('especial', 'Funciones especiales', 'pedidas por una entidad'), ('mejora', 'Mejoras generales', 'usted elige a quién y cuándo')] %}
+<tr class="grupo"><td colspan="{{ entidades|length + 2 }}"><strong>{{ titulo }}</strong> <span class="text-muted small">{{ ayuda }}</span></td></tr>
+{% for f in grupos[tipo] %}<tr><td><strong>{{ f.nombre }}</strong><div class="small text-muted">{{ f.descripcion }}</div></td>
+{% for c in f.celdas %}<td class="ent"><button type="button" class="interruptor {{ 'si' if c.incluido }}" role="switch" aria-checked="{{ 'true' if c.incluido else 'false' }}" aria-label="{{ f.nombre }} en {{ c.nombre }}" data-bs-toggle="modal" data-bs-target="#confirmar" data-funcion="{{ f.clave }}" data-clave="{{ c.clave }}" data-incluir="{{ 0 if c.incluido else 1 }}" data-texto="{{ 'Retirar' if c.incluido else 'Incluir' }} «{{ f.nombre }}» {{ 'de' if c.incluido else 'en' }} {{ c.nombre }}"><i></i><span>{{ c.estado }}</span></button></td>{% endfor %}
+<td class="text-end">{% if entidades %}<button class="btn btn-sm btn-outline-primary text-nowrap" data-bs-toggle="modal" data-bs-target="#confirmar" data-funcion="{{ f.clave }}" data-clave="todas" data-incluir="1" data-texto="Incluir «{{ f.nombre }}» en todas las entidades">Incluir en todas</button>{% endif %}</td></tr>
+{% else %}<tr><td colspan="{{ entidades|length + 2 }}" class="text-muted">No hay ninguna por ahora.</td></tr>{% endfor %}{% endfor %}
+<tr class="grupo"><td colspan="{{ entidades|length + 2 }}"><strong>Normas</strong> <span class="text-muted small">generales, por tipo de entidad o propias de una sola</span></td></tr>
+{% for n in normas %}<tr><td><strong>{{ n.nombre }}</strong><div class="small">{{ n.alcance_txt }} · desde {{ n.desde|dia }}{% if n.hasta %} hasta {{ n.hasta|dia }}{% endif %}</div><div class="small text-muted">{{ n.resumen }}{% if n.fuente %}<br>{{ n.fuente }}{% endif %}</div></td>
+{% for c in n.celdas %}<td class="ent small">{% if c.incluido %}<i class="bi bi-check-circle-fill" style="color:#2f5d8a"></i> {{ c.estado }}{% else %}<span class="text-muted">No le aplica</span>{% endif %}</td>{% endfor %}
+<td>{% if not n.hasta %}<details><summary class="small text-nowrap">Poner fecha final</summary><form method="post" action="{{ url_for('cerrar_norma', norma_id=n.id) }}" style="min-width:200px">{{ oculto() }}<label class="form-label" for="nh-{{ n.id }}">Rige hasta</label><input id="nh-{{ n.id }}" type="date" name="hasta" class="form-control form-control-sm" required>{{ motivo('mn-' ~ n.id) }}<button class="btn btn-sm btn-outline-secondary mt-2">Guardar</button></form></details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="{{ entidades|length + 2 }}" class="text-muted">No hay normas publicadas: rigen los valores iniciales del programa.</td></tr>{% endfor %}
+</tbody></table></div></div>
+
+<details class="card mt-3"><summary class="card-header bg-white fw-semibold">Publicar un cambio de norma</summary><form method="post" action="{{ url_for('publicar_norma') }}" class="card-body row g-3" id="norma">{{ oculto() }}
+<div class="col-md-6"><label class="form-label" for="np">Qué cambia</label><select id="np" name="parametro" class="form-select">{% for k, v in PARAMETROS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+<div class="col-md-3"><label class="form-label" for="nd">Rige desde</label><input id="nd" type="date" name="desde" class="form-control" required></div>
+<div class="col-md-3"><label class="form-label" for="nf">Rige hasta (opcional)</label><input id="nf" type="date" name="hasta" class="form-control"></div>
+<fieldset class="col-12" data-p="provision"><legend class="fs-6 fw-semibold">Provisión sobre el capital (%)</legend><div class="d-flex flex-wrap gap-2">{% for c in CALIFICACIONES %}<label style="width:84px">{{ c }}<input class="form-control form-control-sm" name="provision_{{ c }}" type="number" min="0" max="100" step="any" value="{{ iniciales.provision[c] }}" required></label>{% endfor %}</div></fieldset>
+<fieldset class="col-12" data-p="calificacion"><legend class="fs-6 fw-semibold">Hasta cuántos días de mora llega cada calificación (E es todo lo que pasa de D)</legend><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Crédito</th>{% for c in CALIFICACIONES[:-1] %}<th>{{ c }}</th>{% endfor %}</tr></thead><tbody>{% for s, nombre in SEGMENTOS.items() %}<tr><td>{{ nombre }}</td>{% for c in CALIFICACIONES[:-1] %}<td><input aria-label="{{ nombre }}, {{ c }}" class="form-control form-control-sm" style="min-width:64px" name="dias_{{ s }}_{{ c }}" type="number" min="0" max="3650" value="{{ iniciales.calificacion[s][loop.index0] }}" required></td>{% endfor %}</tr>{% endfor %}</tbody></table></div></fieldset>
+<fieldset class="col-12" data-p="contacto"><legend class="fs-6 fw-semibold">Contacto con el socio</legend><div class="d-flex flex-wrap gap-3 mb-2">{% for d in DIAS %}<label><input type="checkbox" name="dias" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in iniciales.contacto.dias }}> {{ d }}</label>{% endfor %}</div><div class="d-flex flex-wrap gap-3"><label>Desde<input type="time" name="hora_desde" class="form-control" value="{{ iniciales.contacto.desde }}" required></label><label>Hasta<input type="time" name="hora_hasta" class="form-control" value="{{ iniciales.contacto.hasta }}" required></label><label>Máximo por día y medio<input type="number" name="maximo" min="1" max="10" class="form-control" value="{{ iniciales.contacto.maximo }}" required></label></div></fieldset>
+<fieldset class="col-md-4" data-p="sbu"><label class="form-label" for="ns">Valor en dólares</label><input id="ns" name="sbu" type="number" min="1" step="0.01" class="form-control" value="{{ iniciales.sbu }}" required></fieldset>
+<fieldset class="col-md-4" data-p="abandono"><label class="form-label" for="na">Meses sin impulso</label><input id="na" name="abandono" type="number" min="1" max="120" class="form-control" value="{{ iniciales.abandono }}" required></fieldset>
+<div class="col-12"><div class="form-label">A quién se aplica</div>
+<label class="me-3"><input type="radio" name="alcance" value="entidades" checked> Solo a estas entidades</label><label class="me-3"><input type="radio" name="alcance" value="tipo"> A un tipo de entidad</label><label><input type="radio" name="alcance" value="todas"> A todas</label></div>
+<div class="col-12" data-a="entidades">{% for e in entidades %}<label class="me-3"><input type="checkbox" name="claves" value="{{ e.clave }}"> {{ e.nombre }}</label>{% endfor %}</div>
+<div class="col-md-4" data-a="tipo"><select name="tipo" class="form-select" aria-label="Tipo de entidad">{% for k, v in TIPOS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+<div class="col-md-6"><label class="form-label" for="nfu">Norma o documento</label><input id="nfu" name="fuente" class="form-control" maxlength="200"><div class="form-text">Lo ve la entidad. No escriba nombres de otros clientes.</div></div>
+<div class="col-md-6">{{ motivo('mnu') }}<div class="form-text">Solo lo ve usted.</div></div>
+<div class="col-12"><button class="btn btn-primary">Publicar norma</button><div class="form-text">Si hay varias, la propia de la entidad manda sobre la de su tipo, y esta sobre la general.</div></div></form></details>
+
+<h2 class="h5 mt-4">Historial</h2>
+<div class="card shadow-sm"><div class="table-responsive" style="max-height:420px"><table class="table table-sm mb-0"><thead><tr><th>Fecha</th><th>Cambio</th><th>Entidad</th><th>Detalle</th><th>Motivo</th></tr></thead><tbody>
+{% for h in historial %}<tr><td class="text-nowrap">{{ h.fecha }}</td><td>{{ h.accion }}</td><td>{{ h.entidades|join(', ') }}</td><td>{{ h.detalle }}</td><td>{{ h.motivo }}</td></tr>{% else %}<tr><td colspan="5" class="text-muted">Sin cambios todavía.</td></tr>{% endfor %}</tbody></table></div></div>
+{% for e in fichas if e.archivada %}{% if loop.first %}<h2 class="h5 mt-4">Archivadas</h2>{% endif %}<form method="post" action="{{ url_for('archivar_entidad', clave=e.clave) }}" class="d-flex flex-wrap gap-2 align-items-end mb-2">{{ oculto() }}<strong>{{ e.nombre }}</strong><div>{{ motivo('mr-' ~ e.clave) }}</div><button class="btn btn-sm btn-outline-secondary">Reactivar</button></form>{% endfor %}
+</main>
+<div class="modal fade" id="confirmar" tabindex="-1" aria-labelledby="confTitulo"><div class="modal-dialog"><form method="post" action="{{ url_for('cambiar_funcion') }}" class="modal-content">{{ oculto() }}
+<input type="hidden" name="funcion"><input type="hidden" name="clave"><input type="hidden" name="incluir">
+<div class="modal-header"><h2 class="modal-title fs-5" id="confTitulo"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+<div class="modal-body"><p id="confAyuda"></p>{{ motivo('mf') }}</div>
+<div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Confirmar</button></div></form></div></div>
+<script src="/static/vendor/bootstrap.bundle.min.js"></script><script>
+document.getElementById('confirmar').addEventListener('show.bs.modal', e => {
+  const b = e.relatedTarget.dataset, f = e.target.querySelector('form');
+  for (const c of ['funcion', 'clave', 'incluir']) f.elements[c].value = b[c];
+  document.getElementById('confTitulo').textContent = b.texto;
+  document.getElementById('confAyuda').textContent = (b.clave === 'todas' ? 'Llegará a todas las entidades activas.' : 'Las demás entidades no cambian ni reciben aviso.') + (b.incluir === '0' ? ' La información registrada se conserva.' : '');
+});
+const n = document.getElementById('norma');
+function mostrar() {
+  n.querySelectorAll('[data-p]').forEach(x => { const v = x.dataset.p === n.elements.parametro.value; x.hidden = !v; x.disabled = !v; });
+  n.querySelectorAll('[data-a]').forEach(x => x.hidden = x.dataset.a !== n.elements.alcance.value);
+}
+n.addEventListener('change', mostrar); mostrar();
+</script></body></html>

@@ -9,7 +9,7 @@ from docx.shared import Cm, Pt, RGBColor
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 
-from . import exportar, historial
+from . import exportar, historial, normas
 from .auth import puede_ver_socio, rol_requerido
 from .cumplimiento import (DIAS_SEMANA, INICIATIVA_SOCIO, INTERLOCUTORES, MARCO_NORMATIVO, MEDIOS, POR_DEFECTO,
                            evaluar_historial, feriados_sugeridos, medio_de, medios_bloqueados, reglas)
@@ -45,6 +45,14 @@ def configurar():
         if desde >= hasta:
             flash("La hora de inicio debe ser anterior a la de fin.", "danger")
             return redirect(url_for("normativa.configurar"))
+        norma = normas.vigente("contacto")
+        if norma:
+            v = norma["valor"]
+            if ({int(d) for d in dias} - set(v["dias"]) or desde < v["desde"] or hasta > v["hasta"]
+                    or (request.form.get("maximo", type=int) or 1) > v["maximo"]):
+                flash("Sus reglas pueden ser más estrictas que la norma vigente, pero no más amplias: "
+                      + normas.resumen("contacto", v) + ".", "danger")
+                return redirect(url_for("normativa.configurar"))
         _guardar("cumplimiento_dias", ",".join(sorted(set(dias))))
         _guardar("cumplimiento_desde", desde)
         _guardar("cumplimiento_hasta", hasta)
@@ -59,6 +67,7 @@ def configurar():
         return redirect(url_for("normativa.configurar"))
     fila_2f = db.session.get(Configuracion, "doble_factor_obligatorio")
     return render_template("normativa/configurar.html", doble_factor_obligatorio=bool(fila_2f and fila_2f.valor == "1"),
+                           norma_contacto=normas.vigente("contacto"), resumen_norma=normas.resumen,
                            r=reglas(), DIAS_SEMANA=DIAS_SEMANA, MARCO=MARCO_NORMATIVO,
                            por_defecto=POR_DEFECTO, anio=ahora().year)
 

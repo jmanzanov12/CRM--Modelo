@@ -108,6 +108,9 @@ def create_app(config_class=Config):
     from .reasignaciones import bp as reasignaciones_bp
 
     app.register_blueprint(reasignaciones_bp)
+    from .paquete import registrar_opcionales
+
+    registrar_opcionales(app)  # funciones propias de la entidad, según su paquete
 
     # Filtros para las plantillas HTML
     def estatico(nombre):
@@ -306,17 +309,6 @@ def registrar_comandos(app):
         db.session.add(u)
         db.session.commit()
         click.echo(f"Administrador listo. Usuario: {usuario}  Clave: {clave}")
-
-    @app.cli.command("clave-creador")
-    def clave_creador():
-        """Genera el hash de la clave de la consola del creador (la clave no se guarda en ningún lado)."""
-        from werkzeug.security import generate_password_hash
-
-        clave = click.prompt("Clave del creador (mínimo 12 caracteres)", hide_input=True, confirmation_prompt=True)
-        if len(clave) < 12:
-            raise click.ClickException("La clave debe tener al menos 12 caracteres.")
-        click.echo("Agregue esta línea al archivo .env del servidor (o como variable de entorno):")
-        click.echo(f"CRM_CREADOR_CLAVE_HASH={generate_password_hash(clave)}")
 
     @app.cli.command("respaldar")
     def respaldar_cmd():

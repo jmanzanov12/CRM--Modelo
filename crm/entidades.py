@@ -92,6 +92,7 @@ def config_de(entidad, base=Config):
         "NOMBRE_INSTITUCION": entidad["nombre"],
         "SQLALCHEMY_DATABASE_URI": extra.pop("DATABASE_URL", None) or "sqlite:///" + os.path.join(carpeta, "crm.db"),
         "UPLOAD_FOLDER": extra.pop("UPLOAD_FOLDER", None) or os.path.join(carpeta, "documentos"),
+        "ARCHIVO_PAQUETE": os.path.join(carpeta, "paquete.json"),
         # Cada entidad firma sus sesiones con su propia clave, y su cookie solo se envía a su propia
         # dirección: una sesión abierta en una entidad no sirve en otra, y el navegador no le muestra
         # a una entidad las cookies (ni los nombres) de las demás.
@@ -121,6 +122,7 @@ class Despachador:
     def __init__(self, entidades, apps, consola=None):
         from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
+        self.consola = consola
         self.por_dominio = {d: apps[e["clave"]] for e in entidades for d in e["dominios"]}
         por_ruta = {f"/{e['clave']}": apps[e["clave"]] for e in entidades if not e["dominios"]}
         raiz = _app_raiz()

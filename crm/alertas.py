@@ -119,11 +119,11 @@ def calcular_alertas(usuario):
                                gj.fecha_limite, gj.operacion.socio, gj.operacion))
 
     # Riesgo de abandono: juicios sin sentencia con un mes o más sin avance procesal útil (COGEP arts. 245-247)
-    from .abandono import DIARIO_DESDE, juicios_sin_impulso, texto_tiempo, tiempo_sin_gestion
+    from .abandono import diario_desde, juicios_sin_impulso, texto_tiempo, tiempo_sin_gestion
 
     for op, ultimo, meses, limite in juicios_sin_impulso(operaciones_visibles(usuario, Operacion.query), h)[:LIMITE]:
         restan = (limite - h).days
-        alertas.append(_alerta("abandono", "danger" if meses >= DIARIO_DESDE else ("warning" if meses >= 3 else "info"),
+        alertas.append(_alerta("abandono", "danger" if meses >= diario_desde() else ("warning" if meses >= 3 else "info"),
                                f"Riesgo de abandono: {texto_tiempo(*tiempo_sin_gestion(ultimo, h))} sin avance procesal",
                                f"Último avance útil {ultimo:%d/%m/%Y}; "
                                + (f"faltan {restan} días para el abandono ({limite:%d/%m/%Y})" if restan > 0

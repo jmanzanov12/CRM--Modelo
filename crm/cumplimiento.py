@@ -12,6 +12,7 @@ administrador en *Cumplimiento normativo*; los valores por defecto son los del a
 """
 from datetime import date, datetime, time, timedelta
 
+from . import normas
 from .models import Configuracion, Gestion, db
 
 MEDIOS = {
@@ -74,7 +75,7 @@ def reglas():
     datos = {**POR_DEFECTO, **{k: v for k, v in Configuracion.valores().items()
                                 if k.startswith("cumplimiento_") and v not in (None, "")}}
     dias = {int(x) for x in datos["cumplimiento_dias"].split(",") if x.strip().isdigit()}
-    return {
+    propias = {
         "dias": dias,
         "desde": _hora(datos["cumplimiento_desde"], time(7)),
         "hasta": _hora(datos["cumplimiento_hasta"], time(20)),
@@ -83,6 +84,16 @@ def reglas():
         "feriados": feriados_configurados(datos["cumplimiento_feriados"]),
         "feriados_texto": datos["cumplimiento_feriados"],
     }
+    norma = normas.vigente("contacto")
+    if norma:  # la entidad puede ser más estricta que la norma, nunca menos
+        v = norma["valor"]
+        propias["dias"] = propias["dias"] & set(v["dias"]) or set(v["dias"])
+        propias["desde"] = max(propias["desde"], _hora(v["desde"], time(7)))
+        propias["hasta"] = min(propias["hasta"], _hora(v["hasta"], time(20)))
+        if propias["desde"] >= propias["hasta"]:  # su horario quedó fuera de la norma: rige el de la norma
+            propias["desde"], propias["hasta"] = _hora(v["desde"], time(7)), _hora(v["hasta"], time(20))
+        propias["maximo"] = min(propias["maximo"], v["maximo"])
+    return propias
 
 
 def _hora(texto, defecto):

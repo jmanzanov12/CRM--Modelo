@@ -18,11 +18,22 @@ from html import escape
 
 from sqlalchemy import func, or_
 
+from . import normas
 from .models import Catalogo, Configuracion, EnvioCorreo, Gestion, Operacion, User, db
 from .utils import fecha_txt, hoy
 
 MESES_ABANDONO = 6
-DIARIO_DESDE = 5  # meses sin avance útil desde los que el aviso es diario
+
+
+def meses_abandono():
+    return normas.valor("abandono", MESES_ABANDONO)
+
+
+def diario_desde():
+    """El aviso pasa a diario un mes antes del abandono."""
+    return max(meses_abandono() - 1, 0)
+
+
 # Etapas en las que ya no corre el abandono: hay sentencia (o auto con fuerza de cosa juzgada) o el juicio terminó.
 _CON_SENTENCIA = ("sentencia", "cosa juzgada")
 _TERMINADO = ("terminado", "desistimiento", "abandono", "archivado", "suspendido")
@@ -95,20 +106,20 @@ def juicios_sin_impulso(q_operaciones=None, fecha=None, desde_meses=1):
             continue
         meses, _ = tiempo_sin_gestion(ultimo, fecha)
         if meses >= desde_meses:
-            salida.append((op, ultimo, meses, sumar_meses(ultimo, MESES_ABANDONO)))
+            salida.append((op, ultimo, meses, sumar_meses(ultimo, meses_abandono())))
     return sorted(salida, key=lambda x: x[3])
 
 
 def avisos_de_abandono(fecha=None):
     """Juicios que hoy deben avisarse: los que cumplieron un mes más sin avance útil desde el último envío
-    (cada mes) y todos los que llevan DIARIO_DESDE meses o más (cada día). La primera vez, todos."""
+    (cada mes) y todos los que llevan diario_desde() meses o más (cada día). La primera vez, todos."""
     fecha = fecha or hoy()
     cfg = db.session.get(Configuracion, "abandono_ultimo_envio")
     anterior = date.fromisoformat(cfg.valor) if cfg and cfg.valor else None
     salida = []
     for op, ultimo, meses, limite in juicios_sin_impulso(fecha=fecha):
         aniversario = sumar_meses(ultimo, meses)
-        if meses >= DIARIO_DESDE or anterior is None or anterior < aniversario <= fecha:
+        if meses >= diario_desde() or anterior is None or anterior < aniversario <= fecha:
             salida.append((op, ultimo, meses, limite))
     return salida
 
@@ -122,7 +133,7 @@ def _fila_abandono(op, ultimo, meses, limite, fecha, con_responsable):
 
     m, d = tiempo_sin_gestion(ultimo, fecha)
     restan = (limite - fecha).days
-    falta = (f"<strong style='color:#b00020'>{restan} días</strong>" if meses >= DIARIO_DESDE else f"{restan} días") \
+    falta = (f"<strong style='color:#b00020'>{restan} días</strong>" if meses >= diario_desde() else f"{restan} días") \
         if restan > 0 else "<strong style='color:#b00020'>Plazo cumplido</strong>"
     fila = [_enlace_socio(op.socio), escape(op.numero_juicio or op.numero), escape(op.estado_procesal or ""),
             fecha_txt(ultimo), texto_tiempo(m, d), f"{falta}<br><small>{fecha_txt(limite)}</small>"]
@@ -140,11 +151,11 @@ def enviar_alertas_abandono(fecha=None):
     enviados, error = 0, False
     enc = ["Socio", "Juicio", "Última etapa", "Último avance útil", "Tiempo sin gestión útil", "Falta para el abandono"]
     intro = ("Estos juicios sin sentencia no registran un avance procesal útil. El abandono se declara a los "
-             f"<strong>{MESES_ABANDONO} meses</strong> sin impulso (COGEP arts. 245 y 246). El aviso es mensual y, "
-             f"desde los {DIARIO_DESDE} meses, diario hasta que registre otra gestión útil en el CRM.")
+             f"<strong>{meses_abandono()} meses</strong> sin impulso (COGEP arts. 245 y 246). El aviso es mensual y, "
+             f"desde los {diario_desde()} meses, diario hasta que registre otra gestión útil en el CRM.")
 
     def asunto(lista):
-        urgentes = sum(1 for a in lista if a[2] >= DIARIO_DESDE)
+        urgentes = sum(1 for a in lista if a[2] >= diario_desde())
         menor = min((a[3] - fecha).days for a in lista)
         return (("URGENTE · " if urgentes else "") + f"Riesgo de abandono: {len(lista)} juicio(s) sin avance "
                 f"procesal útil · el más próximo en {max(menor, 0)} días")

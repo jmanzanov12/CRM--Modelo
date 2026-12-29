@@ -9,11 +9,18 @@ Comandos de mantenimiento por entidad:  CRM_ENTIDAD=entidad1 flask --app app act
 import os
 
 from crm import create_app
+from crm.creador import registrar_comando
 from crm.entidades import crear_aplicaciones, leer_entidades
 
 ENTIDADES = leer_entidades()
 
-if ENTIDADES:
+if os.environ.get("CRM_SOLO_CONSOLA") == "1":
+    # Equipo del creador: solo la consola privada, para entidades que usan el CRM en sus propios servidores.
+    aplicacion, APPS = crear_aplicaciones([])
+    app = aplicacion.consola
+    if app is None:
+        raise SystemExit("Defina CRM_CREADOR_CLAVE_HASH (se obtiene con: flask --app app clave-creador).")
+elif ENTIDADES:
     aplicacion, APPS = crear_aplicaciones(ENTIDADES)
     _clave = os.environ.get("CRM_ENTIDAD")
     if _clave and _clave not in APPS:
@@ -23,6 +30,13 @@ if ENTIDADES:
 else:
     app = create_app()
     aplicacion, APPS = app, {"": app}
+    if os.environ.get("CRM_EXPOSICION") == "1" and __name__ == "__main__":
+        from crm.exposicion import montar
+
+        aplicacion, _ = montar(app)  # muestra en internet: dos cooperativas ficticias y la consola
+
+if APPS:
+    registrar_comando(app)
 
 if os.environ.get("CRM_DETRAS_DE_PROXY") == "1":
     # Detrás de Caddy, Nginx o IIS: respeta el dominio y el HTTPS que informa el proxy.

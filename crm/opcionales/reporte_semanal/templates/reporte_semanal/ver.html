@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Reporte semanal{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h4 mb-0"><i class="bi bi-calendar-week"></i> Reporte semanal para el directorio</h1>
+  <p class="text-muted mb-0">Del {{ lunes|fecha }} al {{ domingo|fecha }}</p></div>
+  <div class="d-flex flex-wrap gap-2 no-imprimir"><a class="btn btn-sm btn-outline-secondary" href="{{ anterior }}">Semana anterior</a>
+  {% if domingo < hoy() %}<a class="btn btn-sm btn-outline-secondary" href="{{ siguiente }}">Semana siguiente</a>{% endif %}
+  <a class="btn btn-sm btn-primary" href="{{ url_for('reporte_semanal.ver', semana=lunes, exportar=1) }}"><i class="bi bi-file-earmark-excel"></i> Excel</a></div></div>
+<div class="row g-3 mb-3">
+{% for n, v, t in [('Gestiones', d.gestiones, d.socios ~ ' socios gestionados'), ('Acuerdos', d.acuerdos, d.monto|dinero ~ ' acordados'), ('Pagos', d.pagos, d.recaudado|dinero ~ ' pagados')] %}
+<div class="col-md-4"><div class="card h-100"><div class="card-body"><div class="text-muted">{{ n }}</div><div class="fs-2 fw-bold">{{ v }}</div><div class="small text-muted">{{ t }}</div></div></div></div>{% endfor %}</div>
+<div class="card"><div class="card-header bg-white fw-semibold">Gestiones por responsable</div><div class="table-responsive"><table class="table mb-0"><thead><tr><th>Responsable</th><th class="text-end">Gestiones</th><th class="text-end">Socios</th></tr></thead><tbody>
+{% for nombre, n, s in d.por_persona %}<tr><td>{{ nombre }}</td><td class="text-end">{{ n }}</td><td class="text-end">{{ s }}</td></tr>
+{% else %}<tr><td colspan="3" class="text-muted">No hay gestiones en esta semana.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

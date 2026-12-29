@@ -27,7 +27,7 @@
   {% if clave == 'procurador2_titulo' %}<div class="col-12"><hr class="my-1"><div class="fw-semibold">Demandas</div><div class="form-text">Segundo procurador (si firman dos) y datos que se repiten en todas las demandas generadas.</div></div>{% endif %}
   <div class="{{ 'col-12' if clave.endswith('_datos') or clave in ('institucion', 'institucion_domicilio') else ('col-md-2' if clave.endswith('_titulo') else 'col-md-5') }}">
     <label class="form-label">{{ etiqueta }} <code class="small text-muted">{{ '{{' ~ clave ~ '}}' }}</code></label>
-    <input name="{{ clave }}" class="form-control" value="{{ valores.get(clave) or '' }}" placeholder="{{ ayuda }}"></div>
+    <input name="{{ clave }}" class="form-control" value="{{ valores.get(clave) or '' }}" placeholder="{{ ayuda }}">{% if clave == 'sbu_vigente' and norma_sbu %}<div class="form-text">Por norma, desde el {{ norma_sbu.desde|dia }} se usa ${{ norma_sbu.valor }}.</div>{% endif %}</div>
   {% endfor %}
   <div class="col-12"><button class="btn btn-primary">Guardar</button></div>
 </div></form>

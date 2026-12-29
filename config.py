@@ -60,6 +60,8 @@ class Config:
 
     # Carpeta donde se guardan los documentos cargados (demandas, actas, etc.).
     UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(INSTANCE_DIR, "documentos"))
+    # Versión, funciones y normas de esta entidad (llega en su paquete; vea crm/paquete.py).
+    ARCHIVO_PAQUETE = os.environ.get("CRM_ARCHIVO_PAQUETE", os.path.join(BASE_DIR, "paquete.json"))
     MAX_CONTENT_LENGTH = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024
     ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png", "webp", "heic", "heif", "doc", "docx", "odt", "rtf", "tif",
                           "tiff", "bmp", "gif", "xls", "xlsx", "csv", "txt", "msg", "eml"}
