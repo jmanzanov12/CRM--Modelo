@@ -179,7 +179,9 @@ automática. El área de sistemas tiene el detalle en la *Guía para el área de
 - **Plazos y audiencias:** agenda de todos los juicios, con días hábiles, feriados y alertas.
 - **Gastos judiciales:** peritajes, publicaciones y citaciones; los pendientes de pago avisan 3 días
   antes de su fecha límite. Exportable por mes.
-- **Mi lista de hoy:** cola priorizada para cada usuario; el líder puede verla por responsable.
+- **Mi lista de hoy:** a quién gestionar primero, ponderado en porcentajes por estado de cartera (`crm/prelacion.py`);
+  cada usuario ve lo suyo y el administrador y el líder, toda la cartera o la de un responsable. Escenarios de prueba:
+  `docs/ESCENARIOS_DE_PRUEBA.md`.
 - **Metas y comparativo:** metas mensuales de recuperación, acuerdos y gestiones, con avance y
   ranking, contactabilidad, reclamos y gestiones con observación de la norma.
 

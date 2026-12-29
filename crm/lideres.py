@@ -1,6 +1,6 @@
 """Funciones que tienen los CRM de cobranza líderes del mercado:
 
-- Mi lista de hoy: cola de trabajo priorizada con un puntaje explicado y el botón «Siguiente socio».
+- Mi lista de hoy: a quién gestionar primero, ponderado en porcentajes (ver crm/prelacion.py), y «Siguiente socio».
 - Plazos y audiencias judiciales con cálculo de días hábiles y alertas.
 - Gastos judiciales (peritajes, descerrajamientos, copias, depositarios…) con tablero de cuánto cuesta cada juicio
   y toda la cartera, y alertas de pago. Son un indicador interno: nunca se cargan al socio.
@@ -14,16 +14,16 @@ from urllib.parse import quote
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import func, or_
+from sqlalchemy import func
 
-from . import exportar
-from .alertas import calcular_alertas
+from . import exportar, prelacion
 from .auth import operaciones_visibles, puede_ver_operacion, rol_requerido
 from .cumplimiento import es_dia_habil, reglas, verificar_contacto
-from .models import (CARTERA_POR_DEFECTO, ROLES, TIPOS_GASTO, Acuerdo, clasificar_gasto, Carga, CargaDetalle, Gestion, GastoJudicial, Meta,
+from .models import (CARTERA_POR_DEFECTO, ROLES, TIPOS_GASTO, Acuerdo, clasificar_gasto, Carga, CargaDetalle, Configuracion, Gestion, GastoJudicial, Meta,
                      Operacion, Pago, Plantilla, Plazo, Reclamo, User, db)
 from .reclamos import caso_reservado
-from .utils import a_decimal, a_fecha, a_fecha_hora, ahora, auditar, dinero, hoy
+from .riesgo import COLOR_ESTADO, NOMBRES_ESTADO, NOMBRES_RIESGO
+from .utils import a_decimal, a_fecha, a_fecha_hora, ahora, auditar, hoy
 
 bp = Blueprint("lideres", __name__)
 CERO = Decimal("0")
@@ -32,95 +32,98 @@ CERO = Decimal("0")
 # ==========================================================================
 # Mi lista de hoy
 # ==========================================================================
-PESOS_ALERTA = {"abandono": (45, "Riesgo de abandono del juicio"), "gasto": (25, "Gasto judicial por pagar"),
-                "cuota_vencida": (40, "Acuerdo con cuota vencida"), "promesa": (30, "Promesa de pago incumplida"),
-                "accion": (20, "Acción pendiente para hoy o atrasada"), "plazo": (35, "Plazo o audiencia próxima"),
-                "cuota_por_vencer": (15, "Cuota por vencer"), "pago_proximo": (10, "Pago próximo"), "nueva": (15, "Socio/cliente nuevo sin gestión"),
-                "sin_gestion": (10, "Sin gestión reciente")}
+MAXIMO_POR_BLOQUE = 100  # en pantalla; el Excel lleva la lista completa
 
 
-def lista_priorizada(usuario, responsable_id=None):
-    """Socios a gestionar hoy, de mayor a menor puntaje, con los motivos del puntaje."""
-    h = hoy()
-    q = operaciones_visibles(usuario, Operacion.query).filter(Operacion.estado == "activa")
-    if responsable_id:
-        q = q.filter(or_(Operacion.asignado_a_id == responsable_id, Operacion.corresponsable_id == responsable_id))
-    ops = q.all()
-    alertas, _ = calcular_alertas(usuario)
-    por_op = defaultdict(list)
-    for a in alertas:
-        if a["tipo"] == "abandono" and a["nivel"] == "info":
-            continue  # menos de 3 meses sin avance útil: no sube la prioridad del día
-        if a.get("operacion"):
-            por_op[a["operacion"].id].append(a["tipo"])
-    inicio = datetime.combine(h, time.min)
-    hoy_gestionados = {sid for (sid,) in db.session.query(Gestion.socio_id).filter(
-        Gestion.fecha >= inicio, Gestion.socio_id.in_({o.socio_id for o in ops} or {0})).distinct()}
-    socios = {}
-    for op in ops:
-        motivos = []
-        puntos = 0
-        for tipo in set(por_op.get(op.id, [])):
-            p, texto = PESOS_ALERTA.get(tipo, (10, tipo))
-            puntos += p
-            motivos.append((p, texto))
-        dias_sin = (h - op.ultima_gestion.date()).days if op.ultima_gestion else 30
-        p = min(dias_sin, 30)
-        if p:
-            puntos += p
-            motivos.append((p, f"{dias_sin if op.ultima_gestion else 'Nunca'}{' días' if op.ultima_gestion else ''} sin gestión"))
-        p = min((op.dias_mora or 0) // 10, 30)
-        if p:
-            puntos += p
-            motivos.append((p, f"{op.dias_mora} días de mora"))
-        p = min(int((op.saldo_total or 0) // 1000), 20)
-        if p:
-            puntos += p
-            motivos.append((p, f"Saldo de {dinero(op.saldo_total)}"))
-        if caso_reservado(usuario, op):
-            continue
-        actual = socios.get(op.socio_id)
-        if not actual or puntos > actual["puntos"]:
-            socios[op.socio_id] = {"socio": op.socio, "op": op, "puntos": puntos,
-                                   "motivos": sorted(motivos, reverse=True),
-                                   "gestionado_hoy": op.socio_id in hoy_gestionados}
-    filas = sorted(socios.values(), key=lambda x: (x["gestionado_hoy"], -x["puntos"], x["socio"].nombre))
-    return filas
+def _responsable():
+    return request.args.get("responsable", type=int) if current_user.ve_todo else None
 
 
 @bp.route("/mi-lista")
 @login_required
 def mi_lista():
-    resp = request.args.get("responsable", type=int) if current_user.ve_todo else None
-    filas = lista_priorizada(current_user, resp)
-    pendientes = [f for f in filas if not f["gestionado_hoy"]]
+    resp = _responsable()
+    r = prelacion.lista(current_user, resp)
+    pendientes = prelacion.por_gestionar(r)
     if request.args.get("exportar"):
-        return exportar.excel("mi_lista", "Mi lista", [
-            "Orden", "Socio", "Cédula", "Operación", "Tipo de cartera", "Responsable", "Saldo total", "Días de mora",
-            "Puntaje", "Motivos", "Gestionado hoy"], [
-            [i, f["socio"].nombre, f["socio"].cedula, f["op"].numero, f["op"].tipo_nombre,
-             f["op"].asignado_a.nombre if f["op"].asignado_a else "", f["op"].saldo_total, f["op"].dias_mora or 0,
-             f["puntos"], "; ".join(f"{m} ({p})" for p, m in f["motivos"]), "Sí" if f["gestionado_hoy"] else "No"]
-            for i, f in enumerate(filas, start=1)])
+        return _exportar_lista(r)
     usuarios = User.query.filter(User.activo.is_(True), User.recibe_cartera != "ninguna").order_by(User.nombre) \
         .all() if current_user.ve_todo else []
-    return render_template("lideres/mi_lista.html", filas=filas[:300], pendientes=len(pendientes),
-                           hechos=len(filas) - len(pendientes), usuarios=usuarios, responsable=resp)
+    return render_template("lideres/mi_lista.html", r=r, pendientes=len(pendientes), criterios=prelacion.CRITERIOS,
+                           hechos=len(r["hechos"]) + sum(1 for f in r["fija"] if f["hecho"]), usuarios=usuarios,
+                           responsable=resp, maximo=MAXIMO_POR_BLOQUE, NOMBRES_ESTADO=NOMBRES_ESTADO,
+                           COLOR_ESTADO=COLOR_ESTADO, reparto=reparto_por_responsable(r) if len(usuarios) > 1 and not resp else [])
+
+
+def reparto_por_responsable(r):
+    """[(responsable, pendientes, gestionados hoy, fuera)] para que el administrador vea la lista de cada uno."""
+    d = defaultdict(lambda: [0, 0, 0])
+    for f in r["fija"] + r["hechos"] + r["fuera"] + [x for _, filas in r["estados"] for x in filas]:
+        i = 2 if f["bloque"] == "fuera" else 1 if f["hecho"] else 0
+        d[f["op"].asignado_a][i] += 1
+    return sorted(((u, *v) for u, v in d.items()), key=lambda x: (x[0] is None, -x[1], x[0].nombre if x[0] else ""))
+
+
+def _exportar_lista(r):
+    nombres = {"fija": "Fecha fija", "hechos": "Gestionado hoy", "fuera": "Fuera de la lista", **NOMBRES_ESTADO}
+    filas, n = [], 0
+    todas = r["fija"] + [f for _, fs in r["estados"] for f in fs] + r["hechos"] + r["fuera"]
+    for f in todas:
+        n += 1
+        op, partes = f["op"], f["partes"] or {}
+        filas.append([n, f["socio"].nombre, f["socio"].cedula, nombres[f["bloque"]], op.numero, op.numero_juicio or "",
+                      op.tipo_nombre, NOMBRES_ESTADO[f["estado"]], op.asignado_a.nombre if op.asignado_a else "",
+                      op.dias_mora or 0, op.saldo_capital, op.saldo_total, f.get("calif") or "",
+                      f.get("prov_hoy"), f.get("prov_prox"), *[partes.get(k) for k in prelacion.CRITERIOS], f["total"],
+                      f["motivo"], f["hacer"], "; ".join(f["avisos"]), "Sí" if f["hecho"] else "No"])
+    return exportar.excel("mi_lista", "Mi lista de hoy", [
+        "Orden", "Socio", "Cédula", "Dónde sale", "Operación", "Juicio", "Tipo de cartera", "Estado de cartera",
+        "Responsable", "Días de mora", "Saldo de capital", "Saldo total", "Calificación", "Provisión estimada hoy",
+        "Provisión estimada si no paga", *[f"{v} %" for v in prelacion.CRITERIOS.values()], "Prioridad %", "Motivo",
+        "Qué hacer", "Avisos", "Gestionado hoy"], filas)
 
 
 @bp.route("/mi-lista/siguiente")
 @login_required
 def siguiente():
     """Abre la ficha del socio con mayor prioridad que aún no se gestionó hoy (se puede saltar)."""
-    saltados = set(session.get("saltados_" + hoy().isoformat(), []))
+    clave = "saltados_" + hoy().isoformat()
+    saltados = set(session.get(clave, []))
     if request.args.get("saltar", type=int):
         saltados.add(request.args.get("saltar", type=int))
-        session["saltados_" + hoy().isoformat()] = sorted(saltados)
-    for f in lista_priorizada(current_user, request.args.get("responsable", type=int) if current_user.ve_todo else None):
-        if not f["gestionado_hoy"] and f["socio"].id not in saltados:
+        session[clave] = sorted(saltados)
+    for f in prelacion.por_gestionar(prelacion.lista(current_user, _responsable())):
+        if f["socio"].id not in saltados:
             return redirect(url_for("main.ficha", socio_id=f["socio"].id, lista=1))
     flash("¡Terminó su lista de hoy! No quedan socios pendientes.", "success")
     return redirect(url_for("lideres.mi_lista"))
+
+
+@bp.route("/mi-lista/porcentajes", methods=["GET", "POST"])
+@login_required
+@rol_requerido("admin")
+def porcentajes_lista():
+    """Qué porcentaje tiene cada criterio en cada estado de cartera, y la tabla de provisión."""
+    if request.method == "POST":
+        try:
+            if request.form.get("restablecer"):
+                for clave in (prelacion.CLAVE_PORCENTAJES, prelacion.CLAVE_PROVISION):
+                    c = db.session.get(Configuracion, clave)
+                    if c:
+                        c.valor = None
+                auditar("mi_lista_porcentajes", "Vuelve a los porcentajes iniciales", current_user)
+            else:
+                pct, tabla = prelacion.guardar(request.form)
+                auditar("mi_lista_porcentajes", f"Porcentajes: {pct}; provisión: {tabla}", current_user)
+            db.session.commit()
+            flash("Porcentajes guardados. La lista ya usa los nuevos valores.", "success")
+            return redirect(url_for("lideres.porcentajes_lista"))
+        except ValueError as e:
+            db.session.rollback()
+            flash(str(e), "danger")
+    return render_template("lideres/porcentajes.html", pct=prelacion.porcentajes(), tabla=prelacion.tabla_provision(),
+                           criterios=prelacion.CRITERIOS, estados=prelacion.ORDEN_ESTADOS, NOMBRES_ESTADO=NOMBRES_ESTADO,
+                           NOMBRES_RIESGO=NOMBRES_RIESGO, COLOR_ESTADO=COLOR_ESTADO)
 
 
 # ==========================================================================

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block titulo %}Porcentajes de Mi lista de hoy{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h4 mb-0"><i class="bi bi-percent"></i> Porcentajes de Mi lista de hoy</h1>
+  <p class="text-muted mb-0">Cuánto cuenta cada criterio en cada estado de cartera. Cada estado debe sumar 100 %.</p></div>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('lideres.mi_lista') }}">Ver la lista</a></div>
+<form method="post" id="porcentajes">{{ csrf() }}
+<div class="card mb-3"><div class="table-responsive"><table class="table mb-0 align-middle"><thead><tr><th>Estado de cartera</th>{% for n in criterios.values() %}<th class="text-end">{{ n }} %</th>{% endfor %}<th class="text-end">Suma</th></tr></thead><tbody>
+{% for e in estados %}<tr class="fila-estado"><td class="fw-semibold" style="border-left:5px solid {{ COLOR_ESTADO[e] }}">{{ NOMBRES_ESTADO[e] }}</td>
+{% for k, n in criterios.items() %}<td><input class="form-control form-control-sm text-end" type="number" min="0" max="100" step="any" required name="{{ e }}_{{ k }}" aria-label="{{ NOMBRES_ESTADO[e] }}: {{ n }}" value="{{ request.form.get(e ~ '_' ~ k, '%g'|format(pct[e][k])) }}"></td>{% endfor %}
+<td class="text-end fw-bold suma text-nowrap"></td></tr>{% endfor %}</tbody></table></div>
+<div class="card-footer bg-white small text-muted">En castigada, «Provisión» es el valor por recuperar, porque ya está provisionada al 100 %.</div></div>
+<div class="card mb-3"><div class="card-header bg-white fw-semibold">Provisión sobre el capital en cada calificación</div><div class="card-body">
+<div class="d-flex flex-wrap gap-2">{% for c, v in tabla.items() %}<label class="small" style="width:92px"><b>{{ c }}</b> <span class="text-muted">%</span><input class="form-control form-control-sm text-end" type="number" min="0" max="100" step="any" required name="provision_{{ c }}" title="{{ NOMBRES_RIESGO[c] }}" value="{{ request.form.get('provision_' ~ c, '%g'|format(v)) }}"></label>{% endfor %}</div>
+<p class="small text-muted mt-3 mb-0">Valores iniciales: porcentajes mínimos de la tabla de la SEPS para cooperativas. La provisión es estimada: este porcentaje por el saldo de capital, con la calificación que corresponde a los días de mora. Cámbielos si la norma cambia.</p></div></div>
+<div class="d-flex gap-2"><button class="btn btn-primary">Guardar porcentajes</button>
+<button class="btn btn-outline-secondary" name="restablecer" value="1" formnovalidate>Volver a los iniciales</button></div></form>
+<script>
+(function(){function sumar(){document.querySelectorAll('.fila-estado').forEach(function(f){var s=0;f.querySelectorAll('input').forEach(function(i){s+=parseFloat(i.value)||0});s=Math.round(s*100)/100;var c=f.querySelector('.suma');c.textContent=s+' %';c.classList.toggle('text-danger',s!==100)})}
+document.getElementById('porcentajes').addEventListener('input',sumar);sumar()})();
+</script>
+{% endblock %}

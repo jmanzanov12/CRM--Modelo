@@ -1,27 +1,57 @@
 {% extends "base.html" %}
 {% block titulo %}Mi lista de hoy{% endblock %}
+{% macro quien(f) %}<a href="{{ url_for('main.ficha', socio_id=f.socio.id, lista=1) }}" class="fw-semibold">{{ f.socio.nombre }}</a>
+  {% if f.hecho %}<span class="badge text-bg-success"><i class="bi bi-check2"></i> Gestionado hoy</span>{% endif %}
+  <div class="small text-muted">{{ f.op.numero }}{% if f.op.numero_juicio %} · Juicio {{ f.op.numero_juicio }}{% endif %}{% if current_user.ve_todo or current_user.rol == 'jefe_agencia' %} · {{ f.op.asignado_a.nombre if f.op.asignado_a else 'Sin responsable' }}{% endif %}</div>{% endmacro %}
+{% macro avisos(f) %}{% for a in f.avisos %}<div class="small text-muted"><i class="bi bi-info-circle"></i> {{ a }}</div>{% endfor %}{% endmacro %}
+{% macro mas(filas) %}{% if filas|length > maximo %}<div class="card-footer bg-white small text-muted">Se muestran {{ maximo }} de {{ filas|length }}. El Excel lleva la lista completa.</div>{% endif %}{% endmacro %}
+{% macro tabla(filas, estado, pct) %}
+<div class="table-responsive"><table class="table tabla-compacta lista-hoy mb-0 align-middle">
+  <thead><tr><th>Socio y motivo</th><th>Qué hacer</th><th>{% if estado == 'castigada' %}Por recuperar{% else %}Provisión estimada{% endif %}</th>
+    {% for k, n in criterios.items() %}<th class="text-end">{{ n }}{% if pct %}<div class="fw-normal text-muted">{{ '%g'|format(pct[k]) }} %</div>{% endif %}</th>{% endfor %}
+    <th class="text-end">Prioridad</th></tr></thead>
+  <tbody>{% for f in filas[:maximo] %}<tr class="{{ 'text-muted' if f.hecho }}">
+    <td>{{ quien(f) }}<div class="fw-bold d-md-none">Prioridad: {{ '%g'|format(f.total) }} %</div><div class="small">{{ f.motivo }}</div>{{ avisos(f) }}</td>
+    <td class="small">{{ f.hacer }}</td>
+    <td class="small text-nowrap">{% if f.prov_hoy is none %}{{ (f.op.saldo_total or 0)|dinero }}{% else %}Hoy ({{ f.calif }}): {{ f.prov_hoy|dinero }}{% if f.calif_prox != f.calif %}<div class="text-muted">Si no paga ({{ f.calif_prox }}): {{ f.prov_prox|dinero }}</div>{% endif %}{% endif %}</td>
+    {% for k in criterios %}<td class="text-end text-nowrap {{ 'text-muted' if not f.partes[k] }}">{{ '%g'|format(f.partes[k]) }} %</td>{% endfor %}
+    <td class="text-end fw-bold fs-5 text-nowrap">{{ '%g'|format(f.total) }} %</td></tr>{% endfor %}</tbody>
+</table></div>{{ mas(filas) }}{% endmacro %}
 {% block contenido %}
+<style>.lista-hoy{min-width:900px}.lista-hoy th{font-size:.68rem!important;letter-spacing:0!important}.lista-hoy th:first-child{width:34%}.lista-hoy th:nth-child(2){width:15%}.bloque-lista{border-left:5px solid var(--c)}</style>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div><h1 class="h4 mb-0"><i class="bi bi-list-ol"></i> Mi lista de hoy</h1>
-    <p class="text-muted mb-0">Socios ordenados por prioridad. Pendientes: <strong>{{ pendientes }}</strong> · Gestionados hoy: <strong>{{ hechos }}</strong></p></div>
-  <div class="d-flex gap-2 align-items-center">
-    {% if usuarios %}<form class="d-flex gap-1"><select name="responsable" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">Toda la cartera</option>
+    <p class="text-muted mb-0">Por gestionar: <strong>{{ pendientes }}</strong> · Gestionados hoy: <strong>{{ hechos }}</strong> · Fuera de la lista: <strong>{{ r.fuera|length }}</strong> · Al día, sin cuota próxima: <strong>{{ r.al_dia }}</strong></p></div>
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    {% if usuarios %}<form class="d-flex gap-1"><select name="responsable" class="form-select form-select-sm" aria-label="Responsable" onchange="this.form.submit()"><option value="">Toda la cartera</option>
       {% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if responsable == u.id }}>{{ u.nombre }}</option>{% endfor %}</select></form>{% endif %}
-<a class="btn btn-accion btn-sm" href="{{ request.path }}?{{ request.query_string.decode() }}{{ '&' if request.query_string }}exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
+    <a class="btn btn-accion btn-sm" href="{{ request.path }}?{{ request.query_string.decode() }}{{ '&' if request.query_string }}exportar=1"><i class="bi bi-file-earmark-excel"></i> Exportar a Excel</a>
     <a class="btn btn-primary btn-lg" href="{{ url_for('lideres.siguiente', responsable=responsable) }}"><i class="bi bi-play-fill"></i> Empezar / siguiente socio</a>
   </div>
 </div>
-<div class="alert alert-light border small"><i class="bi bi-info-circle"></i> El puntaje suma: cuota de acuerdo vencida (40), plazo o audiencia próxima (35), promesa incumplida (30), acción pendiente (20), socio/cliente nuevo o cuota por vencer (15), días sin gestión (hasta 30), días de mora (hasta 30) y saldo (hasta 20). Pase el cursor por el puntaje para ver el detalle.</div>
-<div class="card"><div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle">
-  <thead><tr><th>#</th><th>Socio</th><th>Operación</th><th class="text-end">Saldo</th><th class="text-end">Mora</th><th>Motivo de la prioridad</th><th class="text-end">Puntaje</th><th></th></tr></thead>
-  <tbody>{% for f in filas %}<tr class="{{ 'text-muted' if f.gestionado_hoy }}">
-    <td>{{ loop.index }}</td>
-    <td><a href="{{ url_for('main.ficha', socio_id=f.socio.id, lista=1) }}" class="fw-semibold">{{ f.socio.nombre }}</a><div class="small text-muted">{{ f.socio.cedula }}</div></td>
-    <td class="small">{{ f.op.numero }}<div class="text-muted">{{ f.op.tipo_nombre }}{% if f.op.asignado_a %} · {{ f.op.asignado_a.nombre }}{% endif %}</div></td>
-    <td class="text-end small">{{ f.op.saldo_total|dinero }}</td><td class="text-end small">{{ f.op.dias_mora or 0 }}</td>
-    <td class="small">{% for p, m in f.motivos[:3] %}<span class="badge text-bg-light border fw-normal">{{ m }}</span> {% endfor %}</td>
-    <td class="text-end"><span class="badge {{ 'text-bg-danger' if f.puntos >= 80 else ('text-bg-warning' if f.puntos >= 40 else 'text-bg-secondary') }}" title="{% for p, m in f.motivos %}{{ m }}: {{ p }}&#10;{% endfor %}">{{ f.puntos }}</span></td>
-    <td>{% if f.gestionado_hoy %}<span class="badge text-bg-success"><i class="bi bi-check2"></i> Hoy</span>{% endif %}</td>
-  </tr>{% else %}<tr><td colspan="8" class="text-center text-muted py-4">No tiene socios asignados.</td></tr>{% endfor %}</tbody>
-</table></div></div>
+<details class="alert alert-light border small py-2"><summary class="fw-semibold">Cómo se ordena</summary>
+  <div class="mt-2">Primero va lo que tiene fecha fija. Después, en cada estado de cartera, los socios de mayor a menor prioridad: la suma de cinco criterios, cada uno con el porcentaje que se ve en su columna.
+  <ul class="mb-1"><li><b>Provisión:</b> cuánto sube si el socio no paga y pasa a la siguiente calificación, comparado con los demás socios del mismo responsable y estado. En castigada cuenta el valor por recuperar.</li>
+  <li><b>Incumplimientos:</b> cuotas de acuerdos y actas, y promesas que no se cumplieron.</li>
+  <li><b>Días de mora:</b> cuánto falta para que empeore la calificación o el estado; en vencida y castigada, para cumplir cinco años del vencimiento.</li>
+  <li><b>Por cumplirse:</b> cuota, promesa o fin de alivio en los próximos siete días.</li>
+  <li><b>Sin gestión:</b> días sin que una persona lo gestione; con juicio, sin avance procesal. Los avisos automáticos no cuentan.</li></ul>
+  La provisión es estimada: el porcentaje de la calificación, según los días de mora, por el saldo de capital.
+  {% if current_user.rol == 'admin' %}<a href="{{ url_for('lideres.porcentajes_lista') }}">Cambiar los porcentajes</a>{% endif %}</div></details>
+
+{% if reparto|length > 1 %}<details class="card mb-3"><summary class="card-header bg-white fw-semibold">Lista de cada responsable</summary>
+<div class="table-responsive"><table class="table tabla-compacta mb-0"><thead><tr><th>Responsable</th><th class="text-end">Por gestionar</th><th class="text-end">Gestionados hoy</th><th class="text-end">Fuera de la lista</th></tr></thead><tbody>
+{% for u, p, h, x in reparto %}<tr><td>{% if u %}<a href="{{ url_for('lideres.mi_lista', responsable=u.id) }}">{{ u.nombre }}</a>{% else %}Sin responsable{% endif %}</td><td class="text-end">{{ p }}</td><td class="text-end">{{ h }}</td><td class="text-end">{{ x }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+
+{% if r.fija %}<div class="card mb-3 bloque-lista" style="--c:#8a1c1c"><div class="card-header bg-white fw-semibold">Con fecha fija: va primero <span class="text-muted fw-normal">({{ r.fija|length }})</span></div>
+<div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle"><thead><tr><th style="width:30%">Socio</th><th>Motivo</th><th style="width:24%">Qué hacer</th></tr></thead><tbody>
+{% for f in r.fija[:maximo] %}<tr class="{{ 'text-muted' if f.hecho }}"><td>{{ quien(f) }}</td><td class="small">{% for x in f.fechas %}<div>{{ x[1] }}</div>{% endfor %}{% if f.ponderacion_txt %}<div class="text-muted">{{ f.ponderacion_txt }}</div>{% endif %}{{ avisos(f) }}</td><td class="small"><div>{{ f.hacer }}</div>{% for x in f.fechas[1:] %}<div>{{ x[2] }}</div>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>{{ mas(r.fija) }}</div>{% endif %}
+
+{% for e, filas in r.estados if filas %}<div class="card mb-3 bloque-lista" style="--c:{{ COLOR_ESTADO[e] }}"><div class="card-header bg-white fw-semibold">{{ NOMBRES_ESTADO[e] }} <span class="text-muted fw-normal">({{ filas|length }})</span></div>{{ tabla(filas, e, r.porcentajes[e]) }}</div>{% endfor %}
+{% if not pendientes %}<div class="alert alert-success">No quedan socios por gestionar hoy.</div>{% endif %}
+
+{% if r.fuera %}<div class="card mb-3 bloque-lista" style="--c:#6f42c1"><div class="card-header bg-white fw-semibold">Fuera de la lista: leer antes de hacer algo <span class="text-muted fw-normal">({{ r.fuera|length }})</span></div>
+<div class="table-responsive"><table class="table tabla-compacta mb-0 align-middle"><thead><tr><th style="width:30%">Socio</th><th>Motivo</th><th style="width:30%">Qué hacer</th></tr></thead><tbody>
+{% for f in r.fuera[:maximo] %}<tr><td>{{ quien(f) }}</td><td class="small">{{ f.motivo }}{{ avisos(f) }}</td><td class="small">{{ f.hacer }}</td></tr>{% endfor %}</tbody></table></div>{{ mas(r.fuera) }}</div>{% endif %}
+{% if r.hechos %}<details class="card mb-3 bloque-lista" style="--c:#2e7d4f"><summary class="card-header bg-white fw-semibold">Gestionados hoy ({{ r.hechos|length }})</summary>{{ tabla(r.hechos, None, None) }}</details>{% endif %}
 {% endblock %}

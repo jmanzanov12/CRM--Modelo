@@ -45,7 +45,7 @@ actas transaccionales, documentos, búsqueda por cédula o nombre y exportación
 | **Informe de gestiones para la SEPS**: Word y Excel con marco normativo, cumplimiento, gestiones históricas y actuales (de cobranza y judiciales), responsables, acuerdos, pagos, reclamos y documentos. | Botón *Informe SEPS* en la ficha |
 | **Gestión de cobranza y avance procesal a la vez** en un socio demandado. | Formulario de gestión |
 | **Alerta de abandono** (COGEP arts. 245-246): correo al responsable y a la administración a los 4 y 5 meses sin avance procesal útil. | Automático; *Alertas* |
-| **Mi lista de hoy**: cola priorizada con puntaje explicado y botón *Siguiente socio*. | Menú *Mi lista de hoy* |
+| **Mi lista de hoy**: a quién gestionar primero, ponderado en porcentajes por estado de cartera, con el motivo, la provisión estimada y el botón *Siguiente socio*. | Menú *Mi lista de hoy* |
 | **Plazos y audiencias** con días hábiles y feriados, alertas y agenda. **Gastos judiciales** (peritajes, publicaciones) con alerta de pago. | Ficha; menús *Plazos y audiencias* y *Gastos judiciales* |
 | **Metas y comparativo** de abogados, empresas, gestores y oficiales. | *Metas y comparativo* |
 | **WhatsApp con modelos** que respeta la norma y registra la gestión. | Botón *WhatsApp* en la ficha |

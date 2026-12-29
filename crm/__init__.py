@@ -350,8 +350,11 @@ def registrar_comandos(app):
     @app.cli.command("demo")
     def demo():
         """Carga usuarios y cartera de ejemplo para probar el sistema."""
+        from .seed_escenarios import cargar_escenarios_demo
+
         cargar_catalogos()
         click.echo(cargar_demo())
+        click.echo(f"Socios con los escenarios de Mi lista de hoy: {cargar_escenarios_demo()}")
 
     @app.cli.command("preparar-nube")
     def preparar_nube():
@@ -385,6 +388,11 @@ def registrar_comandos(app):
             n = cargar_gracia_demo()
             if n:
                 click.echo(f"Créditos en meses de gracia de ejemplo: {n}")
+            from .seed_escenarios import cargar_escenarios_demo
+
+            n = cargar_escenarios_demo()
+            if n:
+                click.echo(f"Socios con los escenarios de Mi lista de hoy: {n}")
         from .models import Configuracion
 
         if not db.session.get(Configuracion, "notif_simulacion"):
@@ -448,8 +456,13 @@ def registrar_comandos(app):
         insp = inspect(db.engine)
         agregadas = []
         for tabla in db.metadata.sorted_tables:
-            existentes = {c["name"] for c in insp.get_columns(tabla.name)}
+            existentes = {c["name"]: c["type"] for c in insp.get_columns(tabla.name)}
             for col in tabla.columns:
+                largo, antes = getattr(col.type, "length", None), getattr(existentes.get(col.name), "length", None)
+                if db.engine.dialect.name == "postgresql" and largo and antes and largo > antes:
+                    with db.engine.begin() as con:  # textos que ahora admiten más letras (PostgreSQL sí limita el largo)
+                        con.execute(text(f'ALTER TABLE {tabla.name} ALTER COLUMN "{col.name}" TYPE VARCHAR({largo})'))
+                    agregadas.append(f"{tabla.name}.{col.name} (más larga)")
                 if col.name not in existentes:
                     tipo = col.type.compile(db.engine.dialect)
                     with db.engine.begin() as con:

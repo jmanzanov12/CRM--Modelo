@@ -1234,7 +1234,7 @@ def test_funciones_de_lideres(app):
 
     c = app.test_client()
     login(c, "admin")
-    subir(c, [("0401234567", "PEREZ JUAN", "OPL1", "Matriz", 9000, 400), ("0402222222", "LOPEZ ANA", "OPL2", "Matriz", 100, 5)],
+    subir(c, [("0401234567", "PEREZ JUAN", "OPL1", "Matriz", 9000, 400), ("0402222222", "LOPEZ ANA", "OPL2", "Matriz", 100, 300)],
           tipo="judicial")
     with app.app_context():
         op = Operacion.query.filter_by(numero="OPL1").one()
@@ -1245,7 +1245,7 @@ def test_funciones_de_lideres(app):
         # Viernes 18/12 + 5 días hábiles: 21, 22, 23, 24, (25 feriado), 28
         assert sumar_dias_habiles(date(2026, 12, 18), 5) == date(2026, 12, 28)
 
-    # Mi lista de hoy: el caso de mayor saldo y mora va primero, con su explicación
+    # Mi lista de hoy: en el mismo estado de cartera, el de mayor provisión en juego va primero, con su explicación
     html = c.get("/mi-lista").get_data(as_text=True)
     assert html.index("PEREZ JUAN") < html.index("LOPEZ ANA") and "días de mora" in html
     r = c.get("/mi-lista/siguiente")

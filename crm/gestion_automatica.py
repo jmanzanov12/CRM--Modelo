@@ -108,7 +108,7 @@ def socios_gestionados_por_personas(fecha, socio_ids=None):
 
 def candidatos(fecha, c=None):
     """{socio_id: operación con más mora} de los socios que hoy necesitan gestión automática."""
-    from .reclamos import reclamo_del_caso
+    from .reclamos import condonacion_por_aplicar, reclamo_del_caso
 
     c = c or config()
     q = Operacion.query.filter(Operacion.estado == "activa",
@@ -128,7 +128,7 @@ def candidatos(fecha, c=None):
     for socio_id, op in por_socio.items():
         if socio_id in excluir:
             continue
-        if reclamo_del_caso(op):
+        if reclamo_del_caso(op) or condonacion_por_aplicar(op):
             continue  # con reclamo abierto no se hacen gestiones automáticas: el bot no puede leer lo establecido
         elegidos[socio_id] = op
     return elegidos
