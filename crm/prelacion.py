@@ -17,8 +17,8 @@ from datetime import datetime, time, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload, selectinload
 
-from . import riesgo
-from .abandono import (DIARIO_DESDE, cuando_txt, etapas_de_ejecucion, juicios_sin_impulso, plazos_por_avisar,
+from . import normas, riesgo
+from .abandono import (cuando_txt, diario_desde, etapas_de_ejecucion, juicios_sin_impulso, plazos_por_avisar,
                        sin_sentencia, sumar_meses)
 from .auth import operaciones_visibles
 from .models import (Acuerdo, AcuerdoReclamo, AlivioFinanciero, Carga, CargaDetalle, Configuracion, ContactoSocio,
@@ -60,7 +60,20 @@ def porcentajes():
 
 
 def tabla_provision():
-    return {**riesgo.TABLA_PROVISION, **{k: v for k, v in _json(CLAVE_PROVISION).items() if k in riesgo.TABLA_PROVISION}}
+    """La norma vigente con los cambios de la entidad. Si hay una norma publicada, la entidad solo puede provisionar más,
+    nunca menos; lo guardado igual a la tabla inicial no es un cambio (antes se guardaba la tabla completa)."""
+    norma = normas.vigente("provision")
+    guardado = _json(CLAVE_PROVISION)
+    propios = {k: v for k, v in guardado.items() if k in riesgo.TABLA_PROVISION}
+    if not guardado.get("solo_cambios"):
+        propios = {k: v for k, v in propios.items() if v != riesgo.TABLA_PROVISION[k]}
+    if not norma:
+        return {**riesgo.TABLA_PROVISION, **propios}
+    tabla, minimo = {}, 0
+    for c in riesgo.CALIFICACIONES:
+        minimo = max(minimo, norma["valor"][c], propios.get(c, 0))
+        tabla[c] = minimo
+    return tabla
 
 
 def _numero(texto, nombre):
@@ -85,8 +98,14 @@ def guardar(form):
     tabla = {c: _numero(form.get(f"provision_{c}"), f"Provisión {c}") for c in riesgo.CALIFICACIONES}
     if list(tabla.values()) != sorted(tabla.values()):
         raise ValueError("La provisión no puede bajar cuando la calificación empeora.")
+    norma = normas.valor("provision", riesgo.TABLA_PROVISION)
+    if normas.vigente("provision"):
+        bajos = [c for c in riesgo.CALIFICACIONES if tabla[c] < norma[c]]
+        if bajos:
+            raise ValueError(f"La provisión de {', '.join(bajos)} no puede ser menor que la norma vigente.")
+    cambios = {c: v for c, v in tabla.items() if v != norma[c]}  # solo lo propio: así un cambio de norma sí llega
     db.session.merge(Configuracion(clave=CLAVE_PORCENTAJES, valor=json.dumps(nuevos)))
-    db.session.merge(Configuracion(clave=CLAVE_PROVISION, valor=json.dumps(tabla)))
+    db.session.merge(Configuracion(clave=CLAVE_PROVISION, valor=json.dumps({**cambios, "solo_cambios": True})))
     return nuevos, tabla
 
 
@@ -204,7 +223,7 @@ class _Datos:
             hora = f", {p.vence:%H:%M}" if not paso and p.tipo == "audiencia" else ""
             titulo = p.descripcion if p.descripcion.lower().startswith("audiencia") else p.titulo
             fijas[p.operacion_id].append((p.vence.date(), f"{titulo}. {cuando_txt(p, h)}{hora}", hacer, True))
-        for op, ultimo, _meses, limite in juicios_sin_impulso(visibles, h, DIARIO_DESDE):
+        for op, ultimo, _meses, limite in juicios_sin_impulso(visibles, h, diario_desde()):
             faltan = (limite - h).days
             texto = f"Riesgo de abandono: faltan {faltan} días ({fecha_txt(limite)})" if faltan > 0 \
                 else f"Plazo de abandono cumplido el {fecha_txt(limite)}"

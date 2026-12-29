@@ -28,11 +28,28 @@ INTENTOS_MAXIMOS = 5
 BLOQUEO_SEGUNDOS = 15 * 60
 
 
-def crear_consola(entidades, apps, base):
-    hash_clave = os.environ.get("CRM_CREADOR_CLAVE_HASH") or getattr(base, "CREADOR_CLAVE_HASH", None)
+def registrar_comando(app):
+    import click
+
+    @app.cli.command("clave-creador")
+    def clave_creador():
+        """Genera el hash de la clave de la consola del creador (la clave no se guarda en ningún lado)."""
+        from werkzeug.security import generate_password_hash
+
+        clave = click.prompt("Clave del creador (mínimo 12 caracteres)", hide_input=True, confirmation_prompt=True)
+        if len(clave) < 12:
+            raise click.ClickException("La clave debe tener al menos 12 caracteres.")
+        click.echo("Agregue esta línea al archivo .env del servidor (o como variable de entorno):")
+        click.echo(f"CRM_CREADOR_CLAVE_HASH={generate_password_hash(clave)}")
+
+
+def crear_consola(entidades, apps, base, hash_clave=None, exposicion=False):
+    hash_clave = hash_clave or os.environ.get("CRM_CREADOR_CLAVE_HASH") or getattr(base, "CREADOR_CLAVE_HASH", None)
     if not hash_clave:
         return None
-    consola = Flask("creador", static_folder=None)
+    from .consola_web import CARPETA_PLANTILLAS, agregar_cambios
+
+    consola = Flask("creador", static_folder=None, template_folder=CARPETA_PLANTILLAS)
     ruta = "/" + (os.environ.get("CRM_CREADOR_RUTA") or "creador").strip("/")
     consola.config.update(
         SECRET_KEY=hashlib.sha256(f"{base.SECRET_KEY}:consola-del-creador".encode()).hexdigest(),
@@ -157,6 +174,7 @@ def crear_consola(entidades, apps, base):
         session["nueva"] = {"entidad": por_clave[clave]["nombre"], "usuario": usuario, "clave": clave_temporal}
         return redirect(url_for("inicio"))
 
+    agregar_cambios(consola, entidades, csrf, exposicion)
     return consola
 
 
@@ -178,6 +196,7 @@ PLANTILLA = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <form method="post"><input type="password" name="clave" class="form-control mb-3" placeholder="Clave del creador" required autofocus autocomplete="current-password">
 <button class="btn btn-primary w-100">Ingresar</button></form></div></div>
 {% else %}
+<p><a class="btn btn-primary" href="cambios"><i class="bi bi-toggles"></i> Cambios por entidad</a></p>
 <h1 class="h4 mb-1">Entidades que usan el CRM en este servidor: {{ entidades|length }}</h1>
 <p class="text-muted">Cada entidad tiene su propia base, sus usuarios y sus documentos, y no sabe que existen las demás.
 Aquí no se muestra la cartera de ninguna: solo lo necesario para administrarlas.</p>

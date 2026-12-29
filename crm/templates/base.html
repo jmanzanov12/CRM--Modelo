@@ -72,10 +72,12 @@
     <li><a class="nav-link {% if ep.startswith('gestion_automatica.') %}active{% endif %}" href="{{ url_for('gestion_automatica.pantalla') }}"><i class="bi bi-robot"></i> Gestión automática</a></li>
     <li><a class="nav-link {% if ep == 'admin.bitacora' %}active{% endif %}" href="{{ url_for('admin.bitacora') }}"><i class="bi bi-journal-text"></i> Bitácora</a></li>
     {% endif %}
+    {% for o in menu_opcional() %}<li><a class="nav-link {% if ep == o.endpoint %}active{% endif %}" href="{{ url_for(o.endpoint) }}"><i class="bi {{ o.icono }}"></i> {{ o.texto }}</a></li>
+    {% endfor %}
   </ul>
   <a class="nav-link small mt-2 {% if ep == 'ayuda.ver' %}active{% endif %}" href="{{ url_for('ayuda.ver') }}"><i class="bi bi-question-circle"></i> Ayuda</a>
   <a class="nav-link small {% if ep == 'movil.instalar' %}active{% endif %}" href="{{ url_for('movil.instalar') }}"><i class="bi bi-phone"></i> Instalar en el celular</a>
-  <div class="firma mt-auto"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="{{ firma }}"><div class="firma-texto">{{ marca }} · {{ firma }}</div></div>
+  <div class="firma mt-auto"><img src="{{ url_for('static', filename='iconos/logo-abogado.png') }}" alt="{{ firma }}"><div class="firma-texto">{{ marca }} · {{ firma }}<br>Versión {{ version_crm() }}</div></div>
   <div class="p-3 small border-top border-secondary">
     <div class="fw-semibold">{{ current_user.nombre }}</div>
     <div class="opacity-75">{{ current_user.rol_nombre }}{% if current_user.agencia %} · {{ current_user.agencia }}{% endif %}</div>

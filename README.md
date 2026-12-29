@@ -194,6 +194,7 @@ docs/INSTALACION.md             Instalación en los servidores de una entidad
 docs/DOMINIO_PROPIO.md          Dominio propio por entidad en el servidor compartido (uso interno)
 docs/API.md         Guía de integración para el equipo de sistemas
 docs/INTEGRACION_CORES.md  Caminos de integración, formatos y cores del mercado
+docs/CAMBIOS_POR_ENTIDAD.md Funciones, normas y paquetes de cada entidad (uso interno del creador)
 docs/COMPARATIVO.md Comparativo con CRM de cobranza del mercado e ideas para siguientes versiones
 ```
 

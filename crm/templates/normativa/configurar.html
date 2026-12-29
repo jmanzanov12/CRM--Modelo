@@ -6,6 +6,7 @@
 <p class="text-muted">Reglas para contactar a los socios. El sistema las aplica a todos los usuarios, incluidas las empresas de cobranza externas, y deja constancia en el informe de gestiones para la SEPS.</p>
 <div class="row g-3">
 <div class="col-lg-7"><div class="card"><div class="card-header">Reglas de contacto</div><div class="card-body">
+{% if norma_contacto %}<div class="alert alert-info py-2">Norma vigente desde el {{ norma_contacto.desde|dia }}: {{ resumen_norma("contacto", norma_contacto.valor) }}.{% if norma_contacto.fuente %} {{ norma_contacto.fuente }}.{% endif %} Sus reglas pueden ser más estrictas, no más amplias.</div>{% endif %}
 <form method="post">{{ csrf() }}
   <label class="form-label">Días permitidos</label>
   <div class="d-flex flex-wrap gap-3 mb-3">{% for d in DIAS_SEMANA %}<div class="form-check">

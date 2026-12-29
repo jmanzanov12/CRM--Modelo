@@ -1,0 +1,6 @@
+{% from "macros.html" import csrf %}
+<div class="card mb-3"><div class="card-body py-2"><form method="post" action="{{ url_for('numero_convenio.guardar', socio_id=socio.id) }}" class="d-flex flex-wrap align-items-center gap-2">{{ csrf() }}
+<span class="fw-semibold"><i class="bi bi-hash"></i> Número de convenio:</span><span class="fs-5">{{ filas[0].numero if filas else 'Sin registrar' }}</span>
+<input name="numero" class="form-control form-control-sm no-imprimir" style="max-width:190px" maxlength="60" required aria-label="Nuevo número de convenio" placeholder="Nuevo número">
+<button class="btn btn-sm btn-outline-primary no-imprimir">Guardar</button></form>
+{% if filas %}<div class="small text-muted">{% for f in filas[:5] %}{% if not loop.first %} · {% endif %}{{ f.numero }}: {{ f.usuario.nombre }}, {{ f.fecha|fecha }}{% endfor %}</div>{% endif %}</div></div>

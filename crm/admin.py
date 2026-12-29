@@ -9,7 +9,7 @@ from flask_login import current_user
 from openpyxl import load_workbook
 from sqlalchemy import func, or_
 
-from . import exportar
+from . import exportar, normas
 from .auth import puede_administrar_usuario, rol_requerido
 from .importer import Repartidor, asignar
 from .reasignaciones import causal_del_formulario, causales as causales_reasignacion
@@ -531,7 +531,8 @@ def institucion():
         db.session.commit()
         flash("Datos de la institución guardados. Se usarán en los documentos que se generen desde ahora.", "success")
         return redirect(url_for("admin.institucion"))
-    return render_template("admin/institucion.html", campos=CAMPOS_INSTITUCION, valores=Configuracion.valores())
+    return render_template("admin/institucion.html", campos=CAMPOS_INSTITUCION, valores=Configuracion.valores(),
+                           norma_sbu=normas.vigente("sbu"))
 
 
 @bp.route("/logo")

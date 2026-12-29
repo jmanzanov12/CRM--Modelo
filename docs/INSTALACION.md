@@ -1,14 +1,12 @@
 # Instalar el CRM en los servidores de una entidad
 
-Esta instalación es solo para una entidad: no lleva lista de entidades, ni datos, ni claves de nadie
-más. La entidad es dueña de su servidor, de su base de datos y de sus documentos.
+La entidad es dueña de su servidor, de su base de datos y de sus documentos.
 
 ## Opción 1: Docker con PostgreSQL (recomendada)
 
 Requisitos: un servidor Linux o Windows con Docker y Docker Compose.
 
-1. Copie la carpeta del programa al servidor (sin la carpeta `instance/`, que guarda datos de otras
-   instalaciones; el archivo `.dockerignore` ya la deja fuera de la imagen).
+1. Copie la carpeta del programa al servidor.
 2. Cree la configuración:
    - `crm.env`: copie `crm.env.ejemplo` y complete `SECRET_KEY` (clave larga al azar), el nombre de la
      institución, la dirección pública y el correo.
@@ -23,7 +21,8 @@ Requisitos: un servidor Linux o Windows con Docker y Docker Compose.
    `X-Forwarded-Host` (Caddy lo hace solo; en Nginx: `proxy_set_header Host $host;` y
    `proxy_set_header X-Forwarded-Proto $scheme;`).
 
-Actualizar a una versión nueva: reemplace la carpeta del programa, y luego
+Actualizar a una versión nueva: respalde la base, guarde una copia de la carpeta del programa, copie encima los
+archivos del paquete (sin borrar `.env` ni `crm.env`) y luego
 `docker compose up -d --build` y `docker compose exec crm flask --app app actualizar-db`.
 
 Respaldos: la base está en el volumen `datos_db` (use `pg_dump`) y los documentos en `datos_crm`.
@@ -32,7 +31,7 @@ Respaldos: la base está en el volumen `datos_db` (use `pg_dump`) y los document
 
 1. Instale Python 3.12 o superior.
 2. `pip install -r requirements.txt`
-3. Copie `.env.ejemplo` como `.env` y complete los valores. Para PostgreSQL (el controlador ya viene incluido) ponga
+3. Copie `crm.env.ejemplo` como `.env` y complete los valores. Para PostgreSQL (el controlador ya viene incluido) ponga
    `DATABASE_URL` (por ejemplo `postgresql://usuario:clave@servidor/crm`). Sin `DATABASE_URL` usa un
    archivo SQLite en `instance/`.
 4. `flask --app app crear-admin --usuario admin`

@@ -16,7 +16,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, s
 from flask_login import current_user, login_required
 from sqlalchemy import func
 
-from . import exportar, prelacion
+from . import exportar, normas, prelacion
 from .auth import operaciones_visibles, puede_ver_operacion, rol_requerido
 from .cumplimiento import es_dia_habil, reglas, verificar_contacto
 from .models import (CARTERA_POR_DEFECTO, ROLES, TIPOS_GASTO, Acuerdo, clasificar_gasto, Carga, CargaDetalle, Configuracion, Gestion, GastoJudicial, Meta,
@@ -123,7 +123,7 @@ def porcentajes_lista():
             flash(str(e), "danger")
     return render_template("lideres/porcentajes.html", pct=prelacion.porcentajes(), tabla=prelacion.tabla_provision(),
                            criterios=prelacion.CRITERIOS, estados=prelacion.ORDEN_ESTADOS, NOMBRES_ESTADO=NOMBRES_ESTADO,
-                           NOMBRES_RIESGO=NOMBRES_RIESGO, COLOR_ESTADO=COLOR_ESTADO)
+                           NOMBRES_RIESGO=NOMBRES_RIESGO, COLOR_ESTADO=COLOR_ESTADO, norma=normas.vigente("provision"))
 
 
 # ==========================================================================
@@ -282,7 +282,7 @@ def plazos():
 @login_required
 def abandono():
     """Juicios sin sentencia y cuánto llevan sin avance procesal útil (COGEP arts. 245-247)."""
-    from .abandono import DIARIO_DESDE, MESES_ABANDONO, juicios_sin_impulso, texto_tiempo, tiempo_sin_gestion
+    from .abandono import diario_desde, juicios_sin_impulso, meses_abandono, texto_tiempo, tiempo_sin_gestion
 
     h = hoy()
     filas = []
@@ -298,8 +298,8 @@ def abandono():
             [f["op"].socio.nombre, f["op"].socio.cedula, f["op"].numero, f["op"].numero_juicio, f["op"].juzgado,
              f["op"].estado_procesal, f["ultimo"], f["tiempo"], f["limite"], f["restan"],
              f["op"].asignado_a.nombre if f["op"].asignado_a else ""] for f in filas])
-    return render_template("lideres/abandono.html", filas=filas, DIARIO_DESDE=DIARIO_DESDE,
-                           MESES_ABANDONO=MESES_ABANDONO)
+    return render_template("lideres/abandono.html", filas=filas, DIARIO_DESDE=diario_desde(),
+                           MESES_ABANDONO=meses_abandono())
 
 
 # ==========================================================================

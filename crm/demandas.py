@@ -26,7 +26,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 
-from . import exportar, riesgo
+from . import exportar, normas, riesgo
 from .auth import operaciones_visibles, puede_ver_operacion
 from .documentos import fecha_letras, valor_en_letras
 from .models import (GARANTIAS_DEMANDA, MEDIDAS_DEMANDA, PROCEDIMIENTOS_DEMANDA, Configuracion, Demanda, Documento,
@@ -59,6 +59,9 @@ def es_demandable(op):
 
 
 def tope_monitorio():
+    norma = normas.valor("sbu", None)  # publicado por norma: vale para todos y no se cambia a mano
+    if norma:
+        return a_decimal(norma) * SBU_MONITORIO
     valor = a_decimal((Configuracion.valores().get("sbu_vigente") or "").replace("$", "").strip() or None)
     return (valor or SBU_POR_DEFECTO) * SBU_MONITORIO
 

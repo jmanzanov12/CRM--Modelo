@@ -11,6 +11,7 @@ Regla:
 Cada pago guarda la calificación y los días de mora que tenía la operación ese día: así los reportes
 dicen en qué calificación pagó el socio.
 """
+from . import normas
 from .utils import normalizar
 
 CALIFICACIONES = ("A1", "A2", "A3", "B1", "B2", "C1", "C2", "D", "E")
@@ -36,6 +37,11 @@ SEGMENTOS = {
 }
 
 
+def tabla_calificacion():
+    """Días de mora de cada calificación: la norma vigente de la entidad o, si no hay, la tabla inicial."""
+    return normas.valor("calificacion", TABLA_SEPS)
+
+
 def segmento(producto):
     """Segmento de crédito a partir del nombre del producto que envía el core."""
     p = normalizar(producto or "")
@@ -59,7 +65,7 @@ def normalizar_calificacion(valor):
 
 
 def calcular(dias_mora, producto=None):
-    limites = TABLA_SEPS[segmento(producto)]
+    limites = tabla_calificacion()[segmento(producto)]
     dias = max(int(dias_mora or 0), 0)
     for calif, tope in zip(CALIFICACIONES, limites):
         if dias <= tope:
@@ -143,7 +149,7 @@ LIMITES_ESTADO = (("preventiva", 0), ("vigente", 30), ("resolucion", 180))
 def normalizar_estado_cartera(valor):
     """Lee el estado que envía el core y devuelve 'resolucion', 'vencida', 'castigada' o None.
 
-    El corte de Alianza trae la columna «estado» con VIGENTE, RESOLUCION o VENCIDA (y los castigados vienen
+    El corte del core puede traer la columna «estado» con VIGENTE, RESOLUCION o VENCIDA (y los castigados vienen
     aparte, con saldoCastigada). Lo que marca el core manda: hay operaciones en resolución con más de 180 días
     y vencidas con menos, porque el plazo vencido se declara. VIGENTE no se guarda: se separa en preventiva
     (0 días) y vigente / temprana (1 a 30) con los días de mora.
@@ -197,7 +203,7 @@ def movimiento_estado(antes, despues):
 # --------------------------------------------------------------------------
 # Porcentaje mínimo de provisión sobre el capital en cada calificación (Codificación, Libro I, Título II, Capítulo XXXVI,
 # Sección V, arts. 60 y 61; presentación de la SEPS del 28-02-2023, cotejada el 29-12-2026: José confirma que la norma no
-# ha variado). La tabla del art. 59 de esa presentación rigió solo hasta el 31-12-2022. El administrador puede cambiarlo en «Porcentajes de Mi lista de hoy» si la norma cambia.
+# ha variado). La tabla del art. 59 de esa presentación rigió solo hasta el 31-12-2022. Si la norma cambia, llega publicada en el paquete de la entidad (crm/normas.py).
 TABLA_PROVISION = {"A1": 1, "A2": 2, "A3": 3, "B1": 6, "B2": 10, "C1": 20, "C2": 40, "D": 60, "E": 100}
 
 
@@ -225,7 +231,7 @@ def provision(op, calif=None, tabla=None):
         base = max(base - float(op.valor_garantia if op.valor_garantia is not None else base), 0)
     elif garantia == "hipotecaria" and calif not in ("D", "E"):
         base *= 0.6
-    return round(base * float((tabla or TABLA_PROVISION)[calif]) / 100, 2)
+    return round(base * float((tabla or normas.valor("provision", TABLA_PROVISION))[calif]) / 100, 2)
 
 
 def dias_para_cambiar(op):
@@ -233,7 +239,7 @@ def dias_para_cambiar(op):
     calificación o el estado, ese cambio lo hace el core y no se calcula aquí."""
     dias, cambios = int(op.dias_mora or 0), []
     if not normalizar_calificacion(getattr(op, "calificacion", None)):
-        for calif, tope in zip(CALIFICACIONES, TABLA_SEPS[segmento(op.producto)]):
+        for calif, tope in zip(CALIFICACIONES, tabla_calificacion()[segmento(op.producto)]):
             if dias <= tope:
                 cambios.append((tope + 1 - dias, siguiente(calif)))
                 break
@@ -254,7 +260,7 @@ def explicacion(op):
     if del_core:
         return f"{del_core}: la envía el core de la entidad (no la calcula el CRM)."
     seg = segmento(op.producto)
-    limites = TABLA_SEPS[seg]
+    limites = tabla_calificacion()[seg]
     c = calcular(op.dias_mora, op.producto)
     i = CALIFICACIONES.index(c)
     if c == "E":
